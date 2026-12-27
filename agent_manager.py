@@ -293,6 +293,161 @@ def chat_with_employee(employee: Employee, shared_context: str) -> None:
 
 
 
+
+GITHUB_API = "https://api.github.com"
+
+
+def github_config() -> tuple[str, str, str]:
+    token = os.getenv("GITHUB_TOKEN", "").strip()
+    repository = os.getenv("GITHUB_REPOSITORY", "Jadwigowka/AI_corpo").strip()
+    branch = os.getenv("GITHUB_BRANCH", "main").strip()
+    if not token:
+        raise RuntimeError(
+            "Brak GITHUB_TOKEN. Dodaj token Fine-grained PAT do pliku .env "
+            "z uprawnieniem Contents: Read and write."
+        )
+    if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repository):
+        raise RuntimeError("Nieprawidłowa wartość GITHUB_REPOSITORY (oczekiwano owner/repo).")
+    return token, repository, branch
+
+
+def github_request(method: str, endpoint: str, payload: dict[str, Any] | None = None) -> dict[str, Any]:
+    token, _, _ = github_config()
+    data = None if payload is None else json.dumps(payload).encode("utf-8")
+    request = urllib.request.Request(
+        f"{GITHUB_API}{endpoint}",
+        data=data,
+        headers={
+            "Authorization": f"Bearer {token}",
+            "Accept": "application/vnd.github+json",
+            "X-GitHub-Api-Version": "2022-11-28",
+            "Content-Type": "application/json",
+            "User-Agent": "AI-corpo-Agent-Manager",
+        },
+        method=method,
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=30) as response:
+            raw = response.read().decode("utf-8")
+            return json.loads(raw) if raw else {}
+    except urllib.error.HTTPError as error:
+        details = error.read().decode("utf-8", errors="replace")
+        if error.code == 401:
+            reason = "Token GitHub jest nieprawidłowy lub wygasł."
+        elif error.code == 403:
+            reason = "GitHub odmówił dostępu. Sprawdź uprawnienie Contents: Read and write oraz dostęp tokenu do repozytorium."
+        elif error.code == 404:
+            reason = "Nie znaleziono repozytorium, gałęzi lub zasobu. Sprawdź konfigurację."
+        elif error.code == 409:
+            reason = "Konflikt aktualizacji gałęzi. Pobierz najnowsze zmiany i spróbuj ponownie."
+        else:
+            reason = f"GitHub API zwróciło HTTP {error.code}."
+        raise RuntimeError(f"{reason}\n{details[:800]}") from error
+    except urllib.error.URLError as error:
+        raise RuntimeError(f"Nie udało się połączyć z GitHub API: {error.reason}") from error
+
+
+def github_commit_files(changes: dict[str, str | None], message: str) -> str:
+    """Atomowo zapisuje wiele plików w jednym commicie; None oznacza usunięcie."""
+    token, repository, branch = github_config()
+    del token  # github_request pobiera token z konfiguracji
+    base = f"/repos/{repository}"
+    ref = github_request("GET", f"{base}/git/ref/heads/{urllib.parse.quote(branch, safe='')}")
+    parent_sha = ref["object"]["sha"]
+    parent = github_request("GET", f"{base}/git/commits/{parent_sha}")
+    base_tree = parent["tree"]["sha"]
+
+    tree_entries = []
+    for path, file_content in changes.items():
+        if file_content is None:
+            tree_entries.append({
+                "path": path, "mode": "100644", "type": "blob", "sha": None,
+            })
+        else:
+            blob = github_request("POST", f"{base}/git/blobs", {
+                "content": file_content, "encoding": "utf-8",
+            })
+            tree_entries.append({
+                "path": path, "mode": "100644", "type": "blob", "sha": blob["sha"],
+            })
+
+    tree = github_request("POST", f"{base}/git/trees", {
+        "base_tree": base_tree, "tree": tree_entries,
+    })
+    commit = github_request("POST", f"{base}/git/commits", {
+        "message": message, "tree": tree["sha"], "parents": [parent_sha],
+    })
+    github_request("PATCH", f"{base}/git/refs/heads/{urllib.parse.quote(branch, safe='')}", {
+        "sha": commit["sha"], "force": False,
+    })
+    return commit["sha"]
+
+
+def github_sync_candidate_add(employee_id: str, role: str, department: str, manager_id: str) -> str:
+    rows = candidate_rows()
+    new_rows = rows + [{
+        "employee_id": employee_id,
+        "role": role,
+        "department": department,
+        "manager_id": manager_id,
+        "employment_status": "candidate_pending_review",
+        "start_date": "",
+        "verification_status": "candidate_not_accepted",
+        "source_reference": "Agent Manager — local candidate form",
+        "notes": "Kandydat dodany przez Agent Manager. Oczekuje na decyzję HR; nie jest uruchamiany.",
+    }]
+    folder = f"pamiec/pracownik-{employee_id}"
+    memory = (
+        f"# Pamięć kandydata {employee_id}\n\n"
+        f"- Identyfikator: {employee_id}\n- Stanowisko: {role}\n"
+        f"- Dział: {department}\n- Status: kandydat — oczekuje na decyzję HR\n\n"
+        "Kandydat nie rozpoczął pracy. Nie wpisuj tu sekretów ani danych wrażliwych.\n"
+    )
+    personality = (
+        f"# Profil osobowości — kandydat {employee_id}\n\n"
+        f"- Identyfikator: {employee_id}\n- Stanowisko: {role}\n"
+        "- Status profilu: do samodzielnego uzupełnienia po uruchomieniu.\n\n"
+        "Nie przypisano cech osobowości na podstawie samego stanowiska.\n"
+    )
+    csv_buffer = __import__("io").StringIO()
+    fields = [
+        "employee_id", "role", "department", "manager_id",
+        "employment_status", "start_date", "verification_status",
+        "source_reference", "notes",
+    ]
+    writer = csv.DictWriter(csv_buffer, fieldnames=fields, extrasaction="ignore")
+    writer.writeheader()
+    writer.writerows(new_rows)
+    sha = github_commit_files({
+        f"{folder}/pamiec.md": memory,
+        f"{folder}/osobowosc.md": personality,
+        "HR/pracownicy.csv": csv_buffer.getvalue(),
+    }, f"HR: add candidate {employee_id}")
+    return sha
+
+
+def github_sync_candidate_remove(employee_id: str) -> str:
+    rows = candidate_rows()
+    matching = [row for row in rows if row.get("employee_id", "").strip() == employee_id]
+    if len(matching) != 1 or matching[0].get("employment_status", "").strip() != "candidate_pending_review":
+        raise ValueError("Można usuwać wyłącznie istniejącego kandydata ze statusem candidate_pending_review.")
+    new_rows = [row for row in rows if row.get("employee_id", "").strip() != employee_id]
+    csv_buffer = __import__("io").StringIO()
+    fields = [
+        "employee_id", "role", "department", "manager_id",
+        "employment_status", "start_date", "verification_status",
+        "source_reference", "notes",
+    ]
+    writer = csv.DictWriter(csv_buffer, fieldnames=fields, extrasaction="ignore")
+    writer.writeheader()
+    writer.writerows(new_rows)
+    folder = f"pamiec/pracownik-{employee_id}"
+    changes: dict[str, str | None] = {"HR/pracownicy.csv": csv_buffer.getvalue()}
+    for name in ("pamiec.md", "osobowosc.md"):
+        changes[f"{folder}/{name}"] = None
+    return github_commit_files(changes, f"HR: remove candidate {employee_id}")
+
+
 def candidate_rows() -> list[dict[str, str]]:
     path = ROOT / "HR" / "pracownicy.csv"
     if not path.exists():
@@ -339,6 +494,7 @@ def add_candidate(role: str, department: str, manager_id: str) -> str:
     if folder.exists():
         raise RuntimeError(f"Katalog {folder.name} już istnieje — przerwano, aby niczego nie nadpisać.")
 
+    github_sha = github_sync_candidate_add(employee_id, role, department, manager_id)
     rows.append({
         "employee_id": employee_id,
         "role": role,
@@ -347,8 +503,8 @@ def add_candidate(role: str, department: str, manager_id: str) -> str:
         "employment_status": "candidate_pending_review",
         "start_date": "",
         "verification_status": "candidate_not_accepted",
-        "source_reference": "Agent Manager — local candidate form",
-        "notes": "Kandydat dodany lokalnie. Nie jest pracownikiem i nie może zostać uruchomiony przed akceptacją oferty oraz aktualizacją statusu HR.",
+        "source_reference": "Agent Manager — GitHub integration",
+        "notes": "Kandydat dodany przez Agent Manager. Oczekuje na decyzję HR; nie jest uruchamiany.",
     })
 
     folder.mkdir(parents=True)
@@ -373,10 +529,11 @@ def add_candidate(role: str, department: str, manager_id: str) -> str:
         import shutil
         shutil.rmtree(folder, ignore_errors=True)
         raise
-    return employee_id
+    write_registry(rows)
+    return f"{employee_id} (GitHub commit {github_sha[:7]})"
 
 
-def remove_candidate(employee_id: str) -> None:
+def remove_candidate(employee_id: str) -> str:
     import shutil
 
     rows = candidate_rows()
@@ -390,6 +547,7 @@ def remove_candidate(employee_id: str) -> None:
             "Przyjęci i aktywni pracownicy nie są usuwani tym przyciskiem."
         )
 
+    github_sha = github_sync_candidate_remove(employee_id)
     folder_candidates = [
         MEMORY_ROOT / f"pracownik-{employee_id}",
         MEMORY_ROOT / f"pracownik-GPT-6-{employee_id}",
@@ -399,6 +557,7 @@ def remove_candidate(employee_id: str) -> None:
         shutil.rmtree(folder)
 
     write_registry([item for item in rows if item.get("employee_id", "").strip() != employee_id])
+    return github_sha
 
 
 def manage_candidates_window() -> None:
@@ -468,8 +627,8 @@ def manage_candidates_window() -> None:
             return
         messagebox.showinfo(
             "Kandydat dodany",
-            f"Utworzono {new_id}. Status: candidate_pending_review. "
-            "Kandydat nie zostanie uruchomiony przed akceptacją HR.",
+            f"Utworzono {new_id}. Zmiany zapisano w GitHubie. "
+            "Status: candidate_pending_review — kandydat nie zostanie uruchomiony przed akceptacją HR.",
             parent=root,
         )
         role_var.set("")
@@ -489,10 +648,11 @@ def manage_candidates_window() -> None:
         ):
             return
         try:
-            remove_candidate(employee_id)
+            commit_sha = remove_candidate(employee_id)
         except Exception as error:
             messagebox.showerror("Nie usunięto kandydata", str(error), parent=root)
             return
+        messagebox.showinfo("Kandydat usunięty", f"Zmiany zapisano w GitHubie. Commit: {commit_sha[:7]}", parent=root)
         refresh()
 
     buttons = ttk.Frame(outer)
@@ -510,7 +670,7 @@ def main() -> int:
 
     print("AI_corpo — Agent Manager")
     print("=======================")
-    print("[M] Zarządzaj kandydatami (okno z przyciskami)")
+    print("[M] Zarządzaj kandydatami (okno z przyciskami; synchronizacja GitHub)")
     manage_choice = input("Wybierz M, aby otworzyć zarządzanie kandydatami, lub Enter, aby kontynuować: ").strip().lower()
     if manage_choice == "m":
         manage_candidates_window()
