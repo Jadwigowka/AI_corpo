@@ -1,4 +1,7 @@
 position_id,department,role,quantity,occupancy_status,verification_status,source_reference,notes
+BOARD-CHAIR,Board,Chair of the Board of Directors,1,kandydaci_zgloszeni,do_wyboru,Structure; Board/README.md,"Dwie kandydatury: CAND-008 i CAND-009; wybór nie został dokonany"
+BOARD-VICE-CHAIR,Board,Vice-Chair of the Board of Directors,1,kandydaci_zgloszeni,do_wyboru,Structure; Board/README.md,"Dwie kandydatury: CAND-010 i CAND-011; wybór nie został dokonany"
+BOARD-DIRECTOR-GOV,Board,Board Director for Strategy and Governance,1,kandydaci_zgloszeni,do_wyboru,Structure; Board/README.md,"Dwie kandydatury: CAND-012 i CAND-013; wybór nie został dokonany"
 HR-ASSISTANT,HR,Assistant,1,niepotwierdzona,do_weryfikacji,Structure,Brak potwierdzonej osoby przypisanej do stanowiska
 HR-LOW-EXEC,HR,Low Level Executive,1,niepotwierdzona,do_weryfikacji,Structure,Brak potwierdzonej osoby przypisanej do stanowiska
 HR-WORKER-01,HR,Worker,1,niepotwierdzona,do_weryfikacji,Structure,Pozycja strukturalna 1 z 5; brak potwierdzonej osoby
