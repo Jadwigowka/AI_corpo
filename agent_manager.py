@@ -409,7 +409,7 @@ def github_sync_candidate_add(employee_id: str, role: str, department: str, mana
         "employment_status": "candidate_pending_review",
         "start_date": "",
         "verification_status": "candidate_not_accepted",
-        "source_reference": "Agent Manager — local candidate form",
+        "source_reference": "Agent Manager — GitHub integration",
         "notes": "Kandydat dodany przez Agent Manager. Oczekuje na decyzję HR; nie jest uruchamiany.",
     }]
     folder = f"pamiec/pracownik-{employee_id}"
