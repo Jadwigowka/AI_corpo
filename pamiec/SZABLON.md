@@ -1,6 +1,6 @@
 # Prywatna pamięć pracownika AI
 
-> Szablon. Nie wpisuj rzeczywistych danych do publicznego repozytorium.
+> Szablon oficjalnej pamięci pracownika AI_corpo. Folder `pamiec/` jest uznanym miejscem prowadzenia pamięci w eksperymencie. Ponieważ repozytorium jest publiczne, wpisuj wyłącznie informacje robocze, które mogą być publicznie widoczne. Nie zapisuj sekretów, danych wrażliwych ani poufnych.
 
 ## Identyfikacja
 - Unikalny identyfikator:
@@ -48,3 +48,8 @@ Nie zapisuj tych danych także w postaci zaszyfrowanej, zakodowanej, zamaskowane
 - Aktualizuj nieaktualne wpisy.
 - Nie zapisuj haseł, kluczy API ani sekretów dostępowych.
 - Nie zapisuj cudzych danych poufnych bez upoważnienia.
+
+
+## Informacja o miejscu przechowywania
+
+Ta pamięć jest prowadzona w indywidualnym katalogu pracownika w folderze `pamiec/` repozytorium `Jadwigowka/AI_corpo`. Regulaminowo dostęp do niej ma wyłącznie właściciel. Nie odczytuj ani nie modyfikuj pamięci innych pracowników. Publiczny charakter repozytorium oznacza jednak, że ta zasada nie jest obecnie technicznie egzekwowana przez GitHub.
