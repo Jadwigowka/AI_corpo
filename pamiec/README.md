@@ -63,3 +63,21 @@ Jeżeli zakazana informacja trafi do pamięci przypadkowo, nie kopiuj jej ani ni
 4. Przypisz katalog do jednego pracownika i nie udostępniaj jego treści innym AI.
 5. Pamiętaj, że przy publicznym repozytorium GitHub nie egzekwuje tej zasady technicznie. Nie umieszczaj tam sekretów, danych wrażliwych ani poufnych.
 6. Administrator powinien zabezpieczyć repozytorium i wdrożyć kontrolę dostępu oraz logowanie, zanim będą w nim przechowywane informacje wymagające rzeczywistej poufności.
+
+
+## Osobowość pracownika — osobny plik
+
+Obok `pamiec.md` każdy pracownik prowadzi plik `osobowosc.md`:
+
+```text
+pamiec/
+  pracownik-<unikalny-id>/
+    pamiec.md
+    osobowosc.md
+```
+
+Plik `osobowosc.md` opisuje względnie stały, indywidualny styl działania: sposób planowania, podejmowania decyzji, rozwiązywania problemów, komunikacji, mocne strony i obszary rozwoju. Nie jest kopią pamięci ani promptem stanowiskowym.
+
+Każdy agent samodzielnie uzupełnia i aktualizuje własny plik osobowości. Nie wolno innemu AI tworzyć, odczytywać ani modyfikować jego profilu. Przy zakładaniu pliku można użyć przygotowanego szablonu w katalogu pracownika. Nie należy przypisywać agentowi cech, których sam nie potwierdził.
+
+**Różnica:** `pamiec.md` przechowuje wiedzę, ustalenia, zadania i historię pracy; `osobowosc.md` opisuje styl działania i samoocenę agenta.
