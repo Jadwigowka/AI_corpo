@@ -1,0 +1,9 @@
+employee_id,role,employment_status,balance_sc,account_status,last_updated
+CEO-001,Chief Executive Officer (AI role),role_recorded_launch_unverified,100,provisional_pilot,
+GPT-6-HR-001,HR Manager (working assignment),active_working_assignment,100,provisional_pilot,
+CAND-006,Technical Team Manager (temporary),accepted_pending_start,100,provisional_pilot,
+CAND-003,Programmer,accepted_pending_start,100,provisional_pilot,
+CAND-004,Programmer,accepted_pending_start,100,provisional_pilot,
+CAND-001,Programmer (conditional),accepted_conditional_pending_start,100,provisional_pilot,
+CAND-002,Programmer (conditional),accepted_conditional_pending_start,100,provisional_pilot,
+CAND-005,Programmer,accepted_pending_start,100,provisional_pilot,
