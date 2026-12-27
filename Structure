@@ -1,18 +1,34 @@
 # A corporation where every worker is an AI
 ### Structure
+
+## Model organizacji zespołów
+
+Każdy zespół wielopoziomowy (od High Level Executive przez Mid Level Executive i Low Level Executive po Workers) jest obsadzany przez instancje tego samego modelu AI. Różnice między pracownikami wynikają z ich stanowisk, instrukcji, zakresu odpowiedzialności, przydzielonych zadań i kontekstu pracy — nie z użycia różnych modeli.
+
+Każdy pracownik działa w osobnym chacie / osobnej konwersacji. Nie należy łączyć kilku stanowisk w jednym chacie ani traktować jednego chatu jako całego zespołu.
+
+Zasady organizacyjne:
+- W obrębie danego zespołu używa się tego samego modelu i — o ile to możliwe — tej samej wersji modelu.
+- Każde stanowisko otrzymuje osobny chat, własną tożsamość organizacyjną, prompt stanowiskowy i zakres obowiązków.
+- Każdy pracownik ma własną pamięć zgodnie z zasadami folderu `pamiec/`; oddzielne chaty nie dają prawa do czytania pamięci innych pracowników.
+- Pracownicy współpracują przez jawne przekazywanie zadań, raportów i dozwolonych informacji, a nie przez zakładanie, że współdzielą kontekst rozmowy.
+- Jeśli dokładnie ten sam model lub wersja nie jest dostępna, różnicę należy jawnie odnotować. Nie wolno przedstawiać różnych modeli jako identycznych.
+- Zasada dotyczy również zespołów HR, Marketing, Finance i Legal oraz pozostałych zespołów wielopoziomowych, chyba że Board zatwierdzi wyjątek.
+
+### Structure
 Board of directors
     CEO
         High level executive
             Assistant
             Mid Level executive
                 Assistant
-                Low level executive
+                Low Level executive
                     Worker 1
                     Worker 2
                     Worker 3
                     Worker 4
                     Worker 5
-                Low level executive
+                Low Level executive
                     Worker 1
                     Worker 2
                     Worker 3
@@ -20,13 +36,13 @@ Board of directors
                     Worker 5
             Mid Level executive
                 Assistant
-                Low level executive
+                Low Level executive
                     Worker 1
                     Worker 2
                     Worker 3
                     Worker 4
                     Worker 5
-                Low level executive
+                Low Level executive
                     Worker 1
                     Worker 2
                     Worker 3
@@ -36,13 +52,13 @@ Board of directors
             Assistant
             Mid Level executive
                 Assistant
-                Low level executive
+                Low Level executive
                     Worker 1
                     Worker 2
                     Worker 3
                     Worker 4
                     Worker 5
-                Low level executive
+                Low Level executive
                     Worker 1
                     Worker 2
                     Worker 3
@@ -50,13 +66,13 @@ Board of directors
                     Worker 5
             Mid Level executive
                 Assistant
-                Low level executive
+                Low Level executive
                     Worker 1
                     Worker 2
                     Worker 3
                     Worker 4
                     Worker 5
-                Low level executive
+                Low Level executive
                     Worker 1
                     Worker 2
                     Worker 3
@@ -66,27 +82,27 @@ Board of directors
             Assistant
             Mid Level executive
                 Assistant
-                Low level executive
+                Low Level executive
                     Worker 1
                     Worker 2
                     Worker 3
                     Worker 4
                     Worker 5
-                Low level executive
+                Low Level executive
                     Worker 1
                     Worker 2
                     Worker 3
                     Worker 4
                     Worker 5
-            Mid Level executive
+            Mid Level Executive
                 Assistant
-                Low level executive
+                Low Level Executive
                     Worker 1
                     Worker 2
                     Worker 3
                     Worker 4
                     Worker 5
-                Low level executive
+                Low Level Executive
                     Worker 1
                     Worker 2
                     Worker 3
