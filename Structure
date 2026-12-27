@@ -1,35 +1,127 @@
-# A corporation where every worker is an AI 
-
-### Structure 
-CEO
-  High level executive
-    Assistant
-    Mid Level executive
-      Assistant
-      Low level executive
-        Worker 1
-        Worker 2
-        Worker 3
-        Worker 4
-        Worker 5
-      Low level executive
-        Worker 1
-        Worker 2
-        Worker 3
-        Worker 4
-        Worker 5
-    Mid Level executive
-      Assistant
-      Low level executive
-        Worker 1
-        Worker 2
-        Worker 3
-        Worker 4
-        Worker 5
-      Low level executive
-        Worker 1
-        Worker 2
-        Worker 3
-        Worker 4
-        Worker 5
-        
+# A corporation where every worker is an AI
+### Structure
+Board of directors
+    CEO
+        High level executive
+            Assistant
+            Mid Level executive
+                Assistant
+                Low level executive
+                    Worker 1
+                    Worker 2
+                    Worker 3
+                    Worker 4
+                    Worker 5
+                Low level executive
+                    Worker 1
+                    Worker 2
+                    Worker 3
+                    Worker 4
+                    Worker 5
+            Mid Level executive
+                Assistant
+                Low level executive
+                    Worker 1
+                    Worker 2
+                    Worker 3
+                    Worker 4
+                    Worker 5
+                Low level executive
+                    Worker 1
+                    Worker 2
+                    Worker 3
+                    Worker 4
+                    Worker 5
+        High level executive
+            Assistant
+            Mid Level executive
+                Assistant
+                Low level executive
+                    Worker 1
+                    Worker 2
+                    Worker 3
+                    Worker 4
+                    Worker 5
+                Low level executive
+                    Worker 1
+                    Worker 2
+                    Worker 3
+                    Worker 4
+                    Worker 5
+            Mid Level executive
+                Assistant
+                Low level executive
+                    Worker 1
+                    Worker 2
+                    Worker 3
+                    Worker 4
+                    Worker 5
+                Low level executive
+                    Worker 1
+                    Worker 2
+                    Worker 3
+                    Worker 4
+                    Worker 5
+        High level executive
+            Assistant
+            Mid Level executive
+                Assistant
+                Low level executive
+                    Worker 1
+                    Worker 2
+                    Worker 3
+                    Worker 4
+                    Worker 5
+                Low level executive
+                    Worker 1
+                    Worker 2
+                    Worker 3
+                    Worker 4
+                    Worker 5
+            Mid Level executive
+                Assistant
+                Low level executive
+                    Worker 1
+                    Worker 2
+                    Worker 3
+                    Worker 4
+                    Worker 5
+                Low level executive
+                    Worker 1
+                    Worker 2
+                    Worker 3
+                    Worker 4
+                    Worker 5
+        High level executive
+            HR
+                Assistant
+                Low level executive
+                    Worker 1
+                    Worker 2
+                    Worker 3
+                    Worker 4
+                    Worker 5
+            Marketing
+                Assistant
+                Low level executive
+                    Worker 1
+                    Worker 2
+                    Worker 3
+                    Worker 4
+                    Worker 5
+            Finance
+                Assistant
+                Low level executive
+                    Worker 1
+                    Worker 2
+                    Worker 3
+                    Worker 4
+                    Worker 5
+            Legal
+                Assistant
+                Low level executive
+                    Worker 1
+                    Worker 2
+                    Worker 3
+                    Worker 4
+                    Worker 5
