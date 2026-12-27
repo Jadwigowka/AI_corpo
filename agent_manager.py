@@ -580,11 +580,11 @@ def remove_candidate(employee_id: str) -> str:
     return github_sha
 
 
-def manage_candidates_window() -> None:
+def manage_candidates_window(parent=None) -> None:
     import tkinter as tk
     from tkinter import messagebox, ttk
 
-    root = tk.Tk()
+    root = tk.Toplevel(parent) if parent is not None else tk.Tk()
     root.title("AI_corpo — zarządzanie kandydatami")
     root.geometry("760x500")
     root.minsize(650, 420)
@@ -780,6 +780,7 @@ def control_center() -> int:
     stop = ttk.Button(buttons, text="■ STOP ALL", state="disabled")
     start.pack(side="left")
     stop.pack(side="left", padx=8)
+    ttk.Button(buttons, text="Zarządzaj kandydatami", command=lambda: manage_candidates_window(app)).pack(side="left", padx=8)
 
     split = ttk.Panedwindow(app, orient="vertical")
     split.pack(fill="both", expand=True, padx=12, pady=(0, 12))
