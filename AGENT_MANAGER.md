@@ -49,7 +49,15 @@ Nie używaj `openrouter/free`, jeśli wymagasz ścisłej zgodności modelu międ
 
 ## Obsługa
 
-Po uruchomieniu wybierz numer pracownika.
+Po uruchomieniu możesz wpisać `M`, aby otworzyć okno zarządzania kandydatami, albo nacisnąć Enter, aby przejść do listy pracowników.
+
+### Zarządzanie kandydatami
+
+Okno zawiera przyciski **Dodaj kandydata** i **Usuń zaznaczonego kandydata**. Przy dodawaniu podajesz stanowisko, dział i ID przełożonego. Program nadaje kolejne wolne ID `CAND-NNN`, tworzy folder w `pamiec/` oraz pliki `pamiec.md` i `osobowosc.md`. Nowa osoba otrzymuje status `candidate_pending_review` i nie jest uruchamiana jako pracownik.
+
+Usuwanie wymaga zaznaczenia kandydata i potwierdzenia. Przycisk usuwa wyłącznie rekord o statusie `candidate_pending_review` oraz jego folder. Nie pozwala usuwać osób, których oferta została zaakceptowana, ani aktywnych pracowników.
+
+**Ważne:** operacje kandydackie modyfikują lokalne pliki w sklonowanym repozytorium. Nie wysyłają zmian automatycznie do GitHuba. Po zmianach sprawdź je i wykonaj commit/push samodzielnie. Wymagany jest Tkinter; na Debianie/Ubuntu można go doinstalować poleceniem `sudo apt install python3-tk`.
 
 W trakcie rozmowy:
 - `/exit` — wróć do listy pracowników;
