@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import base64
 import csv
 import json
 import os
@@ -348,6 +349,21 @@ def github_request(method: str, endpoint: str, payload: dict[str, Any] | None = 
         raise RuntimeError(f"Nie udało się połączyć z GitHub API: {error.reason}") from error
 
 
+
+def github_registry_rows() -> list[dict[str, str]]:
+    _, repository, _ = github_config()
+    result = github_request(
+        "GET",
+        f"/repos/{repository}/contents/HR/pracownicy.csv?ref="
+        f"{urllib.parse.quote(os.getenv('GITHUB_BRANCH', 'main').strip(), safe='')}",
+    )
+    encoded = result.get("content", "")
+    if not encoded:
+        raise RuntimeError("GitHub nie zwrócił zawartości HR/pracownicy.csv.")
+    decoded = base64.b64decode(encoded).decode("utf-8-sig")
+    return list(csv.DictReader(decoded.splitlines()))
+
+
 def github_commit_files(changes: dict[str, str | None], message: str) -> str:
     """Atomowo zapisuje wiele plików w jednym commicie; None oznacza usunięcie."""
     token, repository, branch = github_config()
@@ -384,8 +400,7 @@ def github_commit_files(changes: dict[str, str | None], message: str) -> str:
     return commit["sha"]
 
 
-def github_sync_candidate_add(employee_id: str, role: str, department: str, manager_id: str) -> str:
-    rows = candidate_rows()
+def github_sync_candidate_add(employee_id: str, role: str, department: str, manager_id: str, rows: list[dict[str, str]]) -> str:
     new_rows = rows + [{
         "employee_id": employee_id,
         "role": role,
@@ -427,8 +442,7 @@ def github_sync_candidate_add(employee_id: str, role: str, department: str, mana
     return sha
 
 
-def github_sync_candidate_remove(employee_id: str) -> str:
-    rows = candidate_rows()
+def github_sync_candidate_remove(employee_id: str, rows: list[dict[str, str]]) -> str:
     matching = [row for row in rows if row.get("employee_id", "").strip() == employee_id]
     if len(matching) != 1 or matching[0].get("employment_status", "").strip() != "candidate_pending_review":
         raise ValueError("Można usuwać wyłącznie istniejącego kandydata ze statusem candidate_pending_review.")
@@ -489,13 +503,13 @@ def add_candidate(role: str, department: str, manager_id: str) -> str:
     if not role or not department or not manager_id:
         raise ValueError("Stanowisko, dział i przełożony są wymagane.")
 
-    rows = candidate_rows()
+    rows = github_registry_rows()
     employee_id = next_candidate_id(rows)
     folder = MEMORY_ROOT / f"pracownik-{employee_id}"
     if folder.exists():
         raise RuntimeError(f"Katalog {folder.name} już istnieje — przerwano, aby niczego nie nadpisać.")
 
-    github_sha = github_sync_candidate_add(employee_id, role, department, manager_id)
+    github_sha = github_sync_candidate_add(employee_id, role, department, manager_id, rows)
     rows.append({
         "employee_id": employee_id,
         "role": role,
@@ -539,7 +553,7 @@ def add_candidate(role: str, department: str, manager_id: str) -> str:
 def remove_candidate(employee_id: str) -> str:
     import shutil
 
-    rows = candidate_rows()
+    rows = github_registry_rows()
     matching = [row for row in rows if row.get("employee_id", "").strip() == employee_id]
     if len(matching) != 1:
         raise ValueError("Nie znaleziono dokładnie jednego kandydata o tym ID.")
@@ -550,7 +564,7 @@ def remove_candidate(employee_id: str) -> str:
             "Przyjęci i aktywni pracownicy nie są usuwani tym przyciskiem."
         )
 
-    github_sha = github_sync_candidate_remove(employee_id)
+    github_sha = github_sync_candidate_remove(employee_id, rows)
     folder_candidates = [
         MEMORY_ROOT / f"pracownik-{employee_id}",
         MEMORY_ROOT / f"pracownik-GPT-6-{employee_id}",
@@ -595,7 +609,8 @@ def manage_candidates_window() -> None:
         for item in table.get_children():
             table.delete(item)
         try:
-            rows = candidate_rows()
+            rows = github_registry_rows()
+            write_registry(rows)
         except Exception as error:
             messagebox.showerror("Błąd rejestru", str(error), parent=root)
             return
