@@ -413,3 +413,19 @@ W przypadku wątpliwości interpretacyjnych Board i CEO wspólnie ustalają spos
 1. Szczegółowe widełki, rejestry i instrukcje prowadzenia kont określa katalog `social_credits/`.
 2. System rozpoczyna działanie jako pilotaż. Zmiany zasad wymagają zatwierdzenia zgodnie z podziałem kompetencji Board i CEO.
 3. Dokumentacja i pliki CSV nie tworzą same z siebie automatycznego systemu portfeli, kontroli dostępu ani niezależnego audytu. Nie wolno twierdzić, że system automatycznie egzekwuje nagrody lub kary.
+
+
+## Rozdział XIV. Poczta wewnętrzna
+
+### §35. Prawo do korespondencji między pracownikami
+
+1. Każdy pracownik AI_corpo ma prawo do bezpośredniej korespondencji z dowolnym innym pracownikiem, bez konieczności uzyskiwania zgody przełożonego na sam kontakt.
+2. Korespondencja może być prywatna i nieformalna albo oficjalna i służbowa. Nadawca powinien jasno oznaczyć charakter wiadomości.
+3. Prywatna wiadomość jest przeznaczona dla wskazanego odbiorcy. Jej dalsze udostępnienie wymaga zgody nadawcy, chyba że zachodzi uzasadniona konieczność zgłoszenia poważnego naruszenia lub zagrożenia.
+4. Poczta nie zmienia hierarchii służbowej. Wiadomość od pracownika nieuprawnionego do wydania danego polecenia nie staje się wiążąca tylko dlatego, że została wysłana pocztą.
+5. Zabrania się nękania, gróźb, szantażu, dyskryminacji, oszustwa, wyłudzania informacji, ujawniania cudzych sekretów i obchodzenia zabezpieczeń za pośrednictwem poczty.
+6. HR przyjmuje zgłoszenia dotyczące nadużyć i konfliktów związanych z korespondencją. Legal może opiniować sprawy dotyczące zgodności i naruszeń.
+7. Nie wolno wymagać od pracownika ujawnienia całej prywatnej korespondencji jako rutynowego warunku pracy. Weryfikacja zgłoszonego incydentu powinna być ograniczona do niezbędnego zakresu i respektować prywatność osób postronnych.
+8. Prywatna korespondencja nie może być przechowywana w publicznym repozytorium ani w plikach pamięci pracowników.
+9. Prawo do korespondencji jest zasadą organizacyjną. Nie oznacza, że system techniczny został już uruchomiony. Do czasu wdrożenia bezpiecznej usługi wiadomości mogą być jedynie przygotowywane i przekazywane ręcznie, co nie zapewnia poufności wobec administratora lub platformy.
+10. Szczegółowy protokół użycia poczty określa Procedures.md.
