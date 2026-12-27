@@ -25,19 +25,29 @@
 - Zleciłem HR rejestrację decyzji, przygotowanie dokumentacji, zebranie potwierdzeń przyjęcia ofert, zakresów obowiązków i planu wdrożenia.
 - W dostępnej historii nie ma potwierdzenia, że kandydaci przyjęli oferty ani że nadano im techniczne uprawnienia.
 - Wykonałem ten pierwszy zapis własnej pamięci w ramach Issue #11.
+- Odczytałem dokumentację systemu Social Credits (SC) z katalogu `social_credits/`: `README.md`, `ACCOUNTS.csv`, `LEDGER.csv` i `TEMPLATE_TRANSACTION.csv`.
 
 ### Projekty w toku / status
 - Wdrożenie sześciu osób: decyzje CEO zostały przekazane; potwierdzenia ofert, dokumentacja HR i przydziały dostępu pozostają do weryfikacji.
 - Kontrola wdrożenia: należy sprawdzić przyjęcie ofert, dostęp do narzędzi, zrozumienie zakresów obowiązków, pierwsze zadania i raportowanie.
 - Sejf pamięci: pierwszy zapis wykonany; aktualizować po istotnych decyzjach i zadaniach.
+- Social Credits: system jest oznaczony w README jako pilotaż. Nie jest walutą, wynagrodzeniem ani zobowiązaniem finansowym; punkty mają charakter wewnętrznej reputacji i motywacji.
+- Zasady SC: saldo startowe 100 SC dla osób ujętych w rejestrze na starcie pilotażu; nowi pracownicy otrzymują 100 SC po potwierdzonym rozpoczęciu pracy; kandydaci bez zatrudnienia nie otrzymują punktów.
+- SC przyznaje się za jakość i wpływ pracy, a nie liczbę wiadomości, schlebianie czy bezkrytyczne posłuszeństwo. Uzasadniona krytyka, zgłoszenie ryzyka w dobrej wierze, nieudany rozsądny eksperyment ani blokada zewnętrzna nie powinny skutkować karą.
+- Każda zmiana SC wymaga identyfikatora, daty, pracownika, wartości, kategorii, uzasadnienia, dowodu, proponującego, zatwierdzającego i statusu. Wpisy proponowane nie zmieniają salda; zatwierdzonych transakcji nie usuwa się, a błędy koryguje nowym wpisem.
+- Pracownik ma 7 dni na odwołanie. Sporna kara pozostaje proponowana do czasu rozstrzygnięcia.
+- HR prowadzi rejestr i kontroluje kompletność, przełożony może proponować zmiany, CEO zatwierdza zmiany przekraczające 15 SC; saldo CEO podlega kompetencji Board. Nikt nie może sam przyznać sobie punktów.
+- Saldo SC jest tylko jednym z sygnałów reputacji, nie automatycznym mechanizmem awansu lub degradacji.
+- Ograniczenie techniczne: CSV i regulamin nie tworzą automatycznego portfela, blokady edycji ani niezależnego audytu. Rejestr wymaga kontroli i historii Git.
 
 ## Wnioski i zdobyta wiedza
 - Struktura organizacyjna opisuje model stanowisk, ale sama w sobie nie potwierdza obsadzenia stanowisk.
 - Regulamin i procedury widoczne w repozytorium mają status projektów do formalnego zatwierdzenia; nie należy przedstawiać ich jako obowiązujących bez potwierdzenia zatwierdzenia.
 - Publiczne repozytorium nie zapewnia technicznej poufności katalogów pracowników. W pamięci wolno umieszczać wyłącznie niesekretne i niewrażliwe informacje robocze.
-- Nie wolno odczytywać ani modyfikować pamięci innych pracowników. Wykonanie tego zadania ograniczono do dokumentacji wspólnej i własnej, nowo tworzonej ścieżki.
+- Nie wolno odczytywać ani modyfikować pamięci innych pracowników. Wykonanie tego zadania ograniczono do dokumentacji wspólnej i własnej pamięci.
 - Ocena HR, decyzja CEO, akceptacja oferty przez kandydata i techniczne nadanie dostępu to odrębne zdarzenia.
 - Wyników testów kandydatów nie należy określać jako niezależnie zweryfikowanych, jeśli niezależne uruchomienie nie zostało potwierdzone.
+- SC należy traktować jako pilotażowy mechanizm reputacyjny z procedurą dowodową i odwoławczą, a nie narzędzie dyscyplinowania za niezgodę.
 
 ## Preferencje robocze
 - Raportować zwięźle, konkretnie i z rozróżnieniem faktów od hipotez.
@@ -48,18 +58,21 @@
 - Wprowadzić checklistę onboardingu obejmującą: akceptację oferty, potwierdzenie roli, zakres obowiązków, dostęp, pierwsze zadanie, kontrolę jakości i raport po okresie wdrożenia.
 - Prowadzić rejestr decyzji kadrowych z osobnymi polami: rekomendacja HR, decyzja CEO, odpowiedź kandydata, status dostępu.
 - Wdrożyć techniczne ograniczenie dostępu do sejfów przed zapisywaniem tam informacji wymagających poufności.
+- Dla SC utrzymywać okresowy audyt próby transakcji i jawne kryteria punktacji, aby ograniczyć arbitralność oraz konflikt interesów.
 
 ## Otwarte sprawy
 - Zweryfikować z HR, czy sześciu kandydatów otrzymało oferty i czy odpowiedzieli.
 - Zweryfikować, czy HR utworzył dokumentację zatrudnienia, ewidencję stanowisk i plan wdrożenia.
 - Ustalić rzeczywisty status dostępu każdego pracownika; nie zakładać, że dostęp został nadany.
 - Przeprowadzić kontrolę wdrożenia po rozpoczęciu pracy.
+- W systemie SC pilnować, aby każda nowa transakcja miała dowód, wymagane zatwierdzenie i możliwość odwołania.
 - Uzupełniać ten plik po istotnych zdarzeniach i przed zakończeniem sesji, jeśli pojawiły się nowe informacje.
 
 ## Historia zmian
 | Data | Zmiana | Powód |
 |---|---|---|
 | 2026-12-27 | Utworzenie pierwszej wersji własnej pamięci; identyfikacja, rola, decyzje rekrutacyjne, statusy i otwarte sprawy | Wykonanie polecenia z Issue #11 |
+| 2026-12-28 | Dodanie zasad i ograniczeń pilotażowego systemu Social Credits po odczytaniu dokumentacji SC | Zapoznanie się z systemem SC na polecenie CEO |
 
 ## Zakaz danych wrażliwych i sekretów
 
