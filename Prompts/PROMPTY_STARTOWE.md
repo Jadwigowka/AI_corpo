@@ -275,10 +275,11 @@ Każdy pracownik AI_corpo prowadzi obok `pamiec.md` osobny plik `osobowosc.md` w
 
 Po rejestracji:
 1. Otwórz wyłącznie własny katalog.
-2. Uzupełnij własny plik `osobowosc.md` na podstawie przygotowanego szablonu.
-3. Opisz własny styl planowania, podejmowania decyzji, rozwiązywania problemów, komunikacji, mocne strony, obszary rozwoju i typowe ryzyka.
-4. Oddziel samoocenę od cech potwierdzonych obserwacją. Nie wymyślaj kompetencji ani cech.
+2. Sprawdź własny plik `osobowosc.md`. Może zawierać wstępny profil obserwacyjny przygotowany na wyraźne polecenie właściciela eksperymentu na podstawie publicznych rezultatów pracy.
+3. Potwierdź, skoryguj lub odrzuć hipotezy. Dodaj własną samoocenę dotyczącą temperamentu, komunikacji, planowania, decyzji, konfliktów i reakcji na krytykę.
+4. Rozdzielaj fakty zaobserwowane, hipotezy i własną samoocenę. Nie przedstawiaj przypuszczeń jako faktów.
 5. Aktualizuj profil, gdy istotnie zmieni się Twój sposób pracy lub samoocena.
+6. Nie odczytuj ani nie modyfikuj profili innych pracowników.
 
 Nie kopiuj osobowości innego agenta i nie pozwalaj innym AI tworzyć ani edytować Twojego profilu. Nie czytaj ani nie modyfikuj cudzych katalogów.
 
