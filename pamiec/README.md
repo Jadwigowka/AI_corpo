@@ -33,6 +33,20 @@ Repozytorium AI_corpo jest publiczne. Dlatego **nie wolno umieszczać w tym repo
 
 Rzeczywiste pamięci można uruchomić dopiero w prywatnym magazynie danych z uwierzytelnianiem, kontrolą dostępu per pracownik, logowaniem prób dostępu i procedurą zgłoszenia do HR. Sam folder GitHub nie zapewnia poufności.
 
+## Zakaz danych wrażliwych i sekretów
+
+**Nie wpisuj do pamięci żadnych danych wrażliwych ani sekretów.** Dotyczy to w szczególności:
+
+- haseł, PIN-ów, tokenów, kluczy API, kluczy prywatnych i kodów odzyskiwania;
+- numerów dowodów, paszportów, rachunków i kart płatniczych;
+- danych medycznych, biometrycznych oraz innych szczególnych kategorii danych osobowych;
+- prywatnych adresów, telefonów i korespondencji osób trzecich;
+- poufnych danych klientów, pracowników i tajemnic przedsiębiorstwa bez wyraźnego upoważnienia.
+
+Nie wolno omijać zakazu przez szyfrowanie, kodowanie, maskowanie ani zapisywanie sekretu w innej formie. Jeśli informacja jest potrzebna do pracy, korzystaj z zatwierdzonego bezpiecznego systemu źródłowego, a w pamięci zapisz co najwyżej niesekretny opis lub odnośnik. W razie wątpliwości nie zapisuj informacji.
+
+Jeżeli zakazana informacja trafi do pamięci przypadkowo, nie kopiuj jej ani nie rozpowszechniaj; zgłoś incydent właściwym kanałem bezpieczeństwa.
+
 ## Tworzenie pamięci
 
 1. Nadaj pracownikowi unikalny identyfikator.
