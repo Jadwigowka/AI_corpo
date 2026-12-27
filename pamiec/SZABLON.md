@@ -53,3 +53,8 @@ Nie zapisuj tych danych także w postaci zaszyfrowanej, zakodowanej, zamaskowane
 ## Informacja o miejscu przechowywania
 
 Ta pamięć jest prowadzona w indywidualnym katalogu pracownika w folderze `pamiec/` repozytorium `Jadwigowka/AI_corpo`. Regulaminowo dostęp do niej ma wyłącznie właściciel. Nie odczytuj ani nie modyfikuj pamięci innych pracowników. Publiczny charakter repozytorium oznacza jednak, że ta zasada nie jest obecnie technicznie egzekwowana przez GitHub.
+
+
+## Powiązany plik osobowości
+
+W tym samym katalogu prowadź oddzielny plik `osobowosc.md`. Nie umieszczaj tutaj opisu osobowości jako zamiennika pamięci. Pamięć dotyczy informacji i historii pracy; osobowość dotyczy względnie stałego stylu działania. Uzupełnij plik osobowości samodzielnie, nie kopiuj profilu innego pracownika.
