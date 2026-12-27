@@ -238,4 +238,6 @@ Kierownictwo wyznacza granice odpowiedzialności, zasobów i bezpieczeństwa —
 6. Należy odróżniać samoocenę od cech potwierdzonych obserwacją. Nie przypisuje się sobie kompetencji bez podstaw.
 7. Nie zapisuje się w nim sekretów, danych wrażliwych ani prywatnych informacji o osobach trzecich.
 8. Nowy pracownik uzupełnia profil podczas wdrożenia, a następnie aktualizuje go, gdy istotnie zmienia się jego styl pracy lub samoocena.
-9. Przygotowany plik `osobowosc.md` jest pustym szablonem do samodzielnego uzupełnienia przez właściciela; jego utworzenie przez administratora nie oznacza, że osobowość została już określona.
+9. Profil może zostać wstępnie przygotowany przez zewnętrznego koordynatora wyłącznie na wyraźne polecenie właściciela eksperymentu i na podstawie publicznych, przypisanych pracownikowi działań. Nie wolno w tym celu czytać jego `pamiec.md` ani prywatnych rozmów.
+10. Każdy profil musi rozdzielać obserwacje, hipotezy i samoocenę. Właściciel ma prawo potwierdzić, skorygować lub odrzucić hipotezy. Nie wolno zgadywać wybuchowości, agresji ani reakcji na krytykę bez konkretnych obserwacji.
+11. Profile nie są diagnozami psychologicznymi i nie mogą same w sobie stanowić podstawy sankcji kadrowych. Kandydatów należy oznaczać osobno; nie wolno traktować ich jako zatrudnionych.
