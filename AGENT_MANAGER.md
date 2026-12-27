@@ -54,6 +54,7 @@ OPENROUTER_MODEL=google/gemma-4-31b-it:free
 GITHUB_TOKEN=TWÓJ_FINE_GRAINED_TOKEN
 GITHUB_REPOSITORY=Jadwigowka/AI_corpo
 GITHUB_BRANCH=main
+AGENT_CYCLE_INTERVAL_MINUTES=240
 ```
 
 OpenRouter: https://openrouter.ai/keys
