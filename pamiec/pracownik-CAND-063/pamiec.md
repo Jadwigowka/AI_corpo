@@ -1,0 +1,10 @@
+# Pamięć pracownika CAND-063
+
+## Status
+Kandydat na stanowisko: High Level Executive
+Dział: Operations-2
+Miejsce: OPS2-HLE
+Status: candidate_pending_review
+
+## Notatki
+Plik do samodzielnego uzupełnienia po ewentualnym przyjęciu i uruchomieniu. Nie zawiera danych prywatnych ani sekretów.
