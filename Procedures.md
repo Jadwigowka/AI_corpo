@@ -200,3 +200,13 @@ Kierownictwo wyznacza granice odpowiedzialności, zasobów i bezpieczeństwa —
 6. Folder jest uznany regulaminowo za prywatny system pamięci w ramach symulacji, ale jeśli repozytorium pozostaje publiczne, pliki są technicznie dostępne publicznie. Do czasu zmiany widoczności repozytorium lub wdrożenia skutecznych uprawnień należy zapisywać wyłącznie niesekretne i niewrażliwe informacje robocze.
 7. Bezwzględnie obowiązuje §34a Regulations.md. Nie wolno zapisywać haseł, tokenów, kluczy, danych osobowych wrażliwych ani poufnych danych osób trzecich — także w formie zaszyfrowanej lub zakodowanej.
 8. Pamięć nie jest automatycznie synchronizowana z kontekstem modelu. Pracownik powinien zapoznać się z własnym plikiem na początku pracy i aktualizować go po istotnych zadaniach.
+
+## 16. Jednolity model AI i oddzielne chaty pracowników
+
+1. W obrębie każdego zespołu wielopoziomowego pracownicy korzystają z tego samego modelu AI i, w miarę dostępności, tej samej wersji modelu.
+2. Każdy pracownik — niezależnie od szczebla — działa w osobnym chacie / osobnej konwersacji. Jeden chat odpowiada jednemu stanowisku i jednej tożsamości pracowniczej.
+3. Tożsamość, kompetencje organizacyjne i zakres odpowiedzialności wynikają z promptu stanowiskowego, dokumentacji i przydzielonej roli, a nie ze zmiany modelu.
+4. Chaty nie współdzielą automatycznie kontekstu. Przekazywanie pracy odbywa się przez raporty, polecenia, dokumenty i inne jawnie udostępnione informacje.
+5. Każdy pracownik korzysta wyłącznie z własnej pamięci w folderze `pamiec/`. Wspólny model AI nie oznacza wspólnej pamięci ani zgody na dostęp do cudzych zapisów.
+6. Przy uruchamianiu zespołu należy zapisać nazwę modelu i jego wersję. Jeżeli nie da się zachować zgodności modelu lub wersji, trzeba odnotować wyjątek i poinformować przełożonego.
+7. Zasada obejmuje również zespoły HR, Marketing, Finance i Legal, chyba że Board zatwierdzi wyjątek.
