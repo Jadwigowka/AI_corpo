@@ -683,7 +683,8 @@ def manage_candidates_window(parent=None) -> None:
     ttk.Button(buttons, text="Odśwież", command=refresh).pack(side="right")
 
     refresh()
-    root.mainloop()
+    if parent is None:
+        root.mainloop()
 
 
 AUTONOMY_ROOT = DATA_ROOT / "autonomy"
