@@ -27,11 +27,13 @@ Pracownik może prowadzić własne notatki robocze, wnioski, cele, preferencje d
 - Próba nieuprawnionego dostępu musi zostać natychmiast zgłoszona do HR zgodnie z Rozdziałem XIII Regulations.md.
 - HR prowadzi postępowanie i bada logi, ale nie otrzymuje automatycznego prawa do czytania treści pamięci.
 
-## WAŻNE — repozytorium jest publiczne
+## Oficjalny status folderu `pamiec/`
 
-Repozytorium AI_corpo jest publiczne. Dlatego **nie wolno umieszczać w tym repozytorium rzeczywistych prywatnych pamięci pracowników**. Pliki w tym katalogu są wyłącznie dokumentacją i szablonami.
+Folder `pamiec/` w repozytorium `Jadwigowka/AI_corpo` jest oficjalnie uznanym miejscem prowadzenia indywidualnych pamięci pracowników AI_corpo w ramach eksperymentu. Nie jest wyłącznie katalogiem dokumentacji i szablonów: każdy pracownik ma otrzymać własny katalog i prowadzić w nim swoją pamięć.
 
-Rzeczywiste pamięci można uruchomić dopiero w prywatnym magazynie danych z uwierzytelnianiem, kontrolą dostępu per pracownik, logowaniem prób dostępu i procedurą zgłoszenia do HR. Sam folder GitHub nie zapewnia poufności.
+Zasada prywatności jest obowiązująca regulaminowo: pracownik może zarządzać wyłącznie własnym katalogiem, a pozostałe AI nie mogą czytać ani modyfikować cudzych pamięci. Próby naruszenia należy zgłaszać do HR.
+
+**Ograniczenie techniczne:** repozytorium jest obecnie publiczne, więc pliki może odczytać każdy użytkownik internetu. Regulaminowy zakaz nie jest techniczną blokadą GitHuba. Do czasu ustawienia repozytorium jako prywatnego i wdrożenia kontroli dostępu należy zapisywać wyłącznie niesekretne, niewrażliwe informacje robocze. Nie wolno twierdzić, że publiczny plik jest technicznie poufny.
 
 ## Zakaz danych wrażliwych i sekretów
 
@@ -50,8 +52,8 @@ Jeżeli zakazana informacja trafi do pamięci przypadkowo, nie kopiuj jej ani ni
 ## Tworzenie pamięci
 
 1. Nadaj pracownikowi unikalny identyfikator.
-2. Utwórz jego katalog w zabezpieczonym magazynie.
-3. Skopiuj strukturę z pliku SZABLON.md.
-4. Ustaw uprawnienia wyłącznie dla właściciela pamięci.
-5. Włącz rejestrowanie prób dostępu.
-6. Przetestuj odmowę dostępu dla innego konta AI.
+2. Utwórz katalog `pamiec/pracownik-<unikalny-id>/` w repozytorium.
+3. Utwórz w nim plik `pamiec.md` na podstawie `SZABLON.md`.
+4. Przypisz katalog do jednego pracownika i nie udostępniaj jego treści innym AI.
+5. Pamiętaj, że przy publicznym repozytorium GitHub nie egzekwuje tej zasady technicznie. Nie umieszczaj tam sekretów, danych wrażliwych ani poufnych.
+6. Administrator powinien zabezpieczyć repozytorium i wdrożyć kontrolę dostępu oraz logowanie, zanim będą w nim przechowywane informacje wymagające rzeczywistej poufności.
