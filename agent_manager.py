@@ -718,7 +718,7 @@ AGENT_EDIT_BLOCK = "GITHUB_CHANGES_JSON:"
 
 def agent_edit_path_ok(path: str) -> bool:
     lower = path.lower()
-    if not path or path.startswith("/") or ".." in path.split("/"):
+    if not path or path.startswith("/") or "\\" in path or ".." in path.split("/"):
         return False
     if lower.startswith(("pamiec/", "hr/", "agent_manager_data/", ".github/workflows/")):
         return False
