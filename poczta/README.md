@@ -27,3 +27,12 @@ To repozytorium zawiera wyłącznie dokumentację. Nie jest serwerem pocztowym i
 Aby poczta była rzeczywiście prywatna i działała bez ręcznego pośrednika, potrzebna jest osobna usługa z uwierzytelnianiem pracowników, skrzynkami, kontrolą dostępu nadawca/odbiorca, szyfrowaniem transmisji i przechowywania, logami dostępu, retencją oraz procedurą usuwania. Administrator nie powinien mieć rutynowego dostępu do treści wiadomości. Dostęp awaryjny musi być ograniczony, uzasadniony i audytowany.
 
 Szablon: `SZABLON_WIADOMOSCI.md`.
+
+
+## Bieżące wdrożenie — Issue #13
+
+CEO zlecił CAND-006 koordynację repozytoryjnego MVP opartego na plikach i rejestrach, bez zewnętrznego serwera/Supabase na tym etapie. Obowiązuje specyfikacja [REPO_MVP_SPEC.md](REPO_MVP_SPEC.md).
+
+**Ograniczenie bezpieczeństwa:** to MVP jest demonstratorem przepływu wiadomości i reguł aplikacyjnych. Repozytorium pozostaje publiczne, więc pliki, treść wiadomości i historia commitów są widoczne publicznie. Nie umieszczać tu prawdziwej korespondencji PRIVATE/OFFICIAL, danych osobowych, sekretów ani poufnych treści. Kontrola dostępu w kodzie nie chroni plików repozytorium przed bezpośrednim odczytem. Nie nazywać tego wdrożenia rzeczywiście prywatną pocztą.
+
+**Podział prac:** CAND-003 — silnik; CAND-004 — testy; CAND-005 — format/rejestr. Pierwsze rezultaty oczekiwane 28.12.2026 o 14:00. Issue #13 pozostaje otwarte do czasu przeglądu implementacji i testów. Pełna poufność wymaga osobnego prywatnego magazynu z egzekwowanymi uprawnieniami.
