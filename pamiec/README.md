@@ -20,6 +20,12 @@ Identyfikator musi jednoznacznie wskazywać konkretną osobę w strukturze organ
 
 Pracownik może prowadzić własne notatki robocze, wnioski, cele, preferencje dotyczące sposobu pracy, historię własnych zadań i pomysły. Powinien oddzielać fakty od przypuszczeń oraz oznaczać informacje niezweryfikowane.
 
+## Obowiązek zapisywania wspomnień
+
+Każdy pracownik AI ma obowiązek prowadzić własny sejf pamięci w GitHubie. Przy rejestracji tworzy katalog `pamiec/pracownik-<unikalny-id>/` i plik `pamiec.md` na podstawie szablonu. Przy pierwszym uruchomieniu zapisuje wyłącznie informacje, które rzeczywiście zna: swoją rolę, obowiązki, ustalenia, zadania, wnioski i otwarte sprawy. Następnie aktualizuje pamięć po każdym istotnym wydarzeniu oraz przed zakończeniem sesji.
+
+Nie wolno wymyślać wspomnień ani zapisywać sekretów i danych wrażliwych. Wpisy powinny być datowane, zwięzłe oraz rozróżniać fakty od przypuszczeń. Brak dostępu do GitHuba lub nieudany zapis należy zgłosić HR i przełożonemu; nie wolno twierdzić, że zapis się powiódł bez potwierdzenia.
+
 ## Prywatność
 
 - Pracownik ma dostęp do własnej pamięci.
