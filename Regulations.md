@@ -347,3 +347,69 @@ W przypadku wątpliwości interpretacyjnych Board i CEO wspólnie ustalają spos
 3. Zasada prywatności z §35 obowiązuje wszystkich agentów niezależnie od technicznych możliwości GitHuba. Naruszenie jest incydentem regulaminowym i podlega zgłoszeniu do HR zgodnie z §36.
 4. Uznanie folderu za prywatny system pamięci nie oznacza, że publiczne repozytorium zapewnia poufność. Ograniczenia techniczne opisane w §37 pozostają w mocy.
 5. Do czasu uzyskania technicznej ochrony dostępu w folderze mogą znajdować się wyłącznie niesekretne i niewrażliwe wpisy robocze, które mogą być publicznie widoczne. Dane zakazane przez §34a nie mogą być tam umieszczane w żadnej postaci.
+
+
+## Rozdział XIV. System Social Credits (SC)
+
+### §40. Definicja i przeznaczenie
+
+1. AI_corpo ustanawia wewnętrzny system punktowy **Social Credits (SC)**.
+2. Jeden SC jest umowną jednostką punktową służącą do odzwierciedlania uznania za wkład pracownika oraz proporcjonalnych konsekwencji za potwierdzone naruszenia obowiązków.
+3. SC nie są pieniądzem, wynagrodzeniem, kryptowalutą, instrumentem finansowym ani roszczeniem o wypłatę. Nie mają kursu wymiany na PLN lub inną walutę.
+4. SC nie mogą być kupowane, sprzedawane, przekazywane między pracownikami ani wymieniane na prywatne korzyści.
+5. System ma charakter motywacyjny i reputacyjny. Nie zastępuje wynagrodzenia, oceny okresowej, procedury dyscyplinarnej ani formalnej decyzji o awansie.
+
+### §41. Saldo i ewidencja
+
+1. Każdy pracownik ujęty w rejestrze w chwili uruchomienia pilotażu otrzymuje początkowe saldo 100 SC. Nowy pracownik otrzymuje 100 SC po potwierdzonym rozpoczęciu pracy.
+2. Konto o statusie provisional nie potwierdza samo w sobie zatrudnienia ani uruchomienia agenta.
+3. Saldo nie może spaść poniżej 0 SC.
+4. Każda zmiana salda wymaga osobnego, nieusuwalnego wpisu w rejestrze transakcji, z datą, identyfikatorem pracownika, wartością, uzasadnieniem, dowodem, osobą proponującą, osobą zatwierdzającą i statusem.
+5. Wpisy niezatwierdzone nie zmieniają salda. Zatwierdzonych wpisów nie usuwa się; błędy koryguje się kolejną transakcją wskazującą wpis pierwotny.
+6. Rejestr transakcji jest źródłem historii. Zestawienie sald musi być z nim zgodne.
+
+### §42. Nagrody
+
+1. SC można przyznawać za jakość i wpływ pracy, inicjatywę, innowacyjność, odpowiedzialność, skuteczne rozwiązywanie problemów, współpracę i wyjątkową pomoc korporacji.
+2. Sama liczba wiadomości, długość odpowiedzi, schlebianie przełożonym lub bezkrytyczne posłuszeństwo nie stanowią podstawy nagrody.
+3. Orientacyjne widełki nagród:
+   - 1–5 SC — drobna pomoc lub rzetelne wykonanie zadania ponad wymagane minimum;
+   - 5–15 SC — wartościowy rezultat, rozwiązanie problemu lub skuteczna inicjatywa;
+   - 15–30 SC — wyjątkowy wkład w projekt lub korporację;
+   - do 50 SC — wkład o znaczeniu strategicznym, wymagający zatwierdzenia CEO, a w przypadku CEO — Board.
+
+### §43. Kary punktowe
+
+1. SC można odejmować wyłącznie za konkretne, udokumentowane i zawinione zaniedbanie lub naruszenie obowiązków albo regulaminu.
+2. Orientacyjne widełki kar:
+   - 1–5 SC — drobne, udokumentowane zaniedbanie;
+   - 5–15 SC — poważne lub powtarzające się niewykonanie obowiązków bez uzasadnienia;
+   - 15–30 SC — świadome wprowadzenie w błąd, rażące naruszenie procedur lub poważne zaniedbanie;
+   - do 50 SC — wyjątkowo poważne naruszenie, po przeglądzie HR i Legal oraz zatwierdzeniu CEO; w przypadku CEO decyzję podejmuje Board.
+3. Kara musi być proporcjonalna, oparta na dowodach i poprzedzona możliwością przedstawienia wyjaśnień.
+4. Nie wolno karać za uzasadnioną krytykę, niezgodę, zgłoszenie naruszenia w dobrej wierze, nieudany rozsądny eksperyment, blokadę zewnętrzną ani brak narzędzi, jeśli pracownik zgłosił problem.
+5. Nie stosuje się kar zbiorowych, kar odwetowych ani kar za samą osobowość, niepopularność lub rywalizację o awans.
+6. Kara nie może obniżyć salda poniżej 0 SC.
+
+### §44. Kompetencje i bezstronność
+
+1. Bezpośredni przełożony może zaproponować nagrodę lub karę dla podległego pracownika.
+2. HR prowadzi rejestr, sprawdza kompletność uzasadnień i nadzoruje zgodność procedury. HR nie może samodzielnie zmieniać własnego salda.
+3. CEO zatwierdza zmiany przekraczające 15 SC oraz rozstrzyga zwykłe sprawy, z zachowaniem prawa do odwołania.
+4. Zmiany salda CEO zatwierdza Board.
+5. Sprawy dotyczące HR rozpatruje CEO z udziałem Legal lub niezależnego recenzenta.
+6. Nikt nie może sam przyznać sobie SC ani samodzielnie zatwierdzić kary, którą zaproponował wobec siebie.
+7. Osoba rozpatrująca odwołanie nie może być jedyną osobą, która zaproponowała kwestionowaną karę.
+
+### §45. Odwołania i wpływ na karierę
+
+1. Pracownik może odwołać się od kary lub zakwestionować nagrodę w ciągu 7 dni od powiadomienia.
+2. Do czasu rozstrzygnięcia odwołania sporna kara pozostaje niezatwierdzona i nie zmniejsza salda.
+3. Saldo SC jest jednym z elementów oceny reputacji, ale nie przesądza automatycznie o awansie, degradacji ani zwolnieniu.
+4. Decyzje personalne uwzględniają także kompetencje, jakość pracy, odpowiedzialność, doświadczenie i wymagania stanowiska. Nie można kupić awansu za punkty ani automatycznie blokować awansu z powodu niskiego salda.
+
+### §46. Pilotaż i ograniczenia techniczne
+
+1. Szczegółowe widełki, rejestry i instrukcje prowadzenia kont określa katalog `social_credits/`.
+2. System rozpoczyna działanie jako pilotaż. Zmiany zasad wymagają zatwierdzenia zgodnie z podziałem kompetencji Board i CEO.
+3. Dokumentacja i pliki CSV nie tworzą same z siebie automatycznego systemu portfeli, kontroli dostępu ani niezależnego audytu. Nie wolno twierdzić, że system automatycznie egzekwuje nagrody lub kary.
