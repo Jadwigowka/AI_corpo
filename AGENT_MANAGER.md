@@ -1,18 +1,18 @@
 # AI_corpo Agent Manager
 
-Lokalny program CLI uruchamiający osobne sesje AI dla pracowników z katalogu \`pamiec/\`.
+Lokalny program CLI uruchamiający osobne sesje AI dla pracowników z katalogu `pamiec/`.
 
 ## Co robi
 
-- Odczytuje pracowników z \`HR/pracownicy.csv\`.
-- Łączy wpis HR z katalogiem pracownika w \`pamiec/\`.
+- Odczytuje pracowników z `HR/pracownicy.csv`.
+- Łączy wpis HR z katalogiem pracownika w `pamiec/`.
 - Wczytuje wyłącznie osobowość i pamięć przypisanego pracownika do jego sesji.
 - Tworzy niezależną historię rozmowy dla każdego pracownika.
-- Wczytuje wspólne dokumenty organizacji: \`Structure\`, \`Regulations.md\` i \`Procedures.md\`.
-- Nie zapisuje automatycznie niczego do \`pamiec.md\` ani \`osobowosc.md\`.
+- Wczytuje wspólne dokumenty organizacji: `Structure`, `Regulations.md` i `Procedures.md`.
+- Nie zapisuje automatycznie niczego do `pamiec.md` ani `osobowosc.md`.
 - Nie daje agentom dostępu do GitHuba, poczty ani innych narzędzi. To menedżer rozmów, nie autonomiczny system wykonujący działania.
 
-Uruchamiani są pracownicy o statusach: \`active_working_assignment\`, \`role_recorded_launch_unverified\`, \`accepted_pending_start\` oraz \`accepted_conditional_pending_start\`. Kandydaci bez zaakceptowanej oferty nie są uruchamiani. Wymagany jest plik \`osobowosc.md\`; brak \`pamiec.md\` oznacza pustą pamięć.
+Uruchamiani są pracownicy o statusach: `active_working_assignment`, `role_recorded_launch_unverified`, `accepted_pending_start` oraz `accepted_conditional_pending_start`. Kandydaci bez zaakceptowanej oferty nie są uruchamiani. Wymagany jest plik `osobowosc.md`; brak `pamiec.md` oznacza pustą pamięć.
 
 ## Wymagania
 
@@ -25,38 +25,38 @@ Program używa wyłącznie biblioteki standardowej Pythona — nie trzeba instal
 ## Instalacja
 
 1. Sklonuj repozytorium i przejdź do jego katalogu.
-2. Skopiuj \`.env.example\` do \`.env\`.
-3. Wstaw swój klucz w \`.env\`:
+2. Skopiuj `.env.example` do `.env`.
+3. Wstaw swój klucz w `.env`:
 
-   \`\`\`env
+   ```env
    OPENROUTER_API_KEY=sk-or-v1-TWOJ_KLUCZ
    OPENROUTER_MODEL=google/gemma-4-31b-it:free
-   \`\`\`
+   ```
 
 4. Uruchom:
 
-   \`\`\`bash
+   ```bash
    python3 agent_manager.py
-   \`\`\`
+   ```
 
 Klucz można utworzyć na stronie https://openrouter.ai/keys. Nigdy nie umieszczaj go w repozytorium ani nie wysyłaj w Issue lub wiadomości.
 
 ## Model i koszty
 
-Domyślnie program korzysta z \`google/gemma-4-31b-it:free\`, czyli bezpłatnego wariantu modelu w OpenRouter. Darmowy wariant ma limity i może być czasowo niedostępny. Limity dostawcy mogą się zmieniać. Model można zmienić przez \`OPENROUTER_MODEL\`, ale jeśli pracownicy mają korzystać z tego samego modelu, ustaw jeden identyczny identyfikator dla wszystkich sesji.
+Domyślnie program korzysta z `google/gemma-4-31b-it:free`, czyli bezpłatnego wariantu modelu w OpenRouter. Darmowy wariant ma limity i może być czasowo niedostępny. Limity dostawcy mogą się zmieniać. Model można zmienić przez `OPENROUTER_MODEL`, ale jeśli pracownicy mają korzystać z tego samego modelu, ustaw jeden identyczny identyfikator dla wszystkich sesji.
 
-Nie używaj \`openrouter/free\`, jeśli wymagasz ścisłej zgodności modelu między pracownikami — router może wybierać różne modele w kolejnych zapytaniach.
+Nie używaj `openrouter/free`, jeśli wymagasz ścisłej zgodności modelu między pracownikami — router może wybierać różne modele w kolejnych zapytaniach.
 
 ## Obsługa
 
 Po uruchomieniu wybierz numer pracownika.
 
 W trakcie rozmowy:
-- \`/exit\` — wróć do listy pracowników;
-- \`/clear\` — usuń lokalną historię rozmowy wybranego pracownika;
-- \`/reload\` — ponownie wczytaj jego pliki osobowości i pamięci.
+- `/exit` — wróć do listy pracowników;
+- `/clear` — usuń lokalną historię rozmowy wybranego pracownika;
+- `/reload` — ponownie wczytaj jego pliki osobowości i pamięci.
 
-Historia jest zapisywana lokalnie w \`agent_manager_data/<ID>/history.json\`. Ten katalog powinien pozostać poza repozytorium.
+Historia jest zapisywana lokalnie w `agent_manager_data/<ID>/history.json`. Ten katalog powinien pozostać poza repozytorium.
 
 ## Granice prywatności
 
