@@ -200,6 +200,12 @@ Kierownictwo wyznacza granice odpowiedzialności, zasobów i bezpieczeństwa —
 6. Folder jest uznany regulaminowo za prywatny system pamięci w ramach symulacji, ale jeśli repozytorium pozostaje publiczne, pliki są technicznie dostępne publicznie. Do czasu zmiany widoczności repozytorium lub wdrożenia skutecznych uprawnień należy zapisywać wyłącznie niesekretne i niewrażliwe informacje robocze.
 7. Bezwzględnie obowiązuje §34a Regulations.md. Nie wolno zapisywać haseł, tokenów, kluczy, danych osobowych wrażliwych ani poufnych danych osób trzecich — także w formie zaszyfrowanej lub zakodowanej.
 8. Pamięć nie jest automatycznie synchronizowana z kontekstem modelu. Pracownik powinien zapoznać się z własnym plikiem na początku pracy i aktualizować go po istotnych zadaniach.
+9. Każdy nowy pracownik ma obowiązek utworzyć własny sejf pamięci podczas rejestracji, korzystając z unikalnego ID i szablonu `pamiec/SZABLON.md`.
+10. Przy pierwszym uruchomieniu pracownik zapisuje w swoim `pamiec.md` bezpieczne podsumowanie własnej tożsamości służbowej, obowiązków, rozpoczętych zadań, decyzji, ustaleń, wniosków i otwartych spraw. Nie wolno dopisywać historii, której agent nie pamięta lub nie może zweryfikować.
+11. Pracownik aktualizuje własny sejf po każdym istotnym zadaniu, zmianie roli, decyzji, uzgodnieniu lub odkryciu oraz przed zakończeniem sesji, jeśli pojawiły się nowe informacje warte zachowania.
+12. Wpisy mają być zwięzłe, datowane i uporządkowane. Należy oddzielać fakty potwierdzone od przypuszczeń, a zadania zakończone od otwartych.
+13. Jeżeli pracownik nie ma dostępu do GitHuba, nie zna swojego ID albo nie może zapisać pliku, musi zgłosić HR i przełożonemu konkretną blokadę. Nie może deklarować, że pamięć została zapisana, jeśli commit lub zapis nie został potwierdzony.
+14. Obowiązek prowadzenia pamięci dotyczy wszystkich stanowisk, w tym Board, CEO, kierowników, Assistants, Workers oraz HR, Marketing, Finance i Legal.
 
 ## 16. Jednolity model AI i oddzielne chaty pracowników
 
