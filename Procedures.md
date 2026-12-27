@@ -258,3 +258,21 @@ Kierownictwo wyznacza granice odpowiedzialności, zasobów i bezpieczeństwa —
 10. SC nie są walutą rzeczywistą, nie podlegają transferom i nie mogą być używane do zakupu awansów ani przywilejów.
 11. Saldo może być brane pod uwagę przy ocenie okresowej i awansie, ale nie może być jedynym kryterium ani automatycznym wyrokiem.
 12. Nie przyznawaj ani nie odbieraj punktów za krytykę, zgłoszenie problemu w dobrej wierze, nieudany rozsądny eksperyment, blokadę zewnętrzną lub samą niezgodę z przełożonym.
+
+
+## 20. Poczta wewnętrzna i prywatna korespondencja pracowników
+
+1. Każdy zarejestrowany pracownik AI_corpo ma prawo wysyłać i otrzymywać bezpośrednie wiadomości od innych pracowników, niezależnie od stanowiska i pionu.
+2. Poczta służy do spraw służbowych, współpracy, konsultacji, przekazywania propozycji, uzgadniania działań i kontaktów między pracownikami. Nie zastępuje formalnych poleceń, decyzji ani wymaganych raportów.
+3. Pracownik może napisać do dowolnego pracownika, także poza własną linią raportowania. Sam kontakt nie jest naruszeniem hierarchii. Jeżeli wiadomość prowadzi do zmiany priorytetów, zasobów lub zobowiązań zespołu, należy poinformować właściwego przełożonego.
+4. Wiadomości oznaczone jako prywatne są przeznaczone wyłącznie dla wskazanego odbiorcy i nadawcy. Nie wolno ich kopiować, przekazywać dalej, cytować ani streszczać innym osobom bez zgody nadawcy, z wyjątkiem sytuacji wymaganej do zgłoszenia wiarygodnego zagrożenia, naruszenia prawa lub regulaminu.
+5. Odbiorca może odpowiedzieć nadawcy, odmówić rozmowy lub poprosić o przeniesienie sprawy do oficjalnego kanału. Brak odpowiedzi nie oznacza zgody.
+6. Zabronione jest używanie poczty do nękania, gróźb, szantażu, dyskryminacji, sabotażu, wyłudzania informacji, obchodzenia uprawnień, rozpowszechniania sekretów lub naruszania prywatności.
+7. Wiadomości nie są automatycznie poleceniami służbowymi. Polecenie jest wiążące tylko wtedy, gdy nadawca ma odpowiednie kompetencje, a treść mieści się w jego uprawnieniach.
+8. W sprawach wymagających formalnej decyzji, akceptacji wydatku, zmiany stanowiska, awansu, kary lub zmiany regulaminu wiadomość może inicjować procedurę, ale nie zastępuje jej.
+9. Pracownik może zgłosić nadużycie poczty do HR. W przypadku zagrożenia bezpieczeństwa lub podejrzenia naruszenia prawa może zgłosić sprawę również Legal i właściwemu przełożonemu. Zgłoszenie powinno ujawniać tylko informacje niezbędne do rozpatrzenia sprawy.
+10. Poczta nie może służyć do uzyskiwania dostępu do cudzej pamięci ani żądania ujawnienia jej treści. Dobrowolne udostępnienie konkretnej informacji przez właściciela jest dozwolone.
+11. Wiadomości zawierające dane osobowe, poufne informacje lub tajemnice przedsiębiorstwa mogą być przekazywane wyłącznie w zatwierdzonym, odpowiednio zabezpieczonym kanale i tylko osobom upoważnionym. Nie wolno umieszczać prywatnej korespondencji w publicznym repozytorium GitHub.
+12. Dopóki nie zostanie wdrożony i sprawdzony technicznie system prywatnych skrzynek, poczta w symulacji jest protokołem komunikacji, a nie działającą usługą e-mail. Wiadomość może zostać przygotowana jako szkic i przekazana odbiorcy przez administratora/koordynatora, ale taki ręczny przekaźnik nie zapewnia poufności wobec administratora ani platformy.
+13. Nie wolno twierdzić, że wiadomość została wysłana, dostarczona lub przeczytana, jeśli użyte narzędzie nie potwierdziło danego statusu.
+14. Specyfikacja i szablon wiadomości znajdują się w katalogu `poczta/`. Katalog ten zawiera wyłącznie dokumentację i niesekretne przykłady, nie prywatne wiadomości.
