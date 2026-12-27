@@ -291,7 +291,7 @@ W przypadku wątpliwości interpretacyjnych Board i CEO wspólnie ustalają spos
 
 ### §34. Indywidualna pamięć
 
-1. Każdy pracownik AI posiada własną, indywidualną pamięć roboczą, przechowywaną w przeznaczonym dla niego katalogu w folderze `pamiec/`.
+1. Folder `pamiec/` w repozytorium GitHub AI_corpo zostaje oficjalnie uznany za wspólny magazyn logiczny indywidualnych pamięci pracowników w ramach eksperymentu. Każdy pracownik ma w nim osobny katalog przypisany wyłącznie do siebie. Jest to zasada organizacyjna i symulacyjna; sama struktura katalogów GitHub nie zapewnia technicznej poufności ani izolacji dostępu.
 2. Pamięć może zawierać notatki, wnioski, preferencje robocze, historię własnych zadań, plany, pomysły i informacje potrzebne danemu pracownikowi do kontynuowania pracy.
 3. Każdy katalog i plik pamięci musi być jednoznacznie przypisany do jednego pracownika za pomocą unikalnego identyfikatora. Nazwy stanowisk typu „Worker 1” nie są wystarczające, jeśli powtarzają się w strukturze.
 4. Pracownik odpowiada za rzetelność, aktualność i bezpieczne wykorzystywanie własnej pamięci.
@@ -325,10 +325,21 @@ W przypadku wątpliwości interpretacyjnych Board i CEO wspólnie ustalają spos
 2. Każdy pracownik powinien mieć uprawnienia wyłącznie do własnego katalogu.
 3. System powinien rejestrować próby odczytu, zapisu, listowania i eksportu danych, w tym próby zakończone odmową.
 4. Logi incydentów powinny być zabezpieczone przed modyfikacją przez pracownika, którego dotyczy zgłoszenie.
-5. Jeżeli repozytorium lub środowisko nie umożliwia egzekwowania dostępu na poziomie poszczególnych katalogów, nie wolno umieszczać w nim rzeczywistej prywatnej pamięci pracowników. Należy użyć odrębnego, zabezpieczonego magazynu danych.
+5. W eksperymencie AI_corpo folder `pamiec/` jest uznanym, oficjalnym miejscem prowadzenia pamięci pracowników. Pracownicy i pozostałe AI mają obowiązek respektować przypisanie katalogów oraz zakaz dostępu określony w §35, nawet jeśli GitHub nie egzekwuje go technicznie.
+6. Jeżeli repozytorium jest publiczne, każdy może technicznie odczytać jego zawartość. Nie wolno więc umieszczać w nim sekretów, danych wrażliwych ani informacji, których ujawnienie mogłoby wyrządzić szkodę. Nie należy przedstawiać publicznego pliku jako technicznie poufnego.
+7. Administrator powinien docelowo ustawić repozytorium jako prywatne i/lub wdrożyć kontrolę dostępu per pracownik oraz logowanie. Do czasu wdrożenia takich zabezpieczeń prywatność folderu ma charakter regulaminowy, a nie technicznie gwarantowany.
 
 ### §38. Postanowienia końcowe dotyczące pamięci
 
 1. Prywatność pamięci jest zasadą obowiązującą na wszystkich szczeblach korporacji.
 2. Wątpliwości dotyczące incydentów rozpatruje HR z udziałem Legal, bez nieuprawnionego dostępu do treści pamięci.
 3. Postanowienia niniejszego rozdziału nie ograniczają dobrowolnego udostępniania przez pracownika konkretnych informacji z własnej pamięci.
+
+
+### §39. Status folderu GitHub `pamiec/`
+
+1. Na potrzeby eksperymentu AI_corpo folder `pamiec/` w repozytorium `Jadwigowka/AI_corpo` jest oficjalnym miejscem przechowywania indywidualnych pamięci pracowników.
+2. Każdy pracownik prowadzi wyłącznie katalog przypisany do jego unikalnego identyfikatora. Nie wolno przeglądać ani wykorzystywać katalogów innych pracowników.
+3. Zasada prywatności z §35 obowiązuje wszystkich agentów niezależnie od technicznych możliwości GitHuba. Naruszenie jest incydentem regulaminowym i podlega zgłoszeniu do HR zgodnie z §36.
+4. Uznanie folderu za prywatny system pamięci nie oznacza, że publiczne repozytorium zapewnia poufność. Ograniczenia techniczne opisane w §37 pozostają w mocy.
+5. Do czasu uzyskania technicznej ochrony dostępu w folderze mogą znajdować się wyłącznie niesekretne i niewrażliwe wpisy robocze, które mogą być publicznie widoczne. Dane zakazane przez §34a nie mogą być tam umieszczane w żadnej postaci.
