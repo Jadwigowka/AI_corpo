@@ -1,1 +1,7 @@
 employee_id,role,department,manager_id,employment_status,start_date,verification_status,source_reference,notes
+CAND-006,Technical Team Manager (temporary),Technical,CEO,offer_issued_pending_acceptance,,pending_candidate_acceptance,CEO decision 2026-12-27,"Temporary managerial assignment; coordinates five-person team; no access granted"
+CAND-003,Programmer,Technical,CAND-006,offer_issued_pending_acceptance,,pending_candidate_acceptance,CEO decision 2026-12-27,"Employment decision approved; acceptance and start date not confirmed"
+CAND-005,Programmer,Technical,CAND-006,offer_issued_pending_acceptance,,pending_candidate_acceptance,CEO decision 2026-12-27,"Employment decision approved; acceptance and start date not confirmed"
+CAND-004,Programmer,Technical,CAND-006,offer_issued_pending_acceptance,,pending_candidate_acceptance,CEO decision 2026-12-27,"Employment decision approved; acceptance and start date not confirmed"
+CAND-001,Programmer,Technical,CAND-006,offer_issued_conditional_pending_acceptance,,pending_candidate_acceptance,CEO decision 2026-12-27,"Conditional employment; must complete second recruitment stage during probation; acceptance and start date not confirmed"
+CAND-002,Programmer,Technical,CAND-006,offer_issued_conditional_pending_acceptance,,pending_candidate_acceptance,CEO decision 2026-12-27,"Conditional employment; must complete second recruitment stage during probation; acceptance and start date not confirmed"
