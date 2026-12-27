@@ -712,22 +712,107 @@ def board_append(employee: Employee, report: str) -> None:
     board_path().write_text("\n## ".join(parts).strip() + "\n", encoding="utf-8")
 
 
-def autonomous_cycle(employee: Employee, shared: str, board: str) -> tuple[str, str]:
+
+AGENT_EDIT_BLOCK = "GITHUB_CHANGES_JSON:"
+
+
+def agent_edit_path_ok(path: str) -> bool:
+    lower = path.lower()
+    if not path or path.startswith("/") or ".." in path.split("/"):
+        return False
+    if lower.startswith(("pamiec/", "hr/", "agent_manager_data/", ".github/workflows/")):
+        return False
+    if lower.startswith(".env") or lower in {
+        "structure", "regulations.md", "procedures.md",
+        "agent_manager.py", "agent_manager.md", ".gitignore",
+    }:
+        return False
+    return Path(lower).suffix in {
+        ".py", ".md", ".txt", ".json", ".toml", ".yaml", ".yml",
+        ".csv", ".html", ".css", ".js", ".ts", ".xml", ".ini",
+    }
+
+
+def agent_repo_context() -> str:
+    _, repository, branch = github_config()
+    branch_q = urllib.parse.quote(branch, safe="")
+    ref = github_request("GET", f"/repos/{repository}/git/ref/heads/{branch_q}")
+    commit = github_request("GET", f"/repos/{repository}/git/commits/{ref['object']['sha']}")
+    tree = github_request("GET", f"/repos/{repository}/git/trees/{commit['tree']['sha']}?recursive=1")
+    parts = []
+    used = 0
+    for item in tree.get("tree", []):
+        path = item.get("path", "")
+        if item.get("type") != "blob" or not agent_edit_path_ok(path):
+            continue
+        if item.get("size", 0) > 12000:
+            continue
+        try:
+            result = github_request(
+                "GET",
+                f"/repos/{repository}/contents/{urllib.parse.quote(path, safe='/')}?ref={branch_q}",
+            )
+            content = base64.b64decode(result.get("content", "")).decode("utf-8", errors="replace")
+        except Exception:
+            continue
+        block = f"\\n\\n### {path}\\n{content[:12000]}"
+        used += len(block.encode("utf-8"))
+        if used > 90000:
+            break
+        parts.append(block)
+    return f"Repozytorium {repository}, gałąź {branch}.\\n" + "".join(parts)
+
+
+def apply_agent_edits(employee: Employee, answer: str) -> str:
+    if AGENT_EDIT_BLOCK not in answer:
+        return answer
+    raw = answer.split(AGENT_EDIT_BLOCK, 1)[1].strip()
+    try:
+        payload = json.loads(raw)
+        files = payload["files"]
+    except Exception as error:
+        return answer + f"\\n\\n[GitHub: błędny format zmian: {error}]"
+    if not isinstance(files, list) or not 1 <= len(files) <= 5:
+        return answer + "\\n\\n[GitHub: wymagane od 1 do 5 plików w zmianach.]"
+    changes = {}
+    total = 0
+    for item in files:
+        if not isinstance(item, dict):
+            return answer + "\\n\\n[GitHub: błędny wpis pliku.]"
+        path, content = item.get("path"), item.get("content")
+        if not isinstance(path, str) or not agent_edit_path_ok(path):
+            return answer + f"\\n\\n[GitHub: ścieżka zablokowana: {path!r}]"
+        if not isinstance(content, str) or len(content.encode("utf-8")) > 100000:
+            return answer + f"\\n\\n[GitHub: nieprawidłowa lub zbyt duża zawartość: {path}]"
+        changes[path] = content
+        total += len(content.encode("utf-8"))
+    if total > 250000:
+        return answer + "\\n\\n[GitHub: zestaw zmian przekracza 250 KB.]"
+    try:
+        sha = github_commit_files(changes, f"AI_corpo: {employee.employee_id} repository update")
+    except Exception as error:
+        return answer + f"\\n\\n[GitHub: commit nieudany: {error}]"
+    paths = ", ".join(changes)
+    return answer.split(AGENT_EDIT_BLOCK, 1)[0].rstrip() + f"\\n\\n[GitHub: commit {sha[:12]} zapisany. Pliki: {paths}]"
+
+def autonomous_cycle(employee: Employee, shared: str, board: str, repo_context: str) -> tuple[str, str]:
     system = build_system_prompt(employee, shared) + """
-TRYB AUTONOMICZNEJ PRACY:
-- Samodzielnie wybierz zadanie odpowiednie dla swojego stanowiska.
-- Uwzględnij raporty z tablicy korporacyjnej; nie ujawniaj prywatnej pamięci.
-- Przygotuj konkretny rezultat: analizę, plan, dokument, kod lub rekomendację.
-- Nie twierdź, że zmieniłeś GitHuba, wysłałeś e-mail ani wykonałeś działanie, do którego nie masz narzędzia.
-- Zgłaszaj blokady i decyzje wymagające przełożonego.
-- Zakończ raportem: Zadanie, Rezultat, Blokady i decyzje, Następny krok, Wiadomości do innych pracowników.
+MASZ DOSTĘP DO PUBLICZNEJ CZĘŚCI REPOZYTORIUM GITHUB.
+Możesz odczytywać pliki przekazane w kontekście i edytować repozytorium.
+Aby zapisać zmiany, na końcu odpowiedzi dodaj GITHUB_CHANGES_JSON: i poprawny JSON:
+{"files":[{"path":"relative/file.py","content":"pełna nowa zawartość"}]}
+Po markerze zwróć sam JSON, bez bloku kodu. Maksymalnie 5 plików na cykl; nie możesz usuwać plików.
+Nie zmieniaj HR/, pamiec/, agent_manager_data/, .env*, plików zasad, agent_manager.py, AGENT_MANAGER.md ani .gitignore.
+Nie umieszczaj sekretów ani danych wrażliwych. Nie twierdź, że commit się udał, zanim system to potwierdzi.
 """
     task = f"""Wykonaj samodzielny cykl pracy.
-
-TABLICA KORPORACYJNA — ostatnie raporty:
+TABLICA KORPORACYJNA:
 {board}
 
-Wybierz zadanie i przygotuj rezultat. Nie ograniczaj się do deklaracji zamiaru.
+KONTEKST REPOZYTORIUM:
+{repo_context}
+
+Wybierz zadanie odpowiednie dla stanowiska. Możesz poprawić kod, dokumentację lub inne pliki repozytorium. Zwróć pełną treść każdego zmienianego pliku w formacie GITHUB_CHANGES_JSON. Nie wymyślaj treści plików, których nie pokazano.
 """
     history = load_history(employee)
     messages = [
@@ -736,14 +821,13 @@ Wybierz zadanie i przygotuj rezultat. Nie ograniczaj się do deklaracji zamiaru.
         {"role": "user", "content": task},
     ]
     answer, model = ask_model(messages)
+    answer = apply_agent_edits(employee, answer)
     history.extend([{"role": "user", "content": task}, {"role": "assistant", "content": answer}])
     save_history(employee, history)
     folder = AUTONOMY_ROOT / "reports" / employee.employee_id
     folder.mkdir(parents=True, exist_ok=True)
     stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-    (folder / f"{stamp}.md").write_text(
-        f"# Raport — {employee.employee_id}\n\n{answer}\n", encoding="utf-8"
-    )
+    (folder / f"{stamp}.md").write_text(f"# Raport — {employee.employee_id}\\n\\n{answer}\\n", encoding="utf-8")
     board_append(employee, answer)
     return answer, model
 
@@ -818,6 +902,12 @@ def control_center() -> int:
 
     def work_loop() -> None:
         shared = load_shared_context()
+        try:
+            repo_context = agent_repo_context()
+            events.put(("log", "Pobrano pliki repozytorium z GitHuba."))
+        except Exception as error:
+            repo_context = "Repozytorium niedostępne: " + str(error)
+            events.put(("log", "Nie udało się pobrać repozytorium: " + str(error)))
         cycle = 0
         while not stop_event.is_set():
             cycle += 1
@@ -827,7 +917,7 @@ def control_center() -> int:
                     break
                 events.put(("state", e.employee_id, "PRACUJE"))
                 try:
-                    answer, model = autonomous_cycle(e, shared, board_read())
+                    answer, model = autonomous_cycle(e, shared, board_read(), repo_context)
                     events.put(("state", e.employee_id, "GOTOWY"))
                     events.put(("log", f"{e.employee_id} zakończył pracę ({model}). "
                                        f"Wynik: {' '.join(answer.split())[:220]}"))
