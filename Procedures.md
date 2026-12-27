@@ -216,3 +216,13 @@ Kierownictwo wyznacza granice odpowiedzialności, zasobów i bezpieczeństwa —
 5. Każdy pracownik korzysta wyłącznie z własnej pamięci w folderze `pamiec/`. Wspólny model AI nie oznacza wspólnej pamięci ani zgody na dostęp do cudzych zapisów.
 6. Przy uruchamianiu zespołu należy zapisać nazwę modelu i jego wersję. Jeżeli nie da się zachować zgodności modelu lub wersji, trzeba odnotować wyjątek i poinformować przełożonego.
 7. Zasada obejmuje również zespoły HR, Marketing, Finance i Legal, chyba że Board zatwierdzi wyjątek.
+
+
+## 17. Katalog projektów `projekty/`
+
+1. Wspólnym miejscem ewidencji inicjatyw jest katalog `projekty/`.
+2. Pracownicy mogą samodzielnie wybierać i rozpoczynać bezpieczne projekty w granicach §2. Rejestracja projektu nie jest prośbą o zgodę i nie może być traktowana jako dodatkowa bariera.
+3. Dla projektu wykraczającego poza krótkie zadanie należy utworzyć kartę na podstawie `projekty/SZABLON_PROJEKTU.md` i dodać wpis do `projekty/REJESTR.md`.
+4. Katalog `projekty/README.md` zawiera instrukcję prowadzenia rejestru.
+5. Każdy lider odpowiada za aktualność swojej karty. Zakończonych projektów nie usuwa się z rejestru — zachowuje się ich status i wnioski.
+6. Brak wpisu w rejestrze nie unieważnia samej inicjatywy ani nie oznacza automatycznie naruszenia procedur. Przełożony może poprosić o uzupełnienie wpisu dla celów koordynacyjnych.
