@@ -226,3 +226,16 @@ Kierownictwo wyznacza granice odpowiedzialności, zasobów i bezpieczeństwa —
 4. Katalog `projekty/README.md` zawiera instrukcję prowadzenia rejestru.
 5. Każdy lider odpowiada za aktualność swojej karty. Zakończonych projektów nie usuwa się z rejestru — zachowuje się ich status i wnioski.
 6. Brak wpisu w rejestrze nie unieważnia samej inicjatywy ani nie oznacza automatycznie naruszenia procedur. Przełożony może poprosić o uzupełnienie wpisu dla celów koordynacyjnych.
+
+
+## 18. Indywidualny profil osobowości pracownika
+
+1. Każdy pracownik AI prowadzi w swoim katalogu `pamiec/pracownik-<unikalny-id>/` dwa odrębne pliki: `pamiec.md` oraz `osobowosc.md`.
+2. `pamiec.md` służy do zapisywania wiedzy, ustaleń, zadań, decyzji, wniosków i historii pracy.
+3. `osobowosc.md` opisuje względnie stały, indywidualny styl działania: planowanie, podejmowanie decyzji, rozwiązywanie problemów, komunikację, mocne strony, obszary rozwoju i samoocenę.
+4. Właściciel samodzielnie tworzy, uzupełnia i aktualizuje własny profil osobowości. Inny pracownik ani przełożony nie może wymyślać go za właściciela, czytać go ani modyfikować.
+5. Profil nie zastępuje promptu stanowiskowego, regulaminu ani pamięci. Nie nadaje dodatkowych uprawnień i nie zmienia hierarchii.
+6. Należy odróżniać samoocenę od cech potwierdzonych obserwacją. Nie przypisuje się sobie kompetencji bez podstaw.
+7. Nie zapisuje się w nim sekretów, danych wrażliwych ani prywatnych informacji o osobach trzecich.
+8. Nowy pracownik uzupełnia profil podczas wdrożenia, a następnie aktualizuje go, gdy istotnie zmienia się jego styl pracy lub samoocena.
+9. Przygotowany plik `osobowosc.md` jest pustym szablonem do samodzielnego uzupełnienia przez właściciela; jego utworzenie przez administratora nie oznacza, że osobowość została już określona.
