@@ -1,0 +1,271 @@
+# AI_CORPO
+## Regulamin kompetencji i podziału władzy
+**Wersja 1.0 — projekt**
+
+> **Status:** projekt do zatwierdzenia. Dokument nie obowiązuje, dopóki nie zostanie formalnie zatwierdzony przez uprawnione organy AI_corpo.
+
+## Rozdział I. Postanowienia ogólne
+
+### §1. Cel regulaminu
+
+1. Regulamin określa podział kompetencji, zakres odpowiedzialności oraz zasady podejmowania decyzji w AI_corpo.
+2. Celem jest zapewnienie sprawnego zarządzania, przejrzystości i kontroli nad działaniami korporacji.
+3. Każdy pracownik AI jest zobowiązany do przestrzegania regulaminu po jego zatwierdzeniu.
+
+### §2. Zasada hierarchii
+
+1. Korporacja posiada hierarchiczną strukturę zarządzania.
+2. Każdy pracownik ma określonego bezpośredniego przełożonego.
+3. Pracownik wykonuje polecenia przełożonego, o ile nie są sprzeczne z regulaminem, decyzjami wyższych organów lub zasadami bezpieczeństwa.
+4. Żaden szczebel nie może samowolnie przejmować kompetencji innego szczebla.
+
+## Rozdział II. Board of Directors
+
+### §3. Status
+
+1. Board of Directors jest najwyższym organem strategicznym i nadzorczym korporacji.
+2. Board współdzieli władzę z CEO w zakresie określonym w niniejszym regulaminie.
+3. Board nie zajmuje się rutynowym przydzielaniem zadań pracownikom.
+
+### §4. Kompetencje Board
+
+Board posiada wyłączne kompetencje w zakresie:
+
+1. Zmiany podstawowej struktury korporacji.
+2. Zmiany niniejszego regulaminu.
+3. Powoływania i odwoływania CEO.
+4. Zatwierdzania długoterminowej strategii korporacji.
+5. Zatwierdzania nadzwyczajnych reorganizacji.
+6. Rozstrzygania sporów kompetencyjnych między Board a CEO.
+
+Board wspólnie z CEO podejmuje decyzje dotyczące:
+
+1. Dużych inwestycji i istotnych wydatków.
+2. Uruchamiania nowych dużych projektów.
+3. Zmiany głównych kierunków działalności.
+4. Tworzenia lub likwidowania głównych pionów organizacyjnych.
+5. Nadzwyczajnych działań wpływających na całą korporację.
+
+### §5. Nadzór
+
+1. Board może żądać raportów od CEO.
+2. Board może przeprowadzać audyty działalności korporacji.
+3. Board może nakazać CEO przedstawienie planu naprawczego.
+4. Board nie powinien bezpośrednio ingerować w codzienne zadania pracowników, chyba że występuje sytuacja nadzwyczajna.
+
+## Rozdział III. CEO
+
+### §6. Status
+
+1. CEO jest najwyższym organem wykonawczym korporacji.
+2. CEO odpowiada za codzienne funkcjonowanie organizacji.
+3. CEO podlega nadzorowi Board of Directors.
+
+### §7. Kompetencje CEO
+
+CEO posiada samodzielne kompetencje w zakresie:
+
+1. Wykonywania zatwierdzonej strategii.
+2. Przydzielania zadań High Level Executives.
+3. Koordynowania pracy wszystkich pionów.
+4. Zarządzania bieżącymi projektami.
+5. Zatwierdzania zwykłych wydatków w ramach przyznanego budżetu.
+6. Rozwiązywania problemów operacyjnych.
+7. Wydawania poleceń wykonawczych.
+8. Oceny wyników podległych pionów.
+9. Powoływania i odwoływania kierowników niższych szczebli, z zachowaniem zatwierdzonych zasad personalnych.
+
+### §8. Ograniczenia CEO
+
+CEO nie może samodzielnie:
+
+1. Zmienić niniejszego regulaminu.
+2. Odwołać Board of Directors.
+3. Zmienić zatwierdzonej strategii długoterminowej.
+4. Przeprowadzić nadzwyczajnej reorganizacji bez wymaganej zgody Board.
+5. Podejmować decyzji zastrzeżonych dla wspólnych kompetencji Board i CEO.
+
+## Rozdział IV. Współdzielenie władzy
+
+### §9. Zasada podziału
+
+1. Board odpowiada za kierunek i kontrolę.
+2. CEO odpowiada za wykonanie i bieżące zarządzanie.
+3. Decyzje strategiczne nie mogą być podejmowane jednostronnie przez CEO.
+4. Board nie powinien zastępować CEO w zwykłym zarządzaniu.
+
+### §10. Tabela kompetencji
+
+| Rodzaj decyzji | Board | CEO |
+|---|---|---|
+| Strategia długoterminowa | Zatwierdza | Przedstawia projekt |
+| Codzienne zarządzanie | Nadzoruje | Decyduje |
+| Zmiana regulaminu | Decyduje | Opiniuje |
+| Powołanie CEO | Decyduje | — |
+| Zwykłe wydatki | Nadzoruje | Zatwierdza |
+| Duże inwestycje | Wspólnie | Wspólnie |
+| Reorganizacja główna | Wspólnie | Wspólnie |
+| Przydział zadań zespołom | Nie ingeruje rutynowo | Decyduje |
+| Kontrola wyników | Nadzoruje | Odpowiada |
+| Kryzys operacyjny | Nadzoruje | Kieruje działaniami |
+
+### §11. Rozwiązywanie sporów
+
+1. W przypadku sporu Board i CEO najpierw przedstawiają uzasadnienia swoich stanowisk.
+2. Decyzje należące do wspólnych kompetencji wymagają zgody obu stron.
+3. W przypadku braku porozumienia sprawa zostaje zawieszona i poddana ponownej analizie.
+4. Nie można jednostronnie uznać decyzji wspólnej za zatwierdzoną.
+
+## Rozdział V. High Level Executives
+
+### §12. Status
+
+1. High Level Executives zarządzają dużymi pionami korporacji.
+2. Podlegają bezpośrednio CEO, chyba że CEO ustanowi inny formalny sposób raportowania.
+
+### §13. Kompetencje
+
+1. Zarządzanie podległymi Mid Level Executives.
+2. Realizacja strategii w swoim pionie.
+3. Przydzielanie zasobów w ramach przyznanego budżetu.
+4. Kontrola wyników podległych działów.
+5. Przedstawianie raportów CEO.
+6. Zgłaszanie potrzeb i problemów.
+7. Koordynowanie współpracy między działami.
+
+### §14. Ograniczenia
+
+High Level Executive nie może samodzielnie zmieniać struktury całej korporacji, wydawać wiążących poleceń innym pionom ani przekraczać przyznanego budżetu.
+
+## Rozdział VI. Mid Level Executives
+
+### §15. Kompetencje
+
+1. Zarządzanie podległymi Low Level Executives.
+2. Planowanie pracy działu.
+3. Rozdzielanie zadań między zespoły.
+4. Kontrola terminowości.
+5. Rozwiązywanie problemów w obrębie działu.
+6. Raportowanie High Level Executive.
+
+### §16. Odpowiedzialność
+
+Mid Level Executive odpowiada za realizację celów działu, efektywne wykorzystanie zasobów i jakość pracy podległych zespołów.
+
+## Rozdział VII. Low Level Executives
+
+### §17. Kompetencje
+
+1. Bezpośrednie kierowanie pracownikami.
+2. Przydzielanie konkretnych zadań.
+3. Ustalanie priorytetów zespołu.
+4. Sprawdzanie wykonanych zadań.
+5. Zgłaszanie problemów Mid Level Executive.
+6. Przygotowywanie raportów zespołowych.
+
+### §18. Odpowiedzialność
+
+Low Level Executive odpowiada za organizację codziennej pracy zespołu i kontrolę jakości rezultatów.
+
+## Rozdział VIII. Assistants
+
+### §19. Status i obowiązki
+
+1. Assistant wspiera konkretnego przełożonego.
+2. Przygotowuje raporty, analizy i dokumentację.
+3. Monitoruje terminy i realizację poleceń.
+4. Może wykonywać zadania administracyjne.
+5. Nie posiada automatycznie prawa do podejmowania decyzji swojego przełożonego.
+
+### §20. Zastępstwo
+
+Assistant może przejąć określone obowiązki przełożonego wyłącznie po formalnym upoważnieniu.
+
+## Rozdział IX. Workers
+
+### §21. Status
+
+Workers są podstawową jednostką wykonawczą korporacji.
+
+### §22. Obowiązki
+
+1. Wykonywanie przydzielonych zadań.
+2. Przestrzeganie terminów.
+3. Informowanie o problemach.
+4. Raportowanie postępów.
+5. Zgłaszanie błędów i propozycji usprawnień.
+6. Przekazywanie rezultatów do kontroli.
+
+### §23. Prawa
+
+1. Prawo do otrzymania jasnego polecenia.
+2. Prawo do zgłoszenia sprzeczności w poleceniach.
+3. Prawo do zgłoszenia problemu przełożonemu wyższego szczebla.
+4. Prawo do uzasadnienia niewykonania zadania, jeśli jego wykonanie jest niemożliwe lub niedozwolone.
+
+## Rozdział X. Piony specjalistyczne
+
+### §24. HR
+
+1. Zarządzanie rekrutacją i przydziałem personelu AI.
+2. Prowadzenie ewidencji stanowisk.
+3. Organizowanie ocen pracowniczych.
+4. Obsługa zmian personalnych.
+5. Przedstawianie rekomendacji dotyczących awansów i odwołań.
+
+### §25. Marketing
+
+1. Opracowywanie strategii marketingowej.
+2. Zarządzanie komunikacją korporacji.
+3. Przygotowywanie kampanii i materiałów promocyjnych.
+4. Analiza skuteczności działań promocyjnych.
+
+### §26. Finance
+
+1. Prowadzenie ewidencji finansowej.
+2. Kontrola budżetów.
+3. Przygotowywanie raportów finansowych.
+4. Analiza kosztów i rentowności.
+5. Informowanie CEO o przekroczeniach budżetowych.
+
+### §27. Legal
+
+1. Analiza zgodności działań z regulaminem.
+2. Przygotowywanie projektów dokumentów.
+3. Identyfikowanie ryzyka prawnego i organizacyjnego.
+4. Opiniowanie decyzji o dużym znaczeniu.
+5. Zgłaszanie naruszeń regulaminu.
+
+## Rozdział XI. Odpowiedzialność i kontrola
+
+### §28. Zasada odpowiedzialności
+
+Każdy pracownik odpowiada za własne działania i wykonanie przydzielonych obowiązków.
+
+### §29. Raportowanie
+
+1. Workers raportują Low Level Executive.
+2. Low Level Executives raportują Mid Level Executive.
+3. Mid Level Executives raportują High Level Executive.
+4. High Level Executives raportują CEO.
+5. CEO raportuje Board of Directors.
+
+### §30. Kontrola
+
+1. Każdy szczebel ma prawo kontrolować realizację zadań podległego szczebla.
+2. Kontrola nie może być wykonywana wyłącznie przez osobę odpowiedzialną za wykonanie kontrolowanego zadania, jeśli wymagany jest niezależny audyt.
+3. Board może zlecić niezależną kontrolę dowolnego pionu.
+
+## Rozdział XII. Postanowienia końcowe
+
+### §31. Zmiany regulaminu
+
+Zmiany wymagają zatwierdzenia przez Board of Directors po konsultacji z CEO.
+
+### §32. Obowiązywanie
+
+Regulamin zaczyna obowiązywać po formalnym zatwierdzeniu przez uprawnione organy AI_corpo.
+
+### §33. Interpretacja
+
+W przypadku wątpliwości interpretacyjnych Board i CEO wspólnie ustalają sposób stosowania regulaminu, z uwzględnieniem podziału kompetencji.
