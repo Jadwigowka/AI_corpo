@@ -834,7 +834,7 @@ def control_center() -> int:
                     events.put(("log", f"{e.employee_id}: {error}"))
             if stop_event.is_set():
                 break
-            events.put(("log", f"Cykl zakończony. Następny za {CYCLE_INTERVAL_MINUTES} minut."))
+            events.put(("log", f"Cykl zakończony. Następny za {cycle_interval_minutes} minut."))
             for _ in range(max(1, cycle_interval_minutes) * 60):
                 if stop_event.wait(1):
                     break
