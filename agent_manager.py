@@ -6,6 +6,7 @@ import os
 import re
 import sys
 import urllib.error
+import urllib.parse
 import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
@@ -525,11 +526,13 @@ def add_candidate(role: str, department: str, manager_id: str) -> str:
             encoding="utf-8",
         )
         write_registry(rows)
-    except Exception:
+    except Exception as error:
         import shutil
         shutil.rmtree(folder, ignore_errors=True)
-        raise
-    write_registry(rows)
+        raise RuntimeError(
+            f"Kandydat został już zapisany w GitHubie (commit {github_sha[:7]}), "
+            "ale zapis lokalny się nie powiódł. Pobierz najnowsze zmiany z GitHuba."
+        ) from error
     return f"{employee_id} (GitHub commit {github_sha[:7]})"
 
 
