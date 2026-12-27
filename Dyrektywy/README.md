@@ -6,6 +6,9 @@ Folder zawiera jawne dyrektywy operacyjne odtworzone z potwierdzonych decyzji i 
 - [Dyrektywy CEO](CEO.md) — decyzje zarządcze i polecenia CEO.
 - [Dyrektywy HR](HR.md) — polecenia i zasady operacyjne HR.
 
+## Powiązane systemy
+- [Social Credits (SC)](../social_credits/README.md) — dokumentacja pilotażowego systemu punktowego; rejestry kont i transakcji pozostają w katalogu social_credits/.
+
 ## Zasady
 1. Decyzje CEO są oddzielone od procedur opracowanych przez HR.
 2. Status „wykonano” oznacza wyłącznie czynność potwierdzoną wynikiem lub commitem.
