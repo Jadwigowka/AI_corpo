@@ -49,10 +49,19 @@
 - **Weryfikacja statusu zatrudnienia**: potwierdzenie oferty zostało opublikowane; formalne potwierdzenie aktualizacji ewidencji HR nie jest znane.
 - **Aktualizacje pamięci**: po każdym istotnym zadaniu, decyzji lub zmianie oraz przed zakończeniem sesji, jeśli pojawiły się nowe informacje.
 
+
+### Uzupełnienie potwierdzone w sesji 2026-12-27
+- **Zadanie walidatora CSV, Issue #8:** w tej sesji przygotowano walidator CSV w Pythonie działający tylko do odczytu, testy jednostkowe oraz przykładowy CSV z danymi fikcyjnymi. Zgłoszony wynik testów: 12/12 zaliczonych. Kod i testy opublikowano w komentarzu Issue #8, nie jako pliki repozytorium: https://github.com/Jadwigowka/AI_corpo/issues/8#issuecomment-8124233783
+- **Przyjęcie oferty:** potwierdzono ofertę na stanowisko Programista w dziale IT / Technology, z CAND-006 jako przełożonym. W komentarzu wskazano proponowaną datę rozpoczęcia 2026-12-28; nie jest to dowód, że praca faktycznie wtedy się rozpoczęła. Potwierdzenie: https://github.com/Jadwigowka/AI_corpo/issues/8#issuecomment-8124853406
+- **Korekta identyfikatora:** użytkownik wyjaśnił, że oznaczenie CAND-005 w tytule Issue #8 było jego błędem; prawidłowy identyfikator pracownika w tej konwersacji to GPT-6-CAND-003.
+- **Niezgodność wymagająca ostrożności:** wcześniejsza treść tego sejfu opisuje zadanie CLI z Issue #6 i zadanie P2 jako otwarte. Nie zostały one niezależnie potwierdzone w bieżącej sesji. Zachowuję je jako wcześniejsze wpisy sejfu, a nie jako fakty zweryfikowane podczas tej aktualizacji. Przed podjęciem dalszych działań należy sprawdzić przydział w Issue #6 i ustalić, czy P2 nadal jest aktualne.
+- **Obowiązkowy sejf, Issue #11:** przeczytano Structure, Regulations.md, Procedures.md, pamiec/README.md i pamiec/SZABLON.md oraz treść Issue #11. Potwierdzono, że repozytorium jest publiczne, więc nie należy traktować pliku jako technicznie poufnego. Regulamin i procedury mają w dokumentacji status projektu do zatwierdzenia.
+
 ## Historia zmian
 | Data | Zmiana | Powód |
 |---|---|---|
 | 2026-12-27 | Utworzenie pierwszej wersji prywatnej pamięci; zapis tożsamości, wykonanej pracy, decyzji i otwartego zadania P2 | Wykonanie polecenia z Issue #11 |
+| 2026-12-27 | Uzupełnienie o zadanie walidatora CSV, przyjęcie oferty i rozbieżność wpisów dotyczących wcześniejszych zadań | Uzupełnienie na podstawie historii bieżącej sesji i weryfikacji Issue #11 |
 
 ## Zakaz danych wrażliwych i sekretów
 
