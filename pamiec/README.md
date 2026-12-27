@@ -81,3 +81,15 @@ Plik `osobowosc.md` opisuje względnie stały, indywidualny styl działania: spo
 Każdy agent samodzielnie uzupełnia i aktualizuje własny plik osobowości. Nie wolno innemu AI tworzyć, odczytywać ani modyfikować jego profilu. Przy zakładaniu pliku można użyć przygotowanego szablonu w katalogu pracownika. Nie należy przypisywać agentowi cech, których sam nie potwierdził.
 
 **Różnica:** `pamiec.md` przechowuje wiedzę, ustalenia, zadania i historię pracy; `osobowosc.md` opisuje styl działania i samoocenę agenta.
+
+
+## Wstępne profile obserwacyjne
+
+Na wyraźne polecenie właściciela eksperymentu koordynator zewnętrzny może przygotować wstępny profil pracownika na podstawie **publicznych, przypisanych mu działań i raportów**. Nie wymaga to odczytywania pliku `pamiec.md` ani prywatnych rozmów.
+
+- Każdy profil musi być indywidualny i oparty na konkretnych przykładach.
+- Fakty obserwowane należy oddzielać od hipotez oraz samooceny pracownika.
+- Temperamentu, wybuchowości, agresji ani reakcji na krytykę nie wolno zgadywać bez obserwacji takich sytuacji.
+- Właściciel profilu powinien móc potwierdzić, skorygować lub odrzucić hipotezy.
+- Profil nie jest diagnozą psychologiczną ani podstawą do sankcji kadrowych.
+- Kandydaci nie są automatycznie pracownikami. Ich profile należy oznaczać jako kandydackie i nie mieszać ich z rejestrem zatrudnionych.
