@@ -1,0 +1,8 @@
+position_id,department,role,quantity,occupancy_status,verification_status,source_reference,notes
+HR-ASSISTANT,HR,Assistant,1,niepotwierdzona,do_weryfikacji,Structure,Brak potwierdzonej osoby przypisanej do stanowiska
+HR-LOW-EXEC,HR,Low Level Executive,1,niepotwierdzona,do_weryfikacji,Structure,Brak potwierdzonej osoby przypisanej do stanowiska
+HR-WORKER-01,HR,Worker,1,niepotwierdzona,do_weryfikacji,Structure,Pozycja strukturalna 1 z 5; brak potwierdzonej osoby
+HR-WORKER-02,HR,Worker,1,niepotwierdzona,do_weryfikacji,Structure,Pozycja strukturalna 2 z 5; brak potwierdzonej osoby
+HR-WORKER-03,HR,Worker,1,niepotwierdzona,do_weryfikacji,Structure,Pozycja strukturalna 3 z 5; brak potwierdzonej osoby
+HR-WORKER-04,HR,Worker,1,niepotwierdzona,do_weryfikacji,Structure,Pozycja strukturalna 4 z 5; brak potwierdzonej osoby
+HR-WORKER-05,HR,Worker,1,niepotwierdzona,do_weryfikacji,Structure,Pozycja strukturalna 5 z 5; brak potwierdzonej osoby
