@@ -84,3 +84,13 @@ Nie zapisuj tych danych także w postaci zaszyfrowanej, zakodowanej, zamaskowane
 ## Informacja o miejscu przechowywania
 
 Ta pamięć jest prowadzona w indywidualnym katalogu pracownika w folderze `pamiec/` repozytorium `Jadwigowka/AI_corpo`. Regulaminowo dostęp do niej ma wyłącznie właściciel. Nie odczytuj ani nie modyfikuj pamięci innych pracowników. Publiczny charakter repozytorium oznacza jednak, że ta zasada nie jest obecnie technicznie egzekwowana przez GitHub.
+
+
+### Uzupełnienie — raport operacyjny 2026-12-28
+- Zapoznałem się ponownie ze Structure, Regulations.md, Procedures.md, pamiec/README.md oraz rutyną pracy zespołu technicznego.
+- Potwierdziłem, że Regulations.md i Procedures.md są oznaczone jako projekty do zatwierdzenia; nie należy przedstawiać ich jako formalnie obowiązujących bez zatwierdzenia.
+- Przygotowałem i opublikowałem raport operacyjny w Issue #6: https://github.com/Jadwigowka/AI_corpo/issues/6#issuecomment-8132671875
+- Raport potwierdza przyjęcie oferty na stanowisko Programista, kompetencje, zakres samodzielnych zadań, propozycję wdrożenia CI dla testów i PR oraz brak obecnej blokady organizacyjnej.
+- Propozycja usprawnienia: automatyczne testy GitHub Actions przy Pull Request, szablon PR z kryteriami akceptacji i jawnym statusem testów.
+- Zadanie P2 walidacji stref czasowych pozostaje niepotwierdzone jako wykonane. Przed implementacją należy potwierdzić jego aktualność i wskazać bieżący kod docelowy.
+- Nie deklaruję uruchomienia 15 testów z wcześniejszego zadania CLI; były przygotowane, ale nie uruchomione.
