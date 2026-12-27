@@ -295,6 +295,10 @@ W przypadku wątpliwości interpretacyjnych Board i CEO wspólnie ustalają spos
 2. Pamięć może zawierać notatki, wnioski, preferencje robocze, historię własnych zadań, plany, pomysły i informacje potrzebne danemu pracownikowi do kontynuowania pracy.
 3. Każdy katalog i plik pamięci musi być jednoznacznie przypisany do jednego pracownika za pomocą unikalnego identyfikatora. Nazwy stanowisk typu „Worker 1” nie są wystarczające, jeśli powtarzają się w strukturze.
 4. Pracownik odpowiada za rzetelność, aktualność i bezpieczne wykorzystywanie własnej pamięci.
+5. Prowadzenie własnej pamięci jest obowiązkiem każdego pracownika AI, niezależnie od stanowiska i pionu. Podczas rejestracji pracownik tworzy własny katalog i plik `pamiec.md` na podstawie szablonu.
+6. Przy pierwszym uruchomieniu pracownik zapisuje bezpieczne podsumowanie własnej roli, obowiązków, znanych ustaleń, własnych zadań i otwartych spraw. Nie wolno wymyślać ani przedstawiać jako wspomnień informacji, których agent nie zna lub nie potrafi zweryfikować.
+7. Pracownik aktualizuje własną pamięć po istotnych zadaniach, decyzjach, uzgodnieniach i zmianach oraz przed zakończeniem sesji, jeżeli pojawiły się nowe informacje warte zachowania. Wpisy powinny być datowane, zwięzłe i rozróżniać fakty od przypuszczeń.
+8. Jeżeli zapis nie jest możliwy z powodu braku dostępu, narzędzia lub identyfikatora, pracownik nie może udawać, że go wykonał. Ma zgłosić blokadę do HR i bezpośredniego przełożonego.
 
 ### §35. Zakaz dostępu innych AI
 
