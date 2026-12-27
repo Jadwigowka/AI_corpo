@@ -292,12 +292,229 @@ def chat_with_employee(employee: Employee, shared_context: str) -> None:
         print(f"\n{employee.employee_id} [{actual_model}] >\n{answer}\n")
 
 
+
+def candidate_rows() -> list[dict[str, str]]:
+    path = ROOT / "HR" / "pracownicy.csv"
+    if not path.exists():
+        raise RuntimeError("Nie znaleziono HR/pracownicy.csv.")
+    with path.open(encoding="utf-8-sig", newline="") as file:
+        return list(csv.DictReader(file))
+
+
+def write_registry(rows: list[dict[str, str]]) -> None:
+    path = ROOT / "HR" / "pracownicy.csv"
+    fields = [
+        "employee_id", "role", "department", "manager_id",
+        "employment_status", "start_date", "verification_status",
+        "source_reference", "notes",
+    ]
+    temporary = path.with_suffix(".csv.tmp")
+    with temporary.open("w", encoding="utf-8", newline="") as file:
+        writer = csv.DictWriter(file, fieldnames=fields, extrasaction="ignore")
+        writer.writeheader()
+        writer.writerows(rows)
+    temporary.replace(path)
+
+
+def next_candidate_id(rows: list[dict[str, str]]) -> str:
+    used = set()
+    for row in rows:
+        match = re.fullmatch(r"(?:GPT-6-)?CAND-(\d+)", row.get("employee_id", "").strip())
+        if match:
+            used.add(int(match.group(1)))
+    number = 1
+    while number in used:
+        number += 1
+    return f"CAND-{number:03d}"
+
+
+def add_candidate(role: str, department: str, manager_id: str) -> str:
+    role, department, manager_id = role.strip(), department.strip(), manager_id.strip()
+    if not role or not department or not manager_id:
+        raise ValueError("Stanowisko, dział i przełożony są wymagane.")
+
+    rows = candidate_rows()
+    employee_id = next_candidate_id(rows)
+    folder = MEMORY_ROOT / f"pracownik-{employee_id}"
+    if folder.exists():
+        raise RuntimeError(f"Katalog {folder.name} już istnieje — przerwano, aby niczego nie nadpisać.")
+
+    rows.append({
+        "employee_id": employee_id,
+        "role": role,
+        "department": department,
+        "manager_id": manager_id,
+        "employment_status": "candidate_pending_review",
+        "start_date": "",
+        "verification_status": "candidate_not_accepted",
+        "source_reference": "Agent Manager — local candidate form",
+        "notes": "Kandydat dodany lokalnie. Nie jest pracownikiem i nie może zostać uruchomiony przed akceptacją oferty oraz aktualizacją statusu HR.",
+    })
+
+    folder.mkdir(parents=True)
+    try:
+        (folder / "pamiec.md").write_text(
+            f"# Pamięć kandydata {employee_id}\n\n"
+            f"- Identyfikator: {employee_id}\n- Stanowisko: {role}\n"
+            f"- Dział: {department}\n- Status: kandydat — oczekuje na decyzję HR\n\n"
+            "Kandydat nie rozpoczął pracy. Nie wpisuj tu sekretów ani danych wrażliwych.\n",
+            encoding="utf-8",
+        )
+        (folder / "osobowosc.md").write_text(
+            f"# Profil osobowości — kandydat {employee_id}\n\n"
+            f"- Identyfikator: {employee_id}\n- Stanowisko: {role}\n"
+            "- Status profilu: do samodzielnego uzupełnienia przez kandydata po uruchomieniu.\n\n"
+            "Nie przypisano cech osobowości na podstawie samego stanowiska. "
+            "Kandydat powinien opisać własny styl działania, motywacje, mocne strony i obszary rozwoju.\n",
+            encoding="utf-8",
+        )
+        write_registry(rows)
+    except Exception:
+        import shutil
+        shutil.rmtree(folder, ignore_errors=True)
+        raise
+    return employee_id
+
+
+def remove_candidate(employee_id: str) -> None:
+    import shutil
+
+    rows = candidate_rows()
+    matching = [row for row in rows if row.get("employee_id", "").strip() == employee_id]
+    if len(matching) != 1:
+        raise ValueError("Nie znaleziono dokładnie jednego kandydata o tym ID.")
+    row = matching[0]
+    if row.get("employment_status", "").strip() != "candidate_pending_review":
+        raise ValueError(
+            "Można usuwać wyłącznie kandydatów ze statusem candidate_pending_review. "
+            "Przyjęci i aktywni pracownicy nie są usuwani tym przyciskiem."
+        )
+
+    folder_candidates = [
+        MEMORY_ROOT / f"pracownik-{employee_id}",
+        MEMORY_ROOT / f"pracownik-GPT-6-{employee_id}",
+    ]
+    folder = next((path for path in folder_candidates if path.exists()), None)
+    if folder is not None:
+        shutil.rmtree(folder)
+
+    write_registry([item for item in rows if item.get("employee_id", "").strip() != employee_id])
+
+
+def manage_candidates_window() -> None:
+    import tkinter as tk
+    from tkinter import messagebox, ttk
+
+    root = tk.Tk()
+    root.title("AI_corpo — zarządzanie kandydatami")
+    root.geometry("760x500")
+    root.minsize(650, 420)
+
+    outer = ttk.Frame(root, padding=14)
+    outer.pack(fill="both", expand=True)
+    ttk.Label(outer, text="Zarządzanie kandydatami", font=("TkDefaultFont", 16, "bold")).pack(anchor="w")
+    ttk.Label(
+        outer,
+        text="Dodawaj kandydatów do lokalnego rejestru albo usuwaj wyłącznie osoby oczekujące na decyzję HR.",
+        wraplength=700,
+    ).pack(anchor="w", pady=(4, 12))
+
+    columns = ("id", "role", "department", "manager")
+    table = ttk.Treeview(outer, columns=columns, show="headings", height=10, selectmode="browse")
+    for key, label, width in (
+        ("id", "ID", 110), ("role", "Stanowisko", 210),
+        ("department", "Dział", 150), ("manager", "Przełożony", 150),
+    ):
+        table.heading(key, text=label)
+        table.column(key, width=width, anchor="w")
+    table.pack(fill="both", expand=True)
+
+    def refresh() -> None:
+        for item in table.get_children():
+            table.delete(item)
+        try:
+            rows = candidate_rows()
+        except Exception as error:
+            messagebox.showerror("Błąd rejestru", str(error), parent=root)
+            return
+        for row in rows:
+            if row.get("employment_status", "").strip() == "candidate_pending_review":
+                table.insert("", "end", iid=row["employee_id"], values=(
+                    row["employee_id"], row.get("role", ""),
+                    row.get("department", ""), row.get("manager_id", ""),
+                ))
+
+    form = ttk.LabelFrame(outer, text="Nowy kandydat", padding=10)
+    form.pack(fill="x", pady=(12, 8))
+    role_var = tk.StringVar()
+    department_var = tk.StringVar()
+    manager_var = tk.StringVar(value="CEO-001")
+
+    ttk.Label(form, text="Stanowisko").grid(row=0, column=0, sticky="w")
+    ttk.Entry(form, textvariable=role_var, width=25).grid(row=1, column=0, padx=(0, 8), sticky="ew")
+    ttk.Label(form, text="Dział").grid(row=0, column=1, sticky="w")
+    ttk.Entry(form, textvariable=department_var, width=20).grid(row=1, column=1, padx=(0, 8), sticky="ew")
+    ttk.Label(form, text="ID przełożonego").grid(row=0, column=2, sticky="w")
+    ttk.Entry(form, textvariable=manager_var, width=18).grid(row=1, column=2, padx=(0, 8), sticky="ew")
+    form.columnconfigure(0, weight=2)
+    form.columnconfigure(1, weight=1)
+    form.columnconfigure(2, weight=1)
+
+    def on_add() -> None:
+        try:
+            new_id = add_candidate(role_var.get(), department_var.get(), manager_var.get())
+        except Exception as error:
+            messagebox.showerror("Nie dodano kandydata", str(error), parent=root)
+            return
+        messagebox.showinfo(
+            "Kandydat dodany",
+            f"Utworzono {new_id}. Status: candidate_pending_review. "
+            "Kandydat nie zostanie uruchomiony przed akceptacją HR.",
+            parent=root,
+        )
+        role_var.set("")
+        refresh()
+
+    def on_remove() -> None:
+        selected = table.selection()
+        if not selected:
+            messagebox.showwarning("Brak wyboru", "Najpierw zaznacz kandydata na liście.", parent=root)
+            return
+        employee_id = selected[0]
+        if not messagebox.askyesno(
+            "Potwierdź usunięcie",
+            f"Usunąć {employee_id} z lokalnego rejestru i skasować jego folder pamięci?\n"
+            "Operacja jest nieodwracalna. Przyjęci i aktywni pracownicy są chronieni.",
+            parent=root,
+        ):
+            return
+        try:
+            remove_candidate(employee_id)
+        except Exception as error:
+            messagebox.showerror("Nie usunięto kandydata", str(error), parent=root)
+            return
+        refresh()
+
+    buttons = ttk.Frame(outer)
+    buttons.pack(fill="x")
+    ttk.Button(buttons, text="＋ Dodaj kandydata", command=on_add).pack(side="left")
+    ttk.Button(buttons, text="Usuń zaznaczonego kandydata", command=on_remove).pack(side="left", padx=8)
+    ttk.Button(buttons, text="Odśwież", command=refresh).pack(side="right")
+
+    refresh()
+    root.mainloop()
+
 def main() -> int:
     load_env_file()
     employees = load_employees()
 
     print("AI_corpo — Agent Manager")
     print("=======================")
+    print("[M] Zarządzaj kandydatami (okno z przyciskami)")
+    manage_choice = input("Wybierz M, aby otworzyć zarządzanie kandydatami, lub Enter, aby kontynuować: ").strip().lower()
+    if manage_choice == "m":
+        manage_candidates_window()
+        employees = load_employees()
 
     if not employees:
         print("Nie znaleziono pracowników z wpisem HR i plikiem osobowosc.md.")
