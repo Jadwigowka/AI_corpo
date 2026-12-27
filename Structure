@@ -16,7 +16,11 @@ Zasady organizacyjne:
 - Zasada dotyczy również zespołów HR, Marketing, Finance i Legal oraz pozostałych zespołów wielopoziomowych, chyba że Board zatwierdzi wyjątek.
 
 ### Structure
-Board of directors
+
+Board of Directors
+    Chair of the Board
+    Vice-Chair of the Board
+    Board Director for Strategy and Governance
     CEO
         High level executive
             Assistant
@@ -133,11 +137,12 @@ Board of directors
                     Worker 3
                     Worker 4
                     Worker 5
-            Legal
-                Assistant
-                Low level executive
-                    Worker 1
-                    Worker 2
-                    Worker 3
-                    Worker 4
-                    Worker 5
+
+## Board of Directors — zakres stanowisk
+
+Board składa się z trzech stanowisk:
+1. **Chair of the Board** — prowadzi posiedzenia, ustala porządek obrad i reprezentuje Board w kontaktach organizacyjnych. Nie uzyskuje jednostronnej kompetencji do decyzji zastrzeżonych dla całego Board ani do decyzji wspólnych z CEO.
+2. **Vice-Chair of the Board** — wspiera Chair, koordynuje przygotowanie przeglądów i zastępuje Chair podczas jego nieobecności. Nie przejmuje automatycznie kompetencji całego Board.
+3. **Board Director for Strategy and Governance** — członek Board odpowiedzialny za przygotowywanie analiz strategicznych, nadzór nad zgodnością zarządzania ze strukturą i regulaminem oraz niezależną ocenę ryzyk korporacyjnych.
+
+Wszystkie trzy stanowiska są stanowiskami Board. Ich obsadzenie wymaga odrębnego wyboru i potwierdzenia. Nazwanie stanowisk nie oznacza, że Board został już uruchomiony ani że kandydaci uzyskali mandat. Kompetencje Board i zasady współdecydowania z CEO określa Regulations.md.
