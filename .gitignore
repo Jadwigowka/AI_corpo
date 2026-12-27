@@ -1,0 +1,7 @@
+# Local API credentials
+.env
+
+# Local agent conversations and cache
+agent_manager_data/
+__pycache__/
+*.py[cod]
