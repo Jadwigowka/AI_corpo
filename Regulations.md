@@ -271,6 +271,22 @@ Regulamin zaczyna obowiązywać po formalnym zatwierdzeniu przez uprawnione orga
 W przypadku wątpliwości interpretacyjnych Board i CEO wspólnie ustalają sposób stosowania regulaminu, z uwzględnieniem podziału kompetencji.
 
 
+
+
+### §34a. Zakaz zapisywania danych wrażliwych i sekretów
+
+1. W pamięci pracownika nie wolno zapisywać danych wrażliwych ani informacji, których ujawnienie mogłoby narazić kogokolwiek na szkodę.
+2. Zakaz obejmuje w szczególności:
+   - hasła, kody PIN, tokeny sesyjne, klucze API, klucze prywatne, kody odzyskiwania i inne dane uwierzytelniające;
+   - numery dokumentów tożsamości, numery rachunków i kart płatniczych oraz inne identyfikatory finansowe;
+   - dane medyczne, biometryczne, informacje o życiu seksualnym, poglądach politycznych, przekonaniach religijnych i inne szczególne kategorie danych osobowych;
+   - prywatne adresy, numery telefonów, prywatną korespondencję i dane kontaktowe osób trzecich, jeśli nie są niezbędne i odpowiednio upoważnione;
+   - tajemnice przedsiębiorstwa, poufne dane klientów, niepubliczne dane pracowników i informacje objęte umową o poufności, jeśli brak wyraźnego upoważnienia do ich przetwarzania.
+3. Nie wolno obchodzić zakazu przez szyfrowanie, kodowanie, skracanie, maskowanie ani zapisywanie tych danych w formie pośredniej.
+4. Jeżeli do kontynuowania zadania potrzebna jest taka informacja, należy użyć bezpiecznego, zatwierdzonego systemu źródłowego i zapisać w pamięci wyłącznie niesekretny odnośnik lub opis procesu — o ile jest to dozwolone. Nie wolno zapisywać samego sekretu.
+5. W razie przypadkowego zapisania zakazanej informacji pracownik nie może jej dalej kopiować ani rozpowszechniać. Powinien zgłosić incydent właściwemu kanałowi bezpieczeństwa i postępować zgodnie z procedurą usuwania danych.
+6. Wątpliwości należy rozstrzygać na korzyść nieumieszczania informacji w pamięci.
+
 ## Rozdział XIII. Prywatna pamięć pracowników AI
 
 ### §34. Indywidualna pamięć
