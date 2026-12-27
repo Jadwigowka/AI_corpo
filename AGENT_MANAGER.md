@@ -35,10 +35,12 @@ Uruchamiani są pracownicy o statusach: `active_working_assignment`, `role_recor
 ## Granice autonomii — ważne
 
 Ta wersja wykonuje autonomiczne cykle planowania i przygotowywania rezultatów tekstowych. **Nie jest jeszcze pełnym autonomicznym systemem wykonującym działania poza programem.**
-- Agenci nie mają dostępu do GitHuba, poczty, terminala ani dowolnego systemu plików.
-- Raporty i tablica korporacyjna są zapisywane lokalnie, nie w repozytorium GitHub.
+- Agenci mają ograniczony dostęp do GitHuba: odczyt wybranych publicznych plików projektu oraz zapis nowych wersji maksymalnie 5 plików w jednym cyklu. Zapis jest wykonywany jako commit na skonfigurowanej gałęzi przez token Agent Managera. Agenci nie mają dostępu do poczty, terminala ani dowolnego systemu plików.
+- Raporty i tablica korporacyjna są zapisywane lokalnie, nie w repozytorium GitHub. Zmiany plików projektu wygenerowane przez pracownika są commitowane do GitHuba.
 - Wiadomości między pracownikami są przekazywane jako raporty na wspólnej tablicy, a nie jako prywatny kanał e-mail.
 - Program nie zapisuje automatycznie raportów do prywatnych plików `pamiec.md` ani `osobowosc.md`.
+- Zablokowane ścieżki obejmują `HR/`, `pamiec/`, `agent_manager_data/`, `.env*`, `Structure`, `Regulations.md`, `Procedures.md`, `agent_manager.py`, `AGENT_MANAGER.md`, `.gitignore` i `.github/workflows/`. Pracownicy nie mogą usuwać plików. Dozwolone są wybrane typy plików tekstowych i źródłowych.
+- Limit pojedynczego pliku wynosi 100 KB, limit zestawu zmian 250 KB, maksymalnie 5 plików na cykl.
 - Nie deklaruj, że agent wykonał operację zewnętrzną, jeśli program nie ma odpowiedniego narzędzia.
 
 ## Model i koszty
