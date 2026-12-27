@@ -687,7 +687,7 @@ def manage_candidates_window() -> None:
 
 
 AUTONOMY_ROOT = DATA_ROOT / "autonomy"
-CYCLE_INTERVAL_MINUTES = int(os.getenv("AGENT_CYCLE_INTERVAL_MINUTES", "240"))
+DEFAULT_CYCLE_INTERVAL_MINUTES = 240
 MAX_BOARD_REPORTS = 12
 
 
@@ -751,6 +751,7 @@ def control_center() -> int:
     import tkinter as tk
     from tkinter import ttk
     load_env_file()
+    cycle_interval_minutes = int(os.getenv("AGENT_CYCLE_INTERVAL_MINUTES", str(DEFAULT_CYCLE_INTERVAL_MINUTES)))
     employees = load_employees()
     if not employees:
         print("Brak pracowników z uprawnionym statusem HR i plikiem osobowosc.md.")
@@ -770,7 +771,7 @@ def control_center() -> int:
     ttk.Label(
         top,
         text=f"Model: {os.getenv('OPENROUTER_MODEL', DEFAULT_MODEL)} | "
-             f"Pracownicy: {len(employees)} | Cykl co {CYCLE_INTERVAL_MINUTES} min",
+             f"Pracownicy: {len(employees)} | Cykl co {cycle_interval_minutes} min",
     ).pack(anchor="w")
 
     buttons = ttk.Frame(app, padding=12)
@@ -834,7 +835,7 @@ def control_center() -> int:
             if stop_event.is_set():
                 break
             events.put(("log", f"Cykl zakończony. Następny za {CYCLE_INTERVAL_MINUTES} minut."))
-            for _ in range(max(1, CYCLE_INTERVAL_MINUTES) * 60):
+            for _ in range(max(1, cycle_interval_minutes) * 60):
                 if stop_event.wait(1):
                     break
         events.put(("finished",))
