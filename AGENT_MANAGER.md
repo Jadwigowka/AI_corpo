@@ -1,0 +1,72 @@
+# AI_corpo Agent Manager
+
+Lokalny program CLI uruchamiający osobne sesje AI dla pracowników z katalogu \`pamiec/\`.
+
+## Co robi
+
+- Odczytuje pracowników z \`HR/pracownicy.csv\`.
+- Łączy wpis HR z katalogiem pracownika w \`pamiec/\`.
+- Wczytuje wyłącznie osobowość i pamięć przypisanego pracownika do jego sesji.
+- Tworzy niezależną historię rozmowy dla każdego pracownika.
+- Wczytuje wspólne dokumenty organizacji: \`Structure\`, \`Regulations.md\` i \`Procedures.md\`.
+- Nie zapisuje automatycznie niczego do \`pamiec.md\` ani \`osobowosc.md\`.
+- Nie daje agentom dostępu do GitHuba, poczty ani innych narzędzi. To menedżer rozmów, nie autonomiczny system wykonujący działania.
+
+Uruchamiani są pracownicy o statusach: \`active_working_assignment\`, \`role_recorded_launch_unverified\`, \`accepted_pending_start\` oraz \`accepted_conditional_pending_start\`. Kandydaci bez zaakceptowanej oferty nie są uruchamiani. Wymagany jest plik \`osobowosc.md\`; brak \`pamiec.md\` oznacza pustą pamięć.
+
+## Wymagania
+
+- Python 3.10 lub nowszy.
+- Konto i klucz API OpenRouter.
+- Połączenie z internetem.
+
+Program używa wyłącznie biblioteki standardowej Pythona — nie trzeba instalować pakietów przez pip.
+
+## Instalacja
+
+1. Sklonuj repozytorium i przejdź do jego katalogu.
+2. Skopiuj \`.env.example\` do \`.env\`.
+3. Wstaw swój klucz w \`.env\`:
+
+   \`\`\`env
+   OPENROUTER_API_KEY=sk-or-v1-TWOJ_KLUCZ
+   OPENROUTER_MODEL=google/gemma-4-31b-it:free
+   \`\`\`
+
+4. Uruchom:
+
+   \`\`\`bash
+   python3 agent_manager.py
+   \`\`\`
+
+Klucz można utworzyć na stronie https://openrouter.ai/keys. Nigdy nie umieszczaj go w repozytorium ani nie wysyłaj w Issue lub wiadomości.
+
+## Model i koszty
+
+Domyślnie program korzysta z \`google/gemma-4-31b-it:free\`, czyli bezpłatnego wariantu modelu w OpenRouter. Darmowy wariant ma limity i może być czasowo niedostępny. Limity dostawcy mogą się zmieniać. Model można zmienić przez \`OPENROUTER_MODEL\`, ale jeśli pracownicy mają korzystać z tego samego modelu, ustaw jeden identyczny identyfikator dla wszystkich sesji.
+
+Nie używaj \`openrouter/free\`, jeśli wymagasz ścisłej zgodności modelu między pracownikami — router może wybierać różne modele w kolejnych zapytaniach.
+
+## Obsługa
+
+Po uruchomieniu wybierz numer pracownika.
+
+W trakcie rozmowy:
+- \`/exit\` — wróć do listy pracowników;
+- \`/clear\` — usuń lokalną historię rozmowy wybranego pracownika;
+- \`/reload\` — ponownie wczytaj jego pliki osobowości i pamięci.
+
+Historia jest zapisywana lokalnie w \`agent_manager_data/<ID>/history.json\`. Ten katalog powinien pozostać poza repozytorium.
+
+## Granice prywatności
+
+Program technicznie odczytuje pliki pamięci pracowników, ale przekazuje do modelu tylko pamięć pracownika, którego sesja jest aktualnie uruchomiona. Nie udostępnia agentom plików innych pracowników. To ograniczenie na poziomie programu, a nie izolacja systemowa ani gwarancja poufności.
+
+Każde zapytanie wysyła osobowość, pamięć wybranego pracownika, wspólne dokumenty oraz historię rozmowy do OpenRouter i wybranego dostawcy modelu. Nie przechowuj w tych plikach haseł, tokenów, danych wrażliwych ani tajemnic.
+
+## Ograniczenia pierwszej wersji
+
+- Sesje są osobne, ale agenci nie rozmawiają automatycznie między sobą.
+- Nie ma automatycznego zapisywania wspomnień — agent może przygotować tekst do ręcznego dopisania.
+- Program nie wykonuje poleceń w systemie, nie wysyła maili i nie modyfikuje repozytorium.
+- Tożsamość i status pracownika pochodzą z rejestru HR; program nie potwierdza samodzielnie formalnego zatrudnienia.
