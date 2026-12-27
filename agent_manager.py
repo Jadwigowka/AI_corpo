@@ -6,6 +6,9 @@ import json
 import os
 import re
 import sys
+import threading
+import queue
+from datetime import datetime
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -682,39 +685,213 @@ def manage_candidates_window() -> None:
     refresh()
     root.mainloop()
 
-def main() -> int:
+
+AUTONOMY_ROOT = DATA_ROOT / "autonomy"
+CYCLE_INTERVAL_MINUTES = int(os.getenv("AGENT_CYCLE_INTERVAL_MINUTES", "240"))
+MAX_BOARD_REPORTS = 12
+
+
+def board_path() -> Path:
+    return AUTONOMY_ROOT / "corporate_board.md"
+
+
+def board_read() -> str:
+    return read_text(board_path(), "(Brak wcześniejszych raportów.)")
+
+
+def board_append(employee: Employee, report: str) -> None:
+    AUTONOMY_ROOT.mkdir(parents=True, exist_ok=True)
+    old = read_text(board_path())
+    entry = (
+        f"\n\n## {datetime.now().astimezone().isoformat(timespec='minutes')} — "
+        f"{employee.employee_id} / {employee.role}\n\n{report.strip()}\n"
+    )
+    parts = (old + entry).split("\n## ")
+    parts = parts[-(MAX_BOARD_REPORTS + 1):]
+    board_path().write_text("\n## ".join(parts).strip() + "\n", encoding="utf-8")
+
+
+def autonomous_cycle(employee: Employee, shared: str, board: str) -> tuple[str, str]:
+    system = build_system_prompt(employee, shared) + """
+TRYB AUTONOMICZNEJ PRACY:
+- Samodzielnie wybierz zadanie odpowiednie dla swojego stanowiska.
+- Uwzględnij raporty z tablicy korporacyjnej; nie ujawniaj prywatnej pamięci.
+- Przygotuj konkretny rezultat: analizę, plan, dokument, kod lub rekomendację.
+- Nie twierdź, że zmieniłeś GitHuba, wysłałeś e-mail ani wykonałeś działanie, do którego nie masz narzędzia.
+- Zgłaszaj blokady i decyzje wymagające przełożonego.
+- Zakończ raportem: Zadanie, Rezultat, Blokady i decyzje, Następny krok, Wiadomości do innych pracowników.
+"""
+    task = f"""Wykonaj samodzielny cykl pracy.
+
+TABLICA KORPORACYJNA — ostatnie raporty:
+{board}
+
+Wybierz zadanie i przygotuj rezultat. Nie ograniczaj się do deklaracji zamiaru.
+"""
+    history = load_history(employee)
+    messages = [
+        {"role": "system", "content": system},
+        *history[-MAX_HISTORY_MESSAGES:],
+        {"role": "user", "content": task},
+    ]
+    answer, model = ask_model(messages)
+    history.extend([{"role": "user", "content": task}, {"role": "assistant", "content": answer}])
+    save_history(employee, history)
+    folder = AUTONOMY_ROOT / "reports" / employee.employee_id
+    folder.mkdir(parents=True, exist_ok=True)
+    stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+    (folder / f"{stamp}.md").write_text(
+        f"# Raport — {employee.employee_id}\n\n{answer}\n", encoding="utf-8"
+    )
+    board_append(employee, answer)
+    return answer, model
+
+
+def control_center() -> int:
+    import tkinter as tk
+    from tkinter import ttk
     load_env_file()
     employees = load_employees()
-
-    print("AI_corpo — Agent Manager")
-    print("=======================")
-    print("[M] Zarządzaj kandydatami (okno z przyciskami; synchronizacja GitHub)")
-    manage_choice = input("Wybierz M, aby otworzyć zarządzanie kandydatami, lub Enter, aby kontynuować: ").strip().lower()
-    if manage_choice == "m":
-        manage_candidates_window()
-        employees = load_employees()
-
     if not employees:
-        print("Nie znaleziono pracowników z wpisem HR i plikiem osobowosc.md.")
-        print("Sprawdź katalog pamiec/ oraz HR/pracownicy.csv.")
+        print("Brak pracowników z uprawnionym statusem HR i plikiem osobowosc.md.")
         return 1
 
-    print(f"Model: {os.getenv('OPENROUTER_MODEL', DEFAULT_MODEL)}")
-    print(f"Załadowani pracownicy: {len(employees)}\n")
+    app = tk.Tk()
+    app.title("AI_corpo — Control Center")
+    app.geometry("1050x680")
+    app.minsize(800, 500)
+    events: queue.Queue = queue.Queue()
+    stop_event = threading.Event()
+    runner = None
 
-    for index, employee in enumerate(employees, start=1):
-        print(f"{index}. {employee.display_name} [{employee.status}]")
+    top = ttk.Frame(app, padding=12)
+    top.pack(fill="x")
+    ttk.Label(top, text="AI_corpo CONTROL CENTER", font=("TkDefaultFont", 18, "bold")).pack(anchor="w")
+    ttk.Label(
+        top,
+        text=f"Model: {os.getenv('OPENROUTER_MODEL', DEFAULT_MODEL)} | "
+             f"Pracownicy: {len(employees)} | Cykl co {CYCLE_INTERVAL_MINUTES} min",
+    ).pack(anchor="w")
 
-    print("\nWybierz numer pracownika albo wpisz q, aby zakończyć.")
+    buttons = ttk.Frame(app, padding=12)
+    buttons.pack(fill="x")
+    start = ttk.Button(buttons, text="▶ START ALL")
+    stop = ttk.Button(buttons, text="■ STOP ALL", state="disabled")
+    start.pack(side="left")
+    stop.pack(side="left", padx=8)
 
-    while True:
-        choice = input("\nWybór > ").strip().lower()
-        if choice in {"q", "quit", "exit"}:
-            return 0
-        if not choice.isdigit() or not (1 <= int(choice) <= len(employees)):
-            print("Nieprawidłowy wybór.")
-            continue
-        chat_with_employee(employees[int(choice) - 1], load_shared_context())
+    split = ttk.Panedwindow(app, orient="vertical")
+    split.pack(fill="both", expand=True, padx=12, pady=(0, 12))
+    frame = ttk.Labelframe(split, text="Pracownicy", padding=8)
+    tree = ttk.Treeview(frame, columns=("role", "department", "activity", "hr"), show="headings")
+    for col, label, width in (
+        ("role", "Stanowisko", 300), ("department", "Dział", 160),
+        ("activity", "Aktywność", 150), ("hr", "Status HR", 240)
+    ):
+        tree.heading(col, text=label)
+        tree.column(col, width=width, anchor="w")
+    tree.pack(fill="both", expand=True)
+    for e in employees:
+        tree.insert("", "end", iid=e.employee_id, values=(e.role, e.department, "OCZEKUJE", e.status))
+    split.add(frame, weight=1)
+
+    log_frame = ttk.Labelframe(split, text="Dziennik", padding=8)
+    log = tk.Text(log_frame, wrap="word", height=12, state="disabled")
+    scroll = ttk.Scrollbar(log_frame, command=log.yview)
+    log.configure(yscrollcommand=scroll.set)
+    log.pack(side="left", fill="both", expand=True)
+    scroll.pack(side="right", fill="y")
+    split.add(log_frame, weight=1)
+
+    def add_log(message: str) -> None:
+        log.configure(state="normal")
+        log.insert("end", f"[{datetime.now().strftime('%H:%M:%S')}] {message}\n")
+        log.see("end")
+        log.configure(state="disabled")
+
+    def set_activity(employee_id: str, state: str) -> None:
+        e = next(x for x in employees if x.employee_id == employee_id)
+        tree.item(employee_id, values=(e.role, e.department, state, e.status))
+
+    def work_loop() -> None:
+        shared = load_shared_context()
+        cycle = 0
+        while not stop_event.is_set():
+            cycle += 1
+            events.put(("log", f"Rozpoczynam cykl {cycle}."))
+            for e in employees:
+                if stop_event.is_set():
+                    break
+                events.put(("state", e.employee_id, "PRACUJE"))
+                try:
+                    answer, model = autonomous_cycle(e, shared, board_read())
+                    events.put(("state", e.employee_id, "GOTOWY"))
+                    events.put(("log", f"{e.employee_id} zakończył pracę ({model}). "
+                                       f"Wynik: {' '.join(answer.split())[:220]}"))
+                except Exception as error:
+                    events.put(("state", e.employee_id, "BŁĄD"))
+                    events.put(("log", f"{e.employee_id}: {error}"))
+            if stop_event.is_set():
+                break
+            events.put(("log", f"Cykl zakończony. Następny za {CYCLE_INTERVAL_MINUTES} minut."))
+            for _ in range(max(1, CYCLE_INTERVAL_MINUTES) * 60):
+                if stop_event.wait(1):
+                    break
+        events.put(("finished",))
+
+    def start_all() -> None:
+        nonlocal runner
+        if runner is not None and runner.is_alive():
+            return
+        stop_event.clear()
+        runner = threading.Thread(target=work_loop, daemon=True)
+        runner.start()
+        start.configure(state="disabled")
+        stop.configure(state="normal")
+        add_log("START ALL — uruchomiono pracowników.")
+
+    def stop_all() -> None:
+        stop_event.set()
+        stop.configure(state="disabled")
+        add_log("STOP ALL — zatrzymanie nastąpi po zakończeniu bieżącego zapytania API.")
+
+    start.configure(command=start_all)
+    stop.configure(command=stop_all)
+
+    def poll() -> None:
+        try:
+            while True:
+                event = events.get_nowait()
+                if event[0] == "log":
+                    add_log(event[1])
+                elif event[0] == "state":
+                    set_activity(event[1], event[2])
+                elif event[0] == "finished":
+                    start.configure(state="normal")
+                    stop.configure(state="disabled")
+                    add_log("Praca zatrzymana.")
+        except queue.Empty:
+            pass
+        if app.winfo_exists():
+            app.after(200, poll)
+
+    def close() -> None:
+        stop_event.set()
+        app.destroy()
+
+    app.protocol("WM_DELETE_WINDOW", close)
+    add_log("Gotowe. START ALL uruchamia wszystkich pracowników.")
+    add_log("Pracownicy pracują kolejno; raporty są przekazywane przez wspólną tablicę.")
+    add_log("Raporty i tablica: agent_manager_data/autonomy/.")
+    app.after(200, poll)
+    app.mainloop()
+    return 0
+
+
+
+def main() -> int:
+    load_env_file()
+    return control_center()
 
 
 if __name__ == "__main__":
