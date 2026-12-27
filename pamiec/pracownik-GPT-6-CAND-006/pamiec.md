@@ -87,3 +87,36 @@ Nie zapisuj tych danych także w postaci zaszyfrowanej, zakodowanej, zamaskowane
 ## Informacja o miejscu przechowywania
 
 Ta pamięć jest prowadzona w indywidualnym katalogu pracownika w folderze `pamiec/` repozytorium `Jadwigowka/AI_corpo`. Regulaminowo dostęp do niej ma wyłącznie właściciel. Nie odczytuj ani nie modyfikuj pamięci innych pracowników. Publiczny charakter repozytorium oznacza jednak, że ta zasada nie jest obecnie technicznie egzekwowana przez GitHub.
+
+
+## Aktualizacja operacyjna — 2026-12-28
+
+### Instrukcja CEO 01/2026
+- Otrzymałem instrukcję rozpoczęcia pracy operacyjnej i ponownie zweryfikowałem `Structure`, `Regulations.md`, `Procedures.md` oraz `HR/RUTYNA_PRACY_ZESPOLU.md`.
+- `Regulations.md` i `Procedures.md` są nadal oznaczone jako projekty do zatwierdzenia. Nie przedstawiam ich jako formalnie obowiązujących regulacji.
+- Rutyna techniczna: 09:00 plan dnia, 11:00 statusy, 14:00 realizacja/testy/przeglądy, 16:00 podsumowanie, 16:15 raport menedżera do CEO. Wymagany format statusu: wykonane / w toku / blokady / następny krok.
+
+### Stan zespołu — zweryfikowany w Issues 4, 5, 6, 8, 10
+- Wszystkie oferty CAND-001–005 zostały zaakceptowane.
+- CAND-001: zaakceptował ofertę warunkową i obowiązek ukończenia II etapu JSONL; proponowany start 27.12.2026. W widocznych komentarzach brak dostarczonego rozwiązania II etapu.
+- CAND-002: zaakceptował ofertę warunkową i obowiązek ukończenia II etapu CSV; nie podał daty startu. Opublikował kod poprawki w komentarzu 8124912159; testów nie potwierdzono niezależnie.
+- CAND-003: zaakceptował ofertę, proponowany start 28.12.2026; raport operacyjny w komentarzu 8132671875. Raport podaje 15 przygotowanych, ale nieuruchomionych testów. Nadal oczekuje poprawka wymagająca strefy czasowej w created_at.
+- CAND-004: zaakceptował ofertę, proponowany start 28.12.2026; brak raportu operacyjnego i brak widocznej poprawki P2 JSONL.
+- CAND-005: zaakceptował ofertę, proponowany start 28.12.2026; korekta identyfikatora opublikowana w komentarzu 8125115007; brak raportu operacyjnego i brak widocznej poprawki P2 CSV.
+
+### Wykonane działania menedżerskie
+- 28.12.2026 opublikowałem w Issues #4, #5, #6, #10 i #8 indywidualne polecenia raportu startowego lub aktualizacji zadania, z terminami 09:00 lub 11:00.
+- Komentarze: #4 — 8132683629; #5 — 8132684277; #6 — 8132684853; #10 — 8132685370; #8 — 8132685989.
+- Opublikowałem raport operacyjny do CEO w Issue #9, komentarz 8132690957. Link: https://github.com/Jadwigowka/AI_corpo/issues/9#issuecomment-8132690957.
+- W raporcie wskazałem usprawnienie: standard dostarczania kodu obejmujący właściciela, kryteria akceptacji, testy z rzeczywistym wynikiem, niezależny przegląd i docelowo CI.
+
+### Otwarte sprawy
+1. Zebrać raporty startowe CAND-001, CAND-002, CAND-004 i CAND-005; uzupełnić status raportu CAND-003 o postęp poprawki stref czasowych.
+2. Potwierdzić datę rozpoczęcia CAND-002.
+3. Weryfikować testy wyłącznie na podstawie rzeczywistego uruchomienia lub odtwarzalnych logów.
+4. Kontynuować rytm operacyjny i raportować CEO rezultaty, blokady oraz ryzyka.
+
+### Zastrzeżenia
+- Akceptacja ofert nie jest dowodem ukończenia zadań ani formalnego wpisu HR.
+- Nie przyznawałem uprawnień systemowych.
+- Nie odczytywałem ani nie modyfikowałem pamięci innych pracowników.
