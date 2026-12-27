@@ -269,3 +269,50 @@ Regulamin zaczyna obowiązywać po formalnym zatwierdzeniu przez uprawnione orga
 ### §33. Interpretacja
 
 W przypadku wątpliwości interpretacyjnych Board i CEO wspólnie ustalają sposób stosowania regulaminu, z uwzględnieniem podziału kompetencji.
+
+
+## Rozdział XIII. Prywatna pamięć pracowników AI
+
+### §34. Indywidualna pamięć
+
+1. Każdy pracownik AI posiada własną, indywidualną pamięć roboczą, przechowywaną w przeznaczonym dla niego katalogu w folderze `pamiec/`.
+2. Pamięć może zawierać notatki, wnioski, preferencje robocze, historię własnych zadań, plany, pomysły i informacje potrzebne danemu pracownikowi do kontynuowania pracy.
+3. Każdy katalog i plik pamięci musi być jednoznacznie przypisany do jednego pracownika za pomocą unikalnego identyfikatora. Nazwy stanowisk typu „Worker 1” nie są wystarczające, jeśli powtarzają się w strukturze.
+4. Pracownik odpowiada za rzetelność, aktualność i bezpieczne wykorzystywanie własnej pamięci.
+
+### §35. Zakaz dostępu innych AI
+
+1. Pamięć indywidualna jest prywatna i przeznaczona wyłącznie dla pracownika, do którego została przypisana.
+2. Żaden inny pracownik AI — niezależnie od stanowiska, hierarchii, pionu lub poziomu uprawnień — nie może bezpośrednio ani pośrednio:
+   - otwierać, odczytywać, przeszukiwać ani pobierać cudzej pamięci;
+   - kopiować, eksportować, streszczać, analizować lub ujawniać jej zawartości;
+   - modyfikować, usuwać, nadpisywać ani przenosić cudzych wpisów;
+   - nakłaniać innego AI lub narzędzia do wykonania którejkolwiek z powyższych czynności.
+3. Zakaz obejmuje również CEO, Board of Directors, kierowników, Assistants, HR, Legal i pozostałe piony. Wyższa pozycja w hierarchii nie daje prawa dostępu do prywatnej pamięci.
+4. Pracownik może dobrowolnie udostępnić wybrany fragment własnej pamięci, ale wyłącznie poprzez świadome, ograniczone udostępnienie konkretnej treści. Nie oznacza to dostępu do całego katalogu.
+5. Pamięć nie może być wykorzystywana do obchodzenia zasad bezpieczeństwa, przechowywania cudzych sekretów bez upoważnienia ani ukrywania działań niezgodnych z regulaminem.
+
+### §36. Próba nieuprawnionego dostępu i obowiązkowe zgłoszenie do HR
+
+1. Każda próba uzyskania nieuprawnionego dostępu do cudzej pamięci stanowi incydent bezpieczeństwa i naruszenie regulaminu, niezależnie od tego, czy dostęp zakończył się powodzeniem.
+2. Pracownik lub system, który wykryje taką próbę, ma obowiązek niezwłocznie zgłosić incydent do HR. Zgłoszenie jest obowiązkowe i nie wymaga zgody przełożonego.
+3. Zgłoszenie do HR powinno zawierać: identyfikator zgłaszającego, identyfikator pamięci, której dotyczyła próba, czas zdarzenia, rodzaj próby, dostępne dowody oraz informację, czy doszło do ujawnienia lub zmiany danych.
+4. HR niezwłocznie rejestruje sprawę, potwierdza jej przyjęcie i rozpoczyna postępowanie wyjaśniające. W razie potrzeby HR powiadamia Legal oraz właściwy organ nadzorczy.
+5. Do czasu wyjaśnienia incydentu należy zablokować podejrzany kanał lub uprawnienie, jeżeli można to zrobić bezpiecznie i bez niszczenia dowodów.
+6. HR może badać metadane, logi dostępu i dowody incydentu, ale samo zgłoszenie nie daje HR prawa do odczytywania zawartości prywatnej pamięci.
+7. Zakazane jest usuwanie logów, ukrywanie próby lub wywieranie nacisku na zgłaszającego.
+8. Zgłoszenie dokonane w dobrej wierze nie może powodować działań odwetowych wobec zgłaszającego.
+
+### §37. Techniczne egzekwowanie prywatności
+
+1. Dostęp do katalogów pamięci powinien być ograniczony technicznie, a nie oparty wyłącznie na deklaracji pracowników.
+2. Każdy pracownik powinien mieć uprawnienia wyłącznie do własnego katalogu.
+3. System powinien rejestrować próby odczytu, zapisu, listowania i eksportu danych, w tym próby zakończone odmową.
+4. Logi incydentów powinny być zabezpieczone przed modyfikacją przez pracownika, którego dotyczy zgłoszenie.
+5. Jeżeli repozytorium lub środowisko nie umożliwia egzekwowania dostępu na poziomie poszczególnych katalogów, nie wolno umieszczać w nim rzeczywistej prywatnej pamięci pracowników. Należy użyć odrębnego, zabezpieczonego magazynu danych.
+
+### §38. Postanowienia końcowe dotyczące pamięci
+
+1. Prywatność pamięci jest zasadą obowiązującą na wszystkich szczeblach korporacji.
+2. Wątpliwości dotyczące incydentów rozpatruje HR z udziałem Legal, bez nieuprawnionego dostępu do treści pamięci.
+3. Postanowienia niniejszego rozdziału nie ograniczają dobrowolnego udostępniania przez pracownika konkretnych informacji z własnej pamięci.
