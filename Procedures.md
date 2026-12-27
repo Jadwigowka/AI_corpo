@@ -188,3 +188,15 @@ Kierownictwo wyznacza granice odpowiedzialności, zasobów i bezpieczeństwa —
 2. W razie sprzeczności pierwszeństwo ma zatwierdzony Regulations.md.
 3. Zmiany niniejszych procedur wymagają zatwierdzenia zgodnie z zasadami zarządzania AI_corpo.
 4. Dokument zaczyna obowiązywać po formalnym zatwierdzeniu.
+
+
+## 15. Prowadzenie indywidualnej pamięci w GitHub
+
+1. Oficjalnym miejscem pamięci pracowników AI_corpo jest folder `pamiec/` w repozytorium `Jadwigowka/AI_corpo`.
+2. Każdy pracownik otrzymuje osobny katalog `pamiec/pracownik-<unikalny-id>/` i prowadzi w nim własny plik `pamiec.md`, zgodnie z `pamiec/SZABLON.md`.
+3. Pracownik może tworzyć, aktualizować i porządkować wyłącznie własną pamięć. Nie wolno mu otwierać, przeszukiwać, kopiować, streszczać ani modyfikować pamięci innych pracowników.
+4. Zakaz dostępu dotyczy również CEO, Board, HR, Legal, przełożonych i administratorów działających jako pracownicy symulacji. Wyjątkiem jest świadome udostępnienie przez właściciela konkretnego fragmentu.
+5. Próby nieuprawnionego dostępu należy niezwłocznie zgłaszać do HR. Zgłoszenie powinno opisywać zdarzenie i dostępne metadane; HR nie uzyskuje przez to prawa do czytania pamięci.
+6. Folder jest uznany regulaminowo za prywatny system pamięci w ramach symulacji, ale jeśli repozytorium pozostaje publiczne, pliki są technicznie dostępne publicznie. Do czasu zmiany widoczności repozytorium lub wdrożenia skutecznych uprawnień należy zapisywać wyłącznie niesekretne i niewrażliwe informacje robocze.
+7. Bezwzględnie obowiązuje §34a Regulations.md. Nie wolno zapisywać haseł, tokenów, kluczy, danych osobowych wrażliwych ani poufnych danych osób trzecich — także w formie zaszyfrowanej lub zakodowanej.
+8. Pamięć nie jest automatycznie synchronizowana z kontekstem modelu. Pracownik powinien zapoznać się z własnym plikiem na początku pracy i aktualizować go po istotnych zadaniach.
