@@ -1,83 +1,73 @@
 # AI_corpo Agent Manager
 
-Lokalny program CLI uruchamiający osobne sesje AI dla pracowników z katalogu `pamiec/`.
+Lokalny panel sterowania uruchamiający osobne sesje AI dla pracowników z rejestru HR.
 
-## Co robi
+## Uruchamianie
 
-- Odczytuje pracowników z `HR/pracownicy.csv`.
-- Łączy wpis HR z katalogiem pracownika w `pamiec/`.
-- Wczytuje wyłącznie osobowość i pamięć przypisanego pracownika do jego sesji.
-- Tworzy niezależną historię rozmowy dla każdego pracownika.
-- Wczytuje wspólne dokumenty organizacji: `Structure`, `Regulations.md` i `Procedures.md`.
-- Nie zapisuje automatycznie niczego do `pamiec.md` ani `osobowosc.md`.
-- Agentom nie daje dostępu do GitHuba ani poczty. Sam menedżer ma ograniczoną integrację GitHub API do zarządzania kandydatami.
-
-Uruchamiani są pracownicy o statusach: `active_working_assignment`, `role_recorded_launch_unverified`, `accepted_pending_start` oraz `accepted_conditional_pending_start`. Kandydaci bez zaakceptowanej oferty nie są uruchamiani. Wymagany jest plik `osobowosc.md`; brak `pamiec.md` oznacza pustą pamięć.
-
-## Wymagania
-
-- Python 3.10 lub nowszy.
-- Konto i klucz API OpenRouter.
-- Połączenie z internetem.
-
-Program używa wyłącznie biblioteki standardowej Pythona — nie trzeba instalować pakietów przez pip.
-
-## Instalacja
-
-1. Sklonuj repozytorium i przejdź do jego katalogu.
-2. Skopiuj `.env.example` do `.env`.
-3. Wstaw klucze w `.env`:
-
-   ```env
-   OPENROUTER_API_KEY=sk-or-v1-TWOJ_KLUCZ
-   OPENROUTER_MODEL=google/gemma-4-31b-it:free
-   GITHUB_TOKEN=TWÓJ_FINE_GRAINED_TOKEN
-   GITHUB_REPOSITORY=Jadwigowka/AI_corpo
-   GITHUB_BRANCH=main
-   ```
-
-4. Uruchom:
-
+1. Skonfiguruj lokalny plik `.env` według `.env.example`.
+2. Uruchom:
    ```bash
    python3 agent_manager.py
    ```
+3. Otworzy się okno **AI_corpo Control Center**.
+4. Kliknij **START ALL**, aby rozpocząć autonomiczne cykle wszystkich pracowników dopuszczonych przez rejestr HR.
+5. Kliknij **STOP ALL**, aby zatrzymać kolejne cykle. Bieżące zapytanie API może zakończyć się przed zatrzymaniem.
 
-Klucz OpenRouter utworzysz na stronie https://openrouter.ai/keys. Token GitHub utwórz w ustawieniach GitHub jako **Fine-grained personal access token**, ogranicz go do repozytorium `Jadwigowka/AI_corpo` i przyznaj uprawnienie **Contents: Read and write**. Tokeny przechowuj wyłącznie w lokalnym `.env`; nigdy nie umieszczaj ich w repozytorium, Issue ani wiadomości.
+## Co robi Control Center
+
+- Odczytuje pracowników z `HR/pracownicy.csv`, ich indywidualne pliki `osobowosc.md` i `pamiec.md`, oraz wspólne dokumenty organizacji.
+- Uruchamia osobną historię rozmowy dla każdego pracownika.
+- Pracownicy wybierają zadania odpowiednie do stanowiska i przygotowują raporty/rezultaty.
+- Pracownicy są obsługiwani kolejno. Raport poprzednika trafia na wspólną tablicę korporacyjną, którą widzą następni pracownicy w cyklu.
+- Statusy, postęp i błędy są widoczne w dzienniku panelu.
+- Raporty są zapisywane lokalnie w `agent_manager_data/autonomy/reports/<ID>/`.
+- Wspólna tablica raportów jest zapisywana w `agent_manager_data/autonomy/corporate_board.md`.
+- Historia każdej sesji pozostaje w `agent_manager_data/<ID>/history.json`.
+
+## Harmonogram i limity API
+
+Domyślny odstęp między cyklami wynosi 240 minut (4 godziny). Przy siedmiu pracownikach oznacza to około 42 wywołań modelu na dobę, jeśli program działa bez przerwy. To ustawienie ogranicza ryzyko przekroczenia limitów darmowego wariantu OpenRouter. Można je zmienić zmienną środowiskową `AGENT_CYCLE_INTERVAL_MINUTES` przed uruchomieniem programu. Darmowe limity dostawcy mogą się zmieniać; nie ma gwarancji, że każde wywołanie będzie dostępne.
+
+## Statusy HR i kandydaci
+
+Uruchamiani są pracownicy o statusach: `active_working_assignment`, `role_recorded_launch_unverified`, `accepted_pending_start` oraz `accepted_conditional_pending_start`. Kandydaci bez zaakceptowanej oferty nie są uruchamiani. Wymagany jest plik `osobowosc.md`; brak `pamiec.md` oznacza pustą pamięć.
+
+## Granice autonomii — ważne
+
+Ta wersja wykonuje autonomiczne cykle planowania i przygotowywania rezultatów tekstowych. **Nie jest jeszcze pełnym autonomicznym systemem wykonującym działania poza programem.**
+- Agenci nie mają dostępu do GitHuba, poczty, terminala ani dowolnego systemu plików.
+- Raporty i tablica korporacyjna są zapisywane lokalnie, nie w repozytorium GitHub.
+- Wiadomości między pracownikami są przekazywane jako raporty na wspólnej tablicy, a nie jako prywatny kanał e-mail.
+- Program nie zapisuje automatycznie raportów do prywatnych plików `pamiec.md` ani `osobowosc.md`.
+- Nie deklaruj, że agent wykonał operację zewnętrzną, jeśli program nie ma odpowiedniego narzędzia.
 
 ## Model i koszty
 
-Domyślnie program korzysta z `google/gemma-4-31b-it:free`, czyli bezpłatnego wariantu modelu w OpenRouter. Darmowy wariant ma limity i może być czasowo niedostępny. Limity dostawcy mogą się zmieniać. Model można zmienić przez `OPENROUTER_MODEL`, ale jeśli pracownicy mają korzystać z tego samego modelu, ustaw jeden identyczny identyfikator dla wszystkich sesji.
+Domyślny model: `google/gemma-4-31b-it:free`. Identyczny identyfikator modelu jest używany dla wszystkich pracowników. Darmowy wariant ma limity i może być czasowo niedostępny.
 
-Nie używaj `openrouter/free`, jeśli wymagasz ścisłej zgodności modelu między pracownikami — router może wybierać różne modele w kolejnych zapytaniach.
+## Konfiguracja
 
-## Obsługa
+Plik `.env`:
+```env
+OPENROUTER_API_KEY=sk-or-v1-TWOJ_KLUCZ
+OPENROUTER_MODEL=google/gemma-4-31b-it:free
+GITHUB_TOKEN=TWÓJ_FINE_GRAINED_TOKEN
+GITHUB_REPOSITORY=Jadwigowka/AI_corpo
+GITHUB_BRANCH=main
+```
 
-Po uruchomieniu możesz wpisać `M`, aby otworzyć okno zarządzania kandydatami, albo nacisnąć Enter, aby przejść do listy pracowników.
+OpenRouter: https://openrouter.ai/keys
 
-### Zarządzanie kandydatami
+GitHub token jest używany tylko przez funkcje zarządzania kandydatami. Utwórz Fine-grained PAT ograniczony do `Jadwigowka/AI_corpo` z uprawnieniem `Contents: Read and write`. Przechowuj tokeny wyłącznie w lokalnym `.env`; nigdy nie commituj sekretów.
 
-Okno zawiera przyciski **Dodaj kandydata** i **Usuń zaznaczonego kandydata**. Przy dodawaniu podajesz stanowisko, dział i ID przełożonego. Program nadaje kolejne wolne ID `CAND-NNN`, tworzy folder w `pamiec/` oraz pliki `pamiec.md` i `osobowosc.md`. Nowa osoba otrzymuje status `candidate_pending_review` i nie jest uruchamiana jako pracownik. Obie operacje są zapisywane bezpośrednio w GitHubie jako pojedynczy commit obejmujący rejestr HR i pliki pamięci kandydata.
+## Zarządzanie kandydatami
 
-Usuwanie wymaga zaznaczenia kandydata i potwierdzenia. Przycisk usuwa wyłącznie rekord o statusie `candidate_pending_review` oraz jego folder. Nie pozwala usuwać osób, których oferta została zaakceptowana, ani aktywnych pracowników.
+Dotychczasowe GUI zarządzania kandydatami pozostaje w kodzie, ale głównym ekranem uruchamiania jest teraz Control Center. Operacje dodawania i usuwania kandydatów nadal korzystają z GitHub API i ograniczeń statusu opisanych w kodzie.
 
-**Ważne:** wymagany jest poprawny `GITHUB_TOKEN` z uprawnieniem `Contents: Read and write`. Jeśli tokenu brakuje lub GitHub odrzuci zapis, operacja zostanie przerwana i program pokaże błąd. Po udanym commicie zmiany trafiają do zdalnego repozytorium; lokalne pliki są aktualizowane w tej samej operacji. Jeśli zapis lokalny zawiedzie po commicie, program wyświetli informację, że trzeba pobrać najnowsze zmiany. Wymagany jest Tkinter; na Debianie/Ubuntu można go doinstalować poleceniem `sudo apt install python3-tk`.
+## Wymagania
 
-W trakcie rozmowy:
-- `/exit` — wróć do listy pracowników;
-- `/clear` — usuń lokalną historię rozmowy wybranego pracownika;
-- `/reload` — ponownie wczytaj jego pliki osobowości i pamięci.
-
-Historia jest zapisywana lokalnie w `agent_manager_data/<ID>/history.json`. Ten katalog powinien pozostać poza repozytorium.
-
-## Granice prywatności
-
-Program technicznie odczytuje pliki pamięci pracowników, ale przekazuje do modelu tylko pamięć pracownika, którego sesja jest aktualnie uruchomiona. Nie udostępnia agentom plików innych pracowników. To ograniczenie na poziomie programu, a nie izolacja systemowa ani gwarancja poufności.
-
-Każde zapytanie wysyła osobowość, pamięć wybranego pracownika, wspólne dokumenty oraz historię rozmowy do OpenRouter i wybranego dostawcy modelu. Nie przechowuj w tych plikach haseł, tokenów, danych wrażliwych ani tajemnic.
-
-## Ograniczenia pierwszej wersji
-
-- Sesje są osobne, ale agenci nie rozmawiają automatycznie między sobą.
-- Nie ma automatycznego zapisywania wspomnień — agent może przygotować tekst do ręcznego dopisania.
-- Program nie daje pracownikom narzędzi GitHub. Sam Agent Manager ma wyłącznie ograniczoną integrację API do dodawania i usuwania kandydatów w rejestrze HR oraz ich dwóch plików pamięci.
-- Tożsamość i status pracownika pochodzą z rejestru HR; program nie potwierdza samodzielnie formalnego zatrudnienia.
+- Python 3.10+
+- Tkinter
+- Połączenie z internetem
+- Klucz OpenRouter
+- GitHub token tylko wtedy, gdy korzystasz z operacji zarządzania kandydatami
