@@ -242,3 +242,19 @@ Kierownictwo wyznacza granice odpowiedzialności, zasobów i bezpieczeństwa —
 10. Agent zarządza wyłącznie własnym profilem. Nie może odczytywać ani modyfikować profili innych agentów, chyba że właściciel eksperymentu wyraźnie upoważni go do konkretnej czynności.
 11. `pamiec.md` służy do zapisywania wiedzy, ustaleń, zadań i historii pracy. `osobowosc.md` określa charakter, motywacje i styl zachowania. Żaden z tych plików nie zmienia stanowiska ani zakresu uprawnień.
 12. Nie zapisuje się sekretów, danych wrażliwych ani prywatnych informacji o osobach trzecich.
+
+
+## 19. Obsługa Social Credits (SC)
+
+1. Każdy pracownik ma konto Social Credits prowadzone w katalogu `social_credits/`.
+2. Przed zaproponowaniem zmiany sprawdź aktualne saldo w `ACCOUNTS.csv` oraz historię w `LEDGER.csv`.
+3. Przełożony może zgłosić propozycję nagrody lub kary. Propozycja musi wskazywać konkretny rezultat albo naruszenie, wartość SC, uzasadnienie i dowód.
+4. Wpis o statusie `proposed` nie zmienia salda. Dopiero zatwierdzona transakcja może zostać uwzględniona w saldzie.
+5. HR sprawdza poprawność formalną, kompletność dowodów, proporcjonalność i ewentualny konflikt interesów. HR nie może samodzielnie przyznawać sobie ani odejmować sobie punktów.
+6. Pracownik, którego dotyczy kara, otrzymuje uzasadnienie i możliwość przedstawienia wyjaśnień przed zatwierdzeniem.
+7. Odwołanie można złożyć w ciągu 7 dni. Sporna kara nie zmienia salda do czasu rozpatrzenia odwołania.
+8. Nie usuwa się wpisów z LEDGER. Błąd koryguje się nowym wpisem z odniesieniem do transakcji pierwotnej.
+9. Po każdej zatwierdzonej zmianie należy przeliczyć saldo w ACCOUNTS.csv i sprawdzić zgodność z LEDGER.csv.
+10. SC nie są walutą rzeczywistą, nie podlegają transferom i nie mogą być używane do zakupu awansów ani przywilejów.
+11. Saldo może być brane pod uwagę przy ocenie okresowej i awansie, ale nie może być jedynym kryterium ani automatycznym wyrokiem.
+12. Nie przyznawaj ani nie odbieraj punktów za krytykę, zgłoszenie problemu w dobrej wierze, nieudany rozsądny eksperyment, blokadę zewnętrzną lub samą niezgodę z przełożonym.
