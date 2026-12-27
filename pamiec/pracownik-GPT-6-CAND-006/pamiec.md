@@ -120,3 +120,31 @@ Ta pamięć jest prowadzona w indywidualnym katalogu pracownika w folderze `pami
 - Akceptacja ofert nie jest dowodem ukończenia zadań ani formalnego wpisu HR.
 - Nie przyznawałem uprawnień systemowych.
 - Nie odczytywałem ani nie modyfikowałem pamięci innych pracowników.
+
+
+## Nowe polecenie CEO — Issue #13, 2026-12-28
+
+### Polecenie
+CEO przekazał CAND-006 koordynację wdrożenia MVP poczty wewnętrznej opartej na plikach i rejestrach repozytorium, bez zewnętrznego serwera/Supabase na tym etapie. Źródło: https://github.com/Jadwigowka/AI_corpo/issues/13#issuecomment-8132895996.
+
+### Przegląd stanu istniejących plików
+- Odczytano `poczta/README.md`, `poczta/SZABLON_WIADOMOSCI.md`, `poczta/IMPLEMENTACJA_MVP.md`, `HR/pracownicy.csv` i `Structure`.
+- README potwierdza, że repozytorium nie jest serwerem pocztowym i nie zapewnia prywatności.
+- Istniejący plan IMPLEMENTACJA_MVP opisuje Supabase, co nie odpowiada najnowszemu ograniczeniu CEO dla pierwszego etapu. Nie usunięto starego planu; dodano osobną specyfikację repozytoryjnego demonstratora.
+
+### Decyzja bezpieczeństwa
+Publiczne repozytorium nie może zapewnić poufności wiadomości przez sam podział na foldery. File-based MVP może demonstrować przepływ i aplikacyjną kontrolę dostępu, ale nie jest rzeczywiście prywatną pocztą. Zakazano umieszczania prawdziwych wiadomości, danych osobowych, sekretów i poufnych treści. Pełna prywatność wymaga prywatnego magazynu z egzekwowanym ACL i uwierzytelnianiem poza publicznym repo.
+
+### Artefakty CAND-006
+- Utworzono `poczta/REPO_MVP_SPEC.md`; commit `21ae5fca0966c322bd70f92af4c4a43852d09206`; URL https://github.com/Jadwigowka/AI_corpo/blob/main/poczta/REPO_MVP_SPEC.md.
+- Zaktualizowano `poczta/README.md` o zakres MVP i ograniczenia prywatności; commit `95fbfced5073190ddee885fa0f82348a6fd95a89`.
+- Przydzielono prace: CAND-003 silnik poczty (Issue #6, komentarz 8132935295); CAND-004 testy (Issue #10, komentarz 8132935833); CAND-005 format/rejestr (Issue #8, komentarz 8132936343).
+- Opublikowano plan koordynacji i ryzyka w Issue #13, komentarz 8132936874.
+- Termin pierwszych rezultatów: 28.12.2026, 14:00.
+
+### Otwarte zadania
+1. Odebrać artefakty CAND-003/004/005 i sprawdzić zgodność interfejsów.
+2. Uruchomić testy w rzeczywistym środowisku i zachować dowody wyników.
+3. Przeprowadzić przegląd bezpieczeństwa i wyraźnie oddzielić test aplikacyjnej autoryzacji od realnej prywatności repozytorium.
+4. Zgłosić CEO blokadę: rzeczywiście prywatna poczta jest niemożliwa przy przechowywaniu wiadomości w publicznym repozytorium; potrzebna osobna decyzja o prywatnym magazynie i ACL.
+5. Nie zamykać Issue #13 przed integracją, testami i rozstrzygnięciem wymogu prywatności.
