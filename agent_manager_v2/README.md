@@ -44,13 +44,21 @@ Candidate creation/removal remains disabled. HR and Society registry writes are 
 
 ## Domain write API
 
-The proposed write boundary and its safety requirements are documented in [WRITE_API_DESIGN.md](WRITE_API_DESIGN.md). This is a design document only: current domain registries remain read-only, and no HR, Society, recruitment or finance writes are enabled.
+The domain write platform is implemented as a gated foundation. It supports planning, trusted-identity authorization, full recruitment CSV validation, an append-only operation ledger, audit events, a GitHub Git Data API adapter, consistent snapshot reads and verified backup/restore. Its only domain-write targets are the two recruitment CSV registries.
 
-## Domain write planner (phase 1)
+### Domain write platform
 
-`write_api.py` contains immutable command/snapshot/plan models and a pure `DomainWritePlanner`. It validates command metadata, expected repository and record versions, and a strict command-to-path allowlist. It only creates an in-memory plan: it does not write files, call GitHub, persist operation IDs, authorize actors or modify HR/Society data. Tests are in `tests/test_write_api.py`.
+- `write_api.py`: immutable command/snapshot/plan models and strict command-to-path allowlists.
+- `authorization.py`: fail-closed permission checks; grants must be supplied by trusted local manager configuration and actor identity must be authenticated outside the command payload.
+- `domain_validation.py`: validates both canonical recruitment registries, status values, unique IDs, opening approval metadata, duplicate open positions and application-to-opening consistency.
+- `operation_ledger.py`: append-only operation records with deterministic hashes and duplicate-operation protection.
+- `github_snapshot.py`: reads one commit tree and derives record versions from canonical CSV rows.
+- `github_data_adapter.py`: writes domain data, operation ledger and audit event in one Git Data API commit; branch updates are non-force and conflicts fail closed.
+- `domain_write_service.py`: coordinates authorization, planning, validation, idempotency and the single-commit adapter.
+- `backup_restore.py`: builds checksummed text snapshots and restores only into an empty destination.
+- `tests/test_domain_write_platform.py`: tests these safety boundaries with temporary directories and a fake GitHub transport.
 
-The GitHub transport, durable idempotency ledger, actor authorization and commit execution are deliberately not implemented yet. See [WRITE_API_DESIGN.md](WRITE_API_DESIGN.md).
+**Writes remain disabled by default** (`writes_enabled=False`). The implementation does not enable HR or Society employment writes, agent execution, organization activation, government operations, banking, finance or SRT issuance. No live GitHub write has been performed by this service. A caller must explicitly supply authenticated identity, trusted grants, a runtime token and an enabled service; the repository configuration remains STOPPED.
 
 ## Run
 
