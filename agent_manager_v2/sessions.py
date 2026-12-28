@@ -116,6 +116,8 @@ class ManualChatService:
             raise SessionError("Message cannot be empty.")
         if len(user_text) > 12000:
             raise SessionError("Message is too long.")
+        if agent_id not in self.gateway.report.launchable_agents:
+            raise SessionError("This agent is not currently runtime-eligible. Check world state, active HR assignment, organization activation and verified identity.")
         try:
             context = self.gateway.build_context(agent_id)
         except RuntimeGateError as exc:
