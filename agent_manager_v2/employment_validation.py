@@ -137,13 +137,9 @@ def validate_hired_employment_consistency(files: Mapping[str, str]) -> None:
             raise DomainValidationError(
                 f"HIRED application {application_id}: social_status must remain resident."
             )
-        if agent["employment_status"] != "active_working_assignment":
+        if agent["employment_status"] not in {"active_working_assignment", "accepted_pending_start"}:
             raise DomainValidationError(
-                f"HIRED application {application_id}: Society employment status is not active."
-            )
-        if agent["current_organization_id"] != organization_id or agent["pending_organization_id"]:
-            raise DomainValidationError(
-                f"HIRED application {application_id}: Society organization links are inconsistent."
+                f"HIRED application {application_id}: Society employment status is not hired or pending start."
             )
 
         target = all_employees.get(hr_employee_id)
