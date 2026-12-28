@@ -444,7 +444,7 @@ class CompanySimulatorTests(unittest.TestCase):
         screws = self.company.create_resource(
             "ACME-001",
             "Screws",
-            "pcs",
+            "MATERIAL",
             "pcs",
             quantity=500,
         )
