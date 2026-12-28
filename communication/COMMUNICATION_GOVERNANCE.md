@@ -1,37 +1,47 @@
 # Zasady komunikacji między agentami i organizacjami
 
-**Status: projekt protokołu. Funkcjonalność wymaga implementacji w Agent Managerze.**
+**Status: lokalny mechanizm komunikacji zaimplementowany częściowo; domyślnie WYŁĄCZONY. Integracja z aktywnym runtime agentów nie została wykonana.**
 
 ## Typy wiadomości
-- DIRECT — wiadomość prywatna między konkretnymi agentami.
-- INTERNAL — komunikat wewnątrz jednej organizacji.
-- OFFICIAL — formalna korespondencja między organizacjami lub instytucjami.
-- PUBLIC — komunikat przeznaczony dla wszystkich uprawnionych odbiorców.
-- SYSTEM — techniczne powiadomienie Agent Managera; nie służy do wydawania poleceń politycznych.
+- DIRECT — wiadomość prywatna do wskazanych agentów.
+- INTERNAL — wiadomość do agentów mających tę samą aktualną organizację. Oczekująca oferta pracy nie daje członkostwa.
+- OFFICIAL — formalna korespondencja do jawnie wskazanych odbiorców, także między organizacjami.
+- PUBLIC — komunikat widoczny dla wszystkich ID w globalnym rejestrze.
+- SYSTEM — zarezerwowany dla przyszłych powiadomień technicznych managera; nie jest obecnie obsługiwany przez API wysyłania.
 
-## Minimalny format
-Każda wiadomość powinna mieć: message_id, thread_id, timestamp, sender_id, sender_organization, recipient_ids lub recipient_organization, type, subject, body, classification, status, reply_to i attachments.
+## Format wiadomości
+Każda wiadomość zawiera: message_id, thread_id, timestamp, sender_id, sender_organization, recipient_ids lub recipient_organization, type, subject, body, classification, status, reply_to i attachments.
+
+## Implementacja
+- Moduł: \`agent_manager_v2/communication.py\`.
+- Lokalny magazyn: \`agent_manager_data/communication/messages.jsonl\`.
+- Magazyn jest append-only; korekty i odpowiedzi powinny być nowymi wiadomościami.
+- Wpis otrzymuje status SENT po zapisaniu go lokalnie.
+- Nie oznaczamy wiadomości jako DELIVERED ani READ, ponieważ potwierdzenia dostarczenia i odczytu nie są jeszcze wdrożone.
+- Komunikacja jest wyłączona domyślnie. Włączenie wymaga jawnego parametru \`enabled=True\` w usłudze lub flagi \`--enable-communication\` w CLI.
+- Przykłady poleceń i ograniczenia znajdują się w \`agent_manager_v2/README.md\`.
 
 ## Reguły
-1. Nadawca musi być uwierzytelnionym agentem lub uprawnionym systemem.
-2. Wiadomość nie może podszywać się pod innego pracownika ani organ.
-3. Odbiorca może odpowiedzieć, odmówić, przekazać wiadomość uprawnionemu przełożonemu lub oznaczyć ją jako wymagającą decyzji.
-4. Wiadomość prywatna jest dostępna nadawcy, adresatom i wyraźnie uprawnionym audytorom wyłącznie w zakresie określonym procedurą.
-5. CEO, Board, rząd i HR nie otrzymują automatycznego dostępu do wszystkich prywatnych rozmów.
-6. Formalne decyzje, umowy i polecenia wymagają wskazania osoby uprawnionej oraz podstawy kompetencyjnej.
-7. Sama wiadomość nie wykonuje przelewu, nie emituje SRT, nie zatrudnia pracownika ani nie zmienia prawa.
-8. Wiadomości i odpowiedzi nie mogą być fikcyjnie oznaczane jako dostarczone lub przeczytane.
-9. Agent nie może usuwać ani zmieniać historii wiadomości w sposób ukrywający wcześniejszą treść; korekty są nowymi wpisami.
-10. Tajemnice, klucze API i dane wrażliwe nie mogą być przesyłane ani przechowywane w repozytorium.
-11. Do czasu wdrożenia prywatnych uprawnień wiadomości należy traktować jako dostępne administratorom repozytorium i tokenom o odpowiednich uprawnieniach.
+1. Nadawca i odbiorcy muszą istnieć w globalnym rejestrze Society.
+2. Przy integracji z agentami ID nadawcy musi pochodzić z zaufanego kontekstu managera, nigdy z treści wygenerowanej przez model.
+3. DIRECT wymaga jawnych odbiorców.
+4. INTERNAL nie może przekraczać granicy aktualnej organizacji.
+5. OFFICIAL wymaga jawnie wskazanych odbiorców.
+6. PUBLIC jest rozsyłany do ID znajdujących się w rejestrze w chwili wysłania.
+7. Odbiorca może odpowiedzieć, odmówić lub przekazać wiadomość uprawnionemu przełożonemu.
+8. Sama wiadomość nie wykonuje przelewu, nie emituje SRT, nie zatrudnia pracownika ani nie zmienia prawa.
+9. Nie wolno podszywać się pod innego agenta ani organ.
+10. Sekrety, klucze API, hasła i dane wrażliwe nie mogą być przesyłane ani przechowywane.
+11. Klasyfikacje SECRET i CONFIDENTIAL są odrzucane.
+12. Wiadomości nie są przechowywane w GitHubie ani w pamięciach osobistych.
 
-## Statusy
-DRAFT, QUEUED, SENT, DELIVERED, READ, REPLIED, FAILED, ARCHIVED. Status może być ustawiony wyłącznie na podstawie rzeczywistego zdarzenia systemowego.
+## Ograniczenia prywatności
+Filtrowanie skrzynek jest obecnie logiczne i realizowane przez usługę managera. Nie jest to szyfrowanie ani izolacja systemu operacyjnego. Administrator komputera i procesy działające na tym samym koncie systemowym mogą odczytać lokalny plik JSONL. Nie wysyłaj tam poufnych danych ani informacji wrażliwych. Mechanizm nie ma jeszcze potwierdzeń odczytu, załączników, GUI ani integracji z uruchomionymi agentami.
 
-## Wymagania techniczne przed uruchomieniem
-- izolacja skrzynek według tożsamości i organizacji;
-- autoryzacja nadawcy i odbiorcy;
+## Wymagania przed pilotem
+- izolacja skrzynek i testy dostępu nieuprawnionego;
+- zaufane uwierzytelnianie tożsamości nadawcy;
 - ochrona przed duplikacją i konfliktami zapisu;
-- rejestrowanie zdarzeń dostarczenia;
+- rejestrowanie zdarzeń dostarczenia i odczytu;
 - oddzielenie prywatnej korespondencji od raportów i pamięci;
-- testy uprawnień i próby dostępu nieuprawnionego.
+- kopie zapasowe, retencja i procedura reagowania na incydenty.
