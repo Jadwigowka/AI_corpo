@@ -30,8 +30,8 @@ class RepositoryCompanySnapshotTests(unittest.TestCase):
             self.assertIn("AI-CORPO-000", companies)
             self.assertIn("CORP-001", companies)
             self.assertIn("CORP-002", companies)
-            self.assertEqual(companies["AI-CORPO-000"]["employees_active"], 1)
-            self.assertEqual(companies["AI-CORPO-000"]["employees_runtime_ready"], 1)
+            self.assertEqual(companies["AI-CORPO-000"]["employees_active"], 2)
+            self.assertEqual(companies["AI-CORPO-000"]["employees_runtime_ready"], 2)
             self.assertFalse(companies["AI-CORPO-000"]["financial_operations_enabled"])
             self.assertFalse(report["financial_operations_performed"])
 
