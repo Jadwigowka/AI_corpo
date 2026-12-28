@@ -6,6 +6,7 @@ from agent_manager_v2.write_api import (
     DomainSnapshot,
     DomainWritePlanner,
     PlanConflictError,
+    PlanStatus,
     PlanValidationError,
 )
 
@@ -46,6 +47,7 @@ class DomainWritePlannerTests(unittest.TestCase):
         self.assertEqual(plan.operation_id, "OP-00000001")
         self.assertEqual(plan.base_commit_sha, HEAD)
         self.assertEqual(len(plan.changes), 1)
+        self.assertEqual(plan.status, PlanStatus.READY)
         self.assertEqual(dict(self.snapshot.files), original)
 
     def test_rejects_stale_repository_head(self):
@@ -110,6 +112,45 @@ class DomainWritePlannerTests(unittest.TestCase):
                 self.snapshot,
                 {"society/applications/APPLICATIONS.csv": "application_id,agent_id\n"},
             )
+
+    def test_snapshot_copies_and_freezes_input_mappings(self):
+        files = {"society/applications/APPLICATIONS.csv": "before"}
+        versions = {"AGENT-001": "v1"}
+        snapshot = DomainSnapshot(HEAD, files, versions)
+        files["society/applications/APPLICATIONS.csv"] = "after"
+        versions["AGENT-001"] = "v2"
+
+        self.assertEqual(
+            snapshot.files["society/applications/APPLICATIONS.csv"],
+            "before",
+        )
+        self.assertEqual(snapshot.record_versions["AGENT-001"], "v1")
+        with self.assertRaises(TypeError):
+            snapshot.files["new"] = "value"
+
+    def test_command_copies_and_freezes_expected_versions(self):
+        versions = {"AGENT-001": "v1"}
+        item = command(expected_record_versions=versions)
+        versions["AGENT-001"] = "v2"
+
+        self.assertEqual(item.expected_record_versions["AGENT-001"], "v1")
+        with self.assertRaises(TypeError):
+            item.expected_record_versions["AGENT-002"] = "v1"
+
+    def test_plan_hash_includes_proposed_file_content(self):
+        first = self.planner.build_plan(
+            command(),
+            self.snapshot,
+            {"society/applications/APPLICATIONS.csv": "application_id,agent_id\nAPP-1,AGENT-001\n"},
+        )
+        second = self.planner.build_plan(
+            command(),
+            self.snapshot,
+            {"society/applications/APPLICATIONS.csv": "application_id,agent_id\nAPP-2,AGENT-001\n"},
+        )
+
+        self.assertEqual(first.command_sha256, second.command_sha256)
+        self.assertNotEqual(first.plan_sha256, second.plan_sha256)
 
 
 if __name__ == "__main__":
