@@ -168,6 +168,18 @@ class WorkspaceHierarchyIntegrationTests(unittest.TestCase):
                     "pending_organization_id": "AI-CORPO-000",
                     "employment_status": "accepted_pending_start",
                 },
+                {
+                    "agent_id": "GPT-6-CAND-007",
+                    "hr_employee_id": "CAND-007",
+                    "pending_organization_id": "AI-CORPO-000",
+                    "employment_status": "accepted_pending_start",
+                },
+                {
+                    "agent_id": "GPT-6-CAND-005",
+                    "hr_employee_id": "CAND-005",
+                    "pending_organization_id": "AI-CORPO-000",
+                    "employment_status": "accepted_pending_start",
+                },
             ],
             hr_records={
                 "CEO-001": {
@@ -194,6 +206,18 @@ class WorkspaceHierarchyIntegrationTests(unittest.TestCase):
                     "manager_id": "CAND-006",
                     "_organization_id": "AI-CORPO-000",
                 },
+                "CAND-007": {
+                    "role": "Technical Team Manager (temporary)",
+                    "department": "Technical",
+                    "manager_id": "CEO-001",
+                    "_organization_id": "AI-CORPO-000",
+                },
+                "CAND-005": {
+                    "role": "Programmer",
+                    "department": "Technical",
+                    "manager_id": "CAND-007",
+                    "_organization_id": "AI-CORPO-000",
+                },
             },
             organizations={"AI-CORPO-000": {"name": "AI_corpo"}},
         )
@@ -208,10 +232,11 @@ class WorkspaceHierarchyIntegrationTests(unittest.TestCase):
 
         workspace._refresh()
 
-        ceo_role = "org::AI-CORPO-000::team::Executive::role::Chief Executive Officer (AI role)"
+        ceo_role = "org::AI-CORPO-000::team::Executive::role::Chief Executive Officer (AI role)::manager::Board"
         technical_team = "org::AI-CORPO-000::team::Technical"
-        manager_role = "org::AI-CORPO-000::team::Technical::role::Technical Team Manager (temporary)"
-        programmer_role = "org::AI-CORPO-000::team::Technical::role::Programmer"
+        manager_role = "org::AI-CORPO-000::team::Technical::role::Technical Team Manager (temporary)::manager::CEO-001"
+        programmer_role = "org::AI-CORPO-000::team::Technical::role::Programmer::manager::CAND-006"
+        second_programmer_role = "org::AI-CORPO-000::team::Technical::role::Programmer::manager::CAND-007"
 
         self.assertTrue(workspace.tree.nodes[ceo_role]["open"])
         self.assertEqual(workspace.tree.nodes[technical_team]["parent"], "GPT-6-CEO-001")
@@ -221,6 +246,8 @@ class WorkspaceHierarchyIntegrationTests(unittest.TestCase):
         self.assertEqual(workspace.tree.nodes["GPT-6-CAND-003"]["parent"], programmer_role)
         self.assertEqual(workspace.tree.nodes["GPT-6-CAND-004"]["parent"], programmer_role)
         self.assertTrue(workspace.tree.nodes[programmer_role]["open"])
+        self.assertEqual(workspace.tree.nodes[second_programmer_role]["parent"], "GPT-6-CAND-007")
+        self.assertEqual(workspace.tree.nodes["GPT-6-CAND-005"]["parent"], second_programmer_role)
 
 
 class RegistrySourceRefreshTests(unittest.TestCase):
