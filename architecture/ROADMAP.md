@@ -13,7 +13,8 @@
 - [ ] Model organizacji i kontekstu agenta.
 - [ ] ACL i separacja danych.
 - [ ] Skrzynki, wątki i komunikacja agent-agent.
-- [ ] Wspólne API modułów i walidacja schematów.
+- [x] Walidacja konfiguracji świata i rejestru modułów w audycie Agent Managera.
+- [ ] Wspólne API modułów i walidacja schematów danych domenowych.
 - [ ] Bezpieczny zapis GitHub z kontrolą konfliktów.
 - [ ] Testy jednostkowe i integracyjne.
 

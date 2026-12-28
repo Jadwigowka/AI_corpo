@@ -16,6 +16,7 @@ Domyślnie otwiera Control Center Agent Managera v2: listę agentów, konfigurac
 
 ## Dokumentacja
 - [Mapa architektury](architecture/ARCHITECTURE_MAP.md)
+- [Roadmapa wdrożenia](architecture/ROADMAP.md)
 - [Przegląd systemu](architecture/SYSTEM_OVERVIEW.md)
 - [Model danych](architecture/DATA_MODEL.md)
 - [Bezpieczeństwo i uprawnienia](architecture/SECURITY_AND_ACCESS.md)
