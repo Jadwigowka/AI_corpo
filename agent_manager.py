@@ -242,7 +242,7 @@ def resolve_model_config(employee_id: str | None = None) -> dict[str, str]:
     provider = config.get("provider", "openrouter")
     if provider not in PROVIDERS:
         provider = "openrouter"
-    model = config.get("model") or os.getenv("OPENROUTER_MODEL", PROVIDERS[provider]["default_model"])
+    model = config.get("model") or (os.getenv("OPENROUTER_MODEL", DEFAULT_MODEL) if provider == "openrouter" else PROVIDERS[provider]["default_model"])
     return {"provider": provider, "model": model}
 
 
