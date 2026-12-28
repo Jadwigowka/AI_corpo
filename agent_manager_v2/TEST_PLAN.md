@@ -18,6 +18,8 @@ Covered by the current test suite:
 - INTERNAL organization-boundary rejection.
 - PUBLIC broadcast to registered agents.
 - Rejection of SECRET classification.
+- Identity-bound AgentMailbox sender identity.
+- Reply threading and reply authorization.
 
 ## Full repository audit
 
