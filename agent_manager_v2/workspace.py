@@ -5,6 +5,7 @@ import io
 import os
 from datetime import datetime, timezone
 from pathlib import Path
+from urllib.parse import quote
 import queue
 import tkinter as tk
 from tkinter import messagebox, ttk
@@ -1180,8 +1181,47 @@ class AgentManagerWorkspace:
             "", "end", iid=unemployed_node, text="Bezrobotni",
             values=("", "", "", "", "", "", "", "", ""), open=True,
         )
-        for row in sorted(unemployed, key=lambda item: item["agent_id"].casefold()):
-            self._insert_agent_row(unemployed_node, row)
+        unemployed_hierarchy = {}
+        for row in unemployed:
+            department, role = self._unemployed_interest(row)
+            unemployed_hierarchy.setdefault(department, {}).setdefault(role, []).append(row)
+
+        self.unemployed_group_agents = {unemployed_node: [
+            row["agent_id"] for row in unemployed
+        ]}
+        for department, roles in sorted(
+            unemployed_hierarchy.items(), key=lambda item: item[0].casefold()
+        ):
+            department_node = (
+                f"{unemployed_node}::department::{quote(department, safe='')}"
+            )
+            department_agents = [
+                row for role_rows in roles.values() for row in role_rows
+            ]
+            self.tree.insert(
+                unemployed_node, "end", iid=department_node,
+                text=f"Dział: {department} ({len(department_agents)})",
+                values=("", "", "", "", "", "", "", "", ""), open=True,
+            )
+            self.unemployed_group_agents[department_node] = [
+                row["agent_id"] for row in department_agents
+            ]
+            for role, role_rows in sorted(
+                roles.items(), key=lambda item: self._position_sort_key(item[0])
+            ):
+                role_node = f"{department_node}::role::{quote(role, safe='')}"
+                self.tree.insert(
+                    department_node, "end", iid=role_node,
+                    text=f"Stanowisko: {role} ({len(role_rows)})",
+                    values=("", "", "", "", "", "", "", "", ""), open=True,
+                )
+                self.unemployed_group_agents[role_node] = [
+                    row["agent_id"] for row in role_rows
+                ]
+                for row in sorted(
+                    role_rows, key=lambda item: item["agent_id"].casefold()
+                ):
+                    self._insert_agent_row(role_node, row)
 
         government_node = "unit::government"
         self.tree.insert(
@@ -1218,9 +1258,44 @@ class AgentManagerWorkspace:
                 text=label, values=("", "", "", "", "", "", "", "", ""), open=False,
             )
 
+    @staticmethod
+    def _unemployed_interest(row):
+        """Resolve preferred job grouping, including the legacy shifted-column layout."""
+        preferred_department = (row.get("preferred_department") or "").strip()
+        preferred_role = (row.get("preferred_role") or "").strip()
+        interest_department = (row.get("career_interest_department") or "").strip()
+        interest_role = (row.get("career_interest_role") or "").strip()
+        legacy_department = (row.get("manager_id") or "").strip()
+
+        if preferred_department or preferred_role:
+            department = preferred_department or interest_department or legacy_department
+            role = preferred_role or interest_role or "Stanowisko nieokreślone"
+        elif legacy_department and interest_department and not interest_role:
+            # Older candidate batches stored the target department in manager_id
+            # and the target role in career_interest_department.
+            department, role = legacy_department, interest_department
+        else:
+            department = interest_department or legacy_department
+            role = interest_role or "Stanowisko nieokreślone"
+
+        return (
+            department or "Dział nieokreślony",
+            role or "Stanowisko nieokreślone",
+        )
+
     def _selected(self):
-        # Group nodes are navigational only; actions can target registered agent rows.
         return [item for item in self.tree.selection() if item in self.agents]
+
+    def _selected_candidates(self):
+        """Expand selected unemployed group nodes into candidate agent IDs."""
+        selected_ids = []
+        for item in self.tree.selection():
+            if item in self.agents:
+                if self.agents[item].get("employment_status", "").strip() == "unemployed":
+                    selected_ids.append(item)
+            else:
+                selected_ids.extend(getattr(self, "unemployed_group_agents", {}).get(item, []))
+        return list(dict.fromkeys(selected_ids))
 
     def _department_ids(self):
         department = self.department.get()
@@ -1309,10 +1384,10 @@ class AgentManagerWorkspace:
     def _start_selected(self):
         self._start(self._selected(), "selected agents")
     def _start_selected_candidates(self):
-        ids = self._selected()
+        ids = self._selected_candidates()
         try:
             if not ids:
-                raise CycleError("Zaznacz co najmniej jednego bezrobotnego kandydata.")
+                raise CycleError("Zaznacz grupę stanowiska, dział lub bezrobotnych kandydatów.")
             self.runner.start_candidates(ids)
             self._log(f"Candidate recruitment requested: {len(ids)} candidate(s).")
         except (CycleError, ProviderError) as exc:
