@@ -57,6 +57,7 @@ class AuthorizationPolicy:
         DomainCommandType.CREATE_RECRUITMENT_OPENING: "recruitment_admin",
         DomainCommandType.UPDATE_RECRUITMENT_STATUS: "recruitment_admin",
         DomainCommandType.HIRE_AGENT: "employment_admin",
+        DomainCommandType.CONFIRM_EMPLOYMENT_START: "employment_start_confirm",
     }
 
     def __init__(
