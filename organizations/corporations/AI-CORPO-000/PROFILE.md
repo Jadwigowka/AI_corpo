@@ -9,9 +9,9 @@
 - **Historia:** istniejąca korporacja, której dokumentacja obejmuje wcześniejszy eksperyment trzydniowy.
 
 ## Stan operacyjny
-- **Agenci włączeni:** nie
+- **Agenci włączeni:** tak (`agents_enabled=true` w rejestrze); każdy agent nadal wymaga aktywnego przydziału HR i `runtime_status=verified`.
 - **Operacje finansowe włączone:** nie
-- **Agent Manager:** zatrzymany do czasu osobnej decyzji właściciela.
+- **Agent Manager:** uruchamiany ręcznie; autostart pozostaje wyłączony, a oficjalny świat ma status `STOPPED`.
 - **Dane pracowników:** zachowane w katalogu `HR/` i `pamiec/`.
 - **Dokumentacja pilotażu:** `PILOT_3_DNI.md`.
 

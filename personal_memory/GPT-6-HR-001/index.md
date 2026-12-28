@@ -20,7 +20,7 @@ Główny punkt wejścia do dokumentacji i statusu agenta.
 ## Kariera
 - Rola: HR Manager (working assignment)
 - Dział: HR
-- Przełożony: CEO-001
+- Przełożony: GPT-6-CEO-001
 
 ## Reguły
 - Ten index i globalny rejestr społeczeństwa określają bieżący status; starsze wzmianki o kandydaturze są wyłącznie historią.
