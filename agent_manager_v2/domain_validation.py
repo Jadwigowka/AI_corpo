@@ -68,7 +68,7 @@ def _valid_date(value: str, label: str, *, optional: bool = True) -> None:
         raise DomainValidationError(f"{label} must use ISO date format.") from exc
 
 
-def validate_application_registries(files: Mapping[str, str]) -> None:
+def validate_application_registries(files: Mapping[str, str], *, allow_hired: bool = False) -> None:
     """Validate the complete applications/recruitment snapshot before any write."""
     if APPLICATIONS_PATH not in files or OPENINGS_PATH not in files:
         raise DomainValidationError("Both canonical application registries must be present in the snapshot.")
@@ -109,9 +109,9 @@ def validate_application_registries(files: Mapping[str, str]) -> None:
                 raise DomainValidationError(f"Application {app_id}: {field} is required.")
         if row["status"] not in APPLICATION_STATUSES:
             raise DomainValidationError(f"Application {app_id}: unsupported status.")
-        if row["status"] == "HIRED":
+        if row["status"] == "HIRED" and not allow_hired:
             raise DomainValidationError(
-                "HIRED is blocked until a separately approved atomic HR and Society employment workflow exists."
+                "HIRED requires the atomic employment workflow; direct status changes are blocked."
             )
         opening_id = row["opening_id"].strip()
         if row["status"] != "DRAFT" and not opening_id:
