@@ -285,7 +285,7 @@ class AgentManagerWorkspace:
             while True:
                 kind, agent_id, message = self.events.get_nowait()
                 if agent_id:
-                    state = {"cycle": "WORKING", "agent": "DONE", "error": "ERROR"}.get(kind)
+                    state = {"cycle": "WORKING", "working": "WORKING", "agent": "DONE", "error": "ERROR"}.get(kind)
                     if state:
                         self._set_activity(agent_id, state)
                 if kind == "stopped":
