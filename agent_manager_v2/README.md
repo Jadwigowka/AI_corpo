@@ -1,96 +1,129 @@
 # Agent Manager v2
 
-**Status: PARTIALLY IMPLEMENTED — registry audit, local messaging and an expanded administrator message center exist. Runtime remains STOPPED.**
+**Status: expanded administrator Control Center implemented; runtime execution remains gated by world, organization, HR and verified-identity conditions.**
 
-This is a new implementation. The legacy root-level `agent_manager.py` remains disabled and must not be used.
+The legacy root-level `agent_manager.py` remains disabled. Use the v2 package and the root launcher.
 
 ## Implemented
-- Read-only registry loader for the global Society CSV, organization registry, all corporation HR registers, personal-memory folders and world configuration.
-- Validation of unique agent IDs, memory paths, required memory files, profile identity, live HR references and organization references.
-- Historical HR IDs retained by unemployed agents are treated as historical metadata, not current employment.
-- CLI modes: `--audit`, `--list`, `--dry-run`.
-- Local append-only messaging service with DIRECT, INTERNAL, OFFICIAL, PUBLIC and DEV message types.
-- Inbox and sent-message retrieval, recipient validation, organization-boundary checks, reply threading and default-off communication.
-- DEV messages are explicitly addressed private technical correspondence. They may cross organization boundaries; the type does not grant developer privileges or authenticate a developer role.
-- Identity-bound AgentMailbox facade; runtime mailbox binding requires `runtime_status=verified`.
-- Read-only `AgentRuntimeGateway` that assembles one verified agent's profile, personal-memory context and inbox without executing a model.
-- Expanded Tkinter administrator center: separate inbox/sent tabs, text search, message-type filter, multi-recipient composition and reply-to-selected-message support.
-- Unit tests for registry validation, messaging behavior and runtime identity gates.
 
-## Run locally
+- Read-only registry loader and audit for Society, organization and HR records, personal-memory folders and world configuration.
+- Local messaging: DIRECT, INTERNAL, OFFICIAL, PUBLIC and DEV; inbox/sent, search, type filtering, multi-recipient messages and reply threading.
+- Identity-bound AgentMailbox and read-only AgentRuntimeGateway.
+- Provider router for OpenRouter, Alibaba Qwen, Groq, Google Gemini and DeepSeek using OpenAI-compatible chat-completions endpoints.
+- Local model assignment hierarchy: individual agent overrides department; department overrides default.
+- API keys loaded only from local environment or `.env`; keys are not written to model assignment JSON or GitHub.
+- Persistent manual chats per agent, with separate chat IDs and conversation histories.
+- Separate autonomous cycle history per agent; manual chats do not share or overwrite cycle history.
+- Cycle runner with explicit START, selected agents, department and all currently eligible agents, configurable interval, and STOP.
+- Before every cycle API call, the runner re-checks world state, registry eligibility and runtime identity.
+- Cycle reports and a rolling local cycle board stored under ignored `agent_manager_data/`.
+- Restricted GitHub repository context and multi-file commits, with path restrictions, file-count and size limits, and non-force branch updates.
+- Tkinter Control Center with agent registry, provider/model assignments, persistent manual chats, cycle controls, technical log and a separate agent-mail window.
+
+## Legacy features carried forward
+
+| Old Control Center feature | v2 implementation |
+|---|---|
+| Five API providers | `providers.py` |
+| Default, department and per-agent model assignments | `ModelAssignments` |
+| Individual manual chats | `sessions.py` and Control Center chat window |
+| Persistent manual chat history | `agent_manager_data/<ID>/chats/` |
+| Autonomous work cycles | `cycles.py` |
+| Start selected agents | Control Center |
+| Start department | Control Center |
+| Start all eligible agents | Control Center |
+| Global STOP | Control Center |
+| Cycle interval | Control Center |
+| Cycle history and reports | `cycle_history.json`, `cycle_reports/` |
+| Shared cycle board | `cycle_board.md` |
+| GitHub repository context and agent commits | `github_adapter.py` |
+| Agent communication | Communication tab/window, including DEV |
+
+Candidate creation/removal remains disabled. HR and Society registry writes are not part of this manager.
+
+## Run
 
 From the repository root:
 
 ```bash
+python3 uruchom_manager.py
+```
+
+Or:
+
+```bash
+python -m agent_manager_v2 --gui --enable-communication
 python -m agent_manager_v2 --audit
-python -m agent_manager_v2 --list
 python -m agent_manager_v2 --dry-run
 python -m unittest discover -s tests -v
 ```
 
-The audit is read-only. DRY-RUN never calls a model API and never launches agents.
+The GUI opens the Control Center. The mail window is opened separately from the Control Center. No agent or model starts merely because the GUI opens.
 
-## Agent communication
+## Local configuration
 
-Messages are stored in the local, ignored runtime directory:
+Create a local `.env` file (never commit it) with only the provider keys you intend to use:
+
+```dotenv
+OPENROUTER_API_KEY=
+ALIBABA_API_KEY=
+GROQ_API_KEY=
+GEMINI_API_KEY=
+DEEPSEEK_API_KEY=
+GITHUB_TOKEN=
+GITHUB_REPOSITORY=Jadwigowka/AI_corpo
+GITHUB_BRANCH=main
+```
+
+The provider/model assignments are saved locally in:
 
 ```text
-agent_manager_data/communication/messages.jsonl
+agent_manager_data/model_assignments.json
 ```
 
-Examples:
+The provider key is selected from the environment at request time. The manager does not display or write API keys into configuration files. GitHub integration requires a token with the repository contents permissions needed for the configured operations. Do not place the token in any tracked file.
 
-```bash
-# Private direct message
-python -m agent_manager_v2 --send --enable-communication \
-  --from-agent AGENT-001 --to AGENT-002 \
-  --subject "Question" --body "Can you review this proposal?"
+## Runtime safety gates
 
-# Technical/development message, including cross-organization recipients
-python -m agent_manager_v2 --send --enable-communication --type DEV \
-  --from-agent AGENT-001 --to AGENT-004 \
-  --subject "API review" --body "Please review the interface."
+A cycle can start only when all of the following are true:
+1. Registry audit succeeds.
+2. `core/WORLD_CONFIG.json` has `runtime_status = RUNNING`.
+3. `agent_autostart_enabled` remains explicitly false (manual START is required).
+4. The selected ID appears in the validated `launchable_agents` set.
+5. The agent has an active HR assignment, a verified runtime identity and an organization whose `agents_enabled` flag is true.
+6. Personal-memory context is readable and passes the runtime gateway.
 
-# Read one recipient's inbox
-python -m agent_manager_v2 --inbox AGENT-002 --enable-communication
+Current repository world configuration is STOPPED and organizations are not activated for agents. Therefore the cycle runner will reject START requests. This is intentional; the implementation does not change world state or activate agents.
 
-# Open the desktop message center
-python -m agent_manager_v2 --gui --enable-communication
-```
+STOP prevents the next agent/API call and interrupts the waiting interval. An already-running HTTP request may finish before the worker exits.
 
-Message types:
-- DIRECT — private message to one or more specified agents.
-- INTERNAL — message to agents with the same current organization. Pending offers do not count as current employment.
-- OFFICIAL — explicitly addressed cross-organization correspondence. It does not itself prove legal or role authority.
-- PUBLIC — broadcast to all IDs in the global Society registry.
-- DEV — private technical/development correspondence to explicit recipients; may cross organization boundaries. It is a message category, not a developer-role permission.
+## GitHub write restrictions
 
-The desktop manager offers inbox and sent views, text search, type filtering, multi-recipient composition and reply threading. It remains an administrator-operated message center, not an AI chat interface.
+Agent commits are restricted to ordinary project/documentation files. The adapter blocks personal memories, HR registers, Society registry, world/core configuration, laws, economy, communication governance, manager implementation, runtime data, secrets and GitHub workflows. Each agent cycle may submit at most 5 files and 250 KB. The branch update is non-force; concurrent branch changes can cause the commit to fail.
 
-Messages are append-only. Current implementation records SENT when the local message is persisted. It does not claim DELIVERED or READ, and it does not yet implement read receipts, attachments, message editing or deletion.
+Agents are instructed to include complete file contents only for files actually present in their repository context. The manager reports the actual commit SHA only after GitHub confirms the update.
 
-Communication is disabled unless explicitly enabled for the command/service. `AgentRuntimeGateway` is a read-only integration boundary: it only builds a context for an agent whose identity is marked `verified`; it does not call a model or launch a process. `AgentMailbox` enforces the same verification requirement. The administrator CLI/GUI can still dispatch a message on behalf of a selected registered ID; this is an administrative action, not proof that the agent itself sent it.
+## Data separation
 
-## Privacy and security limits
+- Manual chats: `agent_manager_data/<AGENT_ID>/chats/<CHAT_ID>.json`.
+- Autonomous history: `agent_manager_data/<AGENT_ID>/cycle_history.json`.
+- Cycle reports: `agent_manager_data/cycle_reports/`.
+- Cycle board: `agent_manager_data/cycle_board.md`.
+- Messages: `agent_manager_data/communication/messages.jsonl`.
+- Model assignments: `agent_manager_data/model_assignments.json`.
 
-- Messages are stored outside GitHub, not in the repository.
-- This is logical mailbox filtering, not OS-level access control or encryption. The computer administrator and processes running under the same OS account can read the local message file.
-- Do not send secrets, credentials, sensitive personal data or confidential business information.
-- The current service rejects SECRET/CONFIDENTIAL classifications and obvious credential patterns.
-- GitHub remains the versioned source for public project data, not a private messaging database.
-- No agent is launched by this implementation. No model API is called.
-- The world configuration remains authoritative: STOPPED runtime, no autostart, inactive finance and currency issuance.
+All of the above are local runtime data and must remain ignored by Git. Personal memory files in `personal_memory/` are read-only to the manager.
 
-## Not implemented yet
+## Not included / not activated
 
-- Model-provider router and model API calls.
-- Agent execution, scheduler and global STOP coordination.
-- Persistent manual-chat UI and per-agent provider configuration.
-- Developer-role authorization, cryptographic identity, OS-level mailbox isolation and encrypted storage.
-- Delivery/read receipts and attachment support.
-- GitHub write adapter and concurrent commit management.
-- Career applications and HR workflows.
+- Candidate add/remove and HR changes.
+- Organization activation or world-state changes.
+- Finance, banking, SRT issuance, government or political operations.
+- Read receipts, delivery guarantees, encrypted mail storage or OS-level per-agent mailbox ACLs.
+- Multi-agent parallel execution. Cycles are sequential.
+- Forceful cancellation of an in-flight HTTP request.
+- Automatic installation or validation of local Python dependencies.
 
-## Activation policy
+## Testing
 
-All agents remain stopped. No organization is activated. No HR record, Society registry, personal memory, law, finance, currency or SRT issuance is changed by the runtime. Any future agent launch requires a separate owner decision and successful tests.
+GitHub Actions runs `compileall` and the unit test suite on pull requests. The Tkinter interface and real provider/GitHub API calls still require local smoke tests with valid credentials. No provider API call, GitHub commit by an agent, or agent launch has been performed as part of this implementation.
