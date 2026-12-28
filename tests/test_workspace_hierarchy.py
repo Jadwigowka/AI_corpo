@@ -233,22 +233,24 @@ class WorkspaceHierarchyIntegrationTests(unittest.TestCase):
         workspace._refresh()
 
         ceo_role = "org::AI-CORPO-000::team::Executive::role::Chief Executive Officer (AI role)::manager::Board"
-        technical_team = "org::AI-CORPO-000::team::Technical"
-        manager_role = "org::AI-CORPO-000::team::Technical::role::Technical Team Manager (temporary)::manager::CEO-001"
-        programmer_role = "org::AI-CORPO-000::team::Technical::role::Programmer::manager::CAND-006"
-        second_programmer_role = "org::AI-CORPO-000::team::Technical::role::Programmer::manager::CAND-007"
+        technical_department = "org::AI-CORPO-000::team::Technical"
+        technical_team_1 = f"{technical_department}::team::CAND-006"
+        technical_team_2 = f"{technical_department}::team::CAND-007"
+        programmer_role_1 = f"{technical_department}::role::Programmer::manager::CAND-006"
+        programmer_role_2 = f"{technical_department}::role::Programmer::manager::CAND-007"
 
         self.assertTrue(workspace.tree.nodes[ceo_role]["open"])
-        self.assertEqual(workspace.tree.nodes[technical_team]["parent"], "GPT-6-CEO-001")
-        self.assertEqual(workspace.tree.nodes[manager_role]["parent"], technical_team)
-        self.assertEqual(workspace.tree.nodes["GPT-6-CAND-006"]["parent"], manager_role)
-        self.assertEqual(workspace.tree.nodes["GPT-6-CAND-007"]["parent"], manager_role)
-        self.assertEqual(workspace.tree.nodes[programmer_role]["parent"], "GPT-6-CAND-006")
-        self.assertEqual(workspace.tree.nodes["GPT-6-CAND-003"]["parent"], programmer_role)
-        self.assertEqual(workspace.tree.nodes["GPT-6-CAND-004"]["parent"], programmer_role)
-        self.assertTrue(workspace.tree.nodes[programmer_role]["open"])
-        self.assertEqual(workspace.tree.nodes[second_programmer_role]["parent"], "GPT-6-CAND-007")
-        self.assertEqual(workspace.tree.nodes["GPT-6-CAND-005"]["parent"], second_programmer_role)
+        self.assertEqual(workspace.tree.nodes[technical_department]["parent"], "GPT-6-CEO-001")
+        self.assertEqual(workspace.tree.nodes[technical_team_1]["parent"], technical_department)
+        self.assertEqual(workspace.tree.nodes[technical_team_2]["parent"], technical_department)
+        self.assertEqual(workspace.tree.nodes["GPT-6-CAND-006"]["parent"], technical_team_1)
+        self.assertEqual(workspace.tree.nodes["GPT-6-CAND-007"]["parent"], technical_team_2)
+        self.assertEqual(workspace.tree.nodes[programmer_role_1]["parent"], technical_team_1)
+        self.assertEqual(workspace.tree.nodes["GPT-6-CAND-003"]["parent"], programmer_role_1)
+        self.assertEqual(workspace.tree.nodes["GPT-6-CAND-004"]["parent"], programmer_role_1)
+        self.assertEqual(workspace.tree.nodes[programmer_role_2]["parent"], technical_team_2)
+        self.assertEqual(workspace.tree.nodes["GPT-6-CAND-005"]["parent"], programmer_role_2)
+        self.assertTrue(workspace.tree.nodes[technical_team_1]["open"])
 
 
 class RegistrySourceRefreshTests(unittest.TestCase):
