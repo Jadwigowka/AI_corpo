@@ -146,6 +146,7 @@ class AgentManagerWorkspace:
         self.interval = tk.StringVar(value=default_interval)
         ttk.Entry(controls, textvariable=self.interval, width=6).pack(side="left", padx=5)
         ttk.Button(controls, text="START selected", command=self._start_selected).pack(side="left", padx=3)
+        ttk.Button(controls, text="Uruchom wybraną korporację", command=self._start_selected_corporation).pack(side="left", padx=3)
         ttk.Button(controls, text="Uruchom kandydatów (wybrani)", command=self._start_selected_candidates).pack(side="left", padx=3)
         ttk.Button(controls, text="START department", command=self._start_department).pack(side="left", padx=3)
         ttk.Button(controls, text="START all eligible", command=self._start_all).pack(side="left", padx=3)
@@ -1262,6 +1263,48 @@ class AgentManagerWorkspace:
             self._log(f"Start requested: {label} ({len(ids)} agents).")
         except (ValueError, CycleError, ProviderError) as exc:
             messagebox.showerror("Runtime gate", str(exc), parent=self.root)
+
+    def _start_selected_corporation(self):
+        selected = self.tree.selection()
+        organization_ids = {
+            item.split("::", 1)[1]
+            for item in selected
+            if item.startswith("org::")
+        }
+        if not organization_ids:
+            for agent_id in self._selected():
+                agent = self.agents.get(agent_id, {})
+                hr = self.report.hr_records.get(agent.get("hr_employee_id", ""), {})
+                organization_id = (
+                    agent.get("current_organization_id", "").strip()
+                    or hr.get("_organization_id", "").strip()
+                )
+                if organization_id:
+                    organization_ids.add(organization_id)
+        if len(organization_ids) != 1:
+            messagebox.showwarning(
+                "Wybór korporacji",
+                "Zaznacz dokładnie jedną korporację w drzewie albo pracownika należącego do jednej korporacji.",
+                parent=self.root,
+            )
+            return
+        organization_id = next(iter(organization_ids))
+        ids = [
+            row["agent_id"] for row in self.report.agents
+            if row.get("employment_status", "").strip() == "active_working_assignment"
+            and (
+                row.get("current_organization_id", "").strip()
+                or self.report.hr_records.get(row.get("hr_employee_id", ""), {}).get("_organization_id", "").strip()
+            ) == organization_id
+        ]
+        if not ids:
+            messagebox.showwarning(
+                "Brak pracowników",
+                f"{organization_id} nie ma pracowników z aktywnym przydziałem pracy.",
+                parent=self.root,
+            )
+            return
+        self._start(ids, f"corporation {organization_id}")
 
     def _start_selected(self):
         self._start(self._selected(), "selected agents")
