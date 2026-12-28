@@ -45,6 +45,9 @@ def main() -> int:
     modes.add_argument("--sandbox-reserve-resource", nargs=2, metavar=("RESOURCE_ID", "QUANTITY"), help="Reserve resource quantity")
     modes.add_argument("--sandbox-release-reservation", metavar="RESERVATION_ID", help="Release reserved resource quantity")
     modes.add_argument("--sandbox-consume-reservation", metavar="RESERVATION_ID", help="Consume reserved resource quantity")
+    modes.add_argument("--sandbox-list-products", action="store_true", help="List sandbox products and services")
+    modes.add_argument("--sandbox-create-product", nargs=2, metavar=("ORG_ID", "NAME"), help="Create a product or service record")
+    modes.add_argument("--sandbox-product-status", nargs=2, metavar=("PRODUCT_ID", "STATUS"), help="Change product lifecycle status")
     parser.add_argument("--sandbox", action="store_true", help="Use isolated sandbox database")
     parser.add_argument("--department", default="General", help="Department for a new work item")
     parser.add_argument("--project-id", default=None, help="Optional project link for a new work item")
@@ -55,6 +58,8 @@ def main() -> int:
     parser.add_argument("--resource-reorder-level", type=int, default=0)
     parser.add_argument("--quantity", type=int, help="Quantity for a reservation release or consumption")
     parser.add_argument("--resource-reason", default="Manual resource operation.")
+    parser.add_argument("--product-type", choices=("DIGITAL_PRODUCT", "PHYSICAL_PRODUCT", "SERVICE"), default="SERVICE")
+    parser.add_argument("--release-note", default="")
     parser.add_argument("--description", default="Task created for the company sandbox.")
     parser.add_argument("--priority", choices=("LOW", "NORMAL", "HIGH", "URGENT"), default="NORMAL")
     parser.add_argument("--due-hours", type=float, help="Optional due interval from current simulation time")
@@ -84,6 +89,9 @@ def main() -> int:
         or args.sandbox_reserve_resource is not None
         or args.sandbox_release_reservation is not None
         or args.sandbox_consume_reservation is not None
+        or args.sandbox_list_products
+        or args.sandbox_create_product is not None
+        or args.sandbox_product_status is not None
         or args.sandbox_step_hours is not None
         or args.sandbox_step_days is not None
     )
@@ -140,6 +148,24 @@ def main() -> int:
                     milestone_id,
                     status,
                     reason=args.reason,
+                )
+            elif args.sandbox_list_products:
+                result = {"products": company.list_products()}
+            elif args.sandbox_create_product is not None:
+                organization_id, name = args.sandbox_create_product
+                result = company.create_product(
+                    organization_id,
+                    name,
+                    args.product_type,
+                    args.description,
+                    project_id=args.project_id,
+                )
+            elif args.sandbox_product_status is not None:
+                product_id, status = args.sandbox_product_status
+                result = company.change_product_status(
+                    product_id,
+                    status,
+                    release_note=args.release_note,
                 )
             elif args.sandbox_list_resources:
                 result = {"resources": company.list_resources()}

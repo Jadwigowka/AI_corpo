@@ -58,10 +58,12 @@ class CompanySimulationWindow:
         work_tab = ttk.Frame(tabs, padding=8)
         project_tab = ttk.Frame(tabs, padding=8)
         resource_tab = ttk.Frame(tabs, padding=8)
+        product_tab = ttk.Frame(tabs, padding=8)
         tabs.add(company_tab, text="Firmy i zatrudnienie")
         tabs.add(work_tab, text="Zadania firmowe")
         tabs.add(project_tab, text="Projekty")
         tabs.add(resource_tab, text="Zasoby")
+        tabs.add(product_tab, text="Produkty i usługi")
 
         self.company_tree = ttk.Treeview(
             company_tab,
@@ -234,6 +236,36 @@ class CompanySimulationWindow:
         self.reservation_tree.pack(side="left", fill="both", expand=True)
         reservation_scroll.pack(side="right", fill="y")
 
+        product_toolbar = ttk.Frame(product_tab)
+        product_toolbar.pack(fill="x", pady=(0, 6))
+        ttk.Button(product_toolbar, text="Nowy produkt / usługa", command=self.create_product).pack(side="left", padx=(0, 4))
+        ttk.Button(product_toolbar, text="Status produktu", command=self.change_product_status).pack(side="left", padx=4)
+
+        product_frame = ttk.LabelFrame(product_tab, text="Katalog produktów i usług", padding=4)
+        product_frame.pack(fill="both", expand=True)
+        self.product_tree = ttk.Treeview(
+            product_frame,
+            columns=("id", "organization", "name", "type", "status", "project", "version"),
+            show="headings",
+            height=16,
+        )
+        product_columns = {
+            "id": ("ID", 150),
+            "organization": ("Firma", 120),
+            "name": ("Nazwa", 220),
+            "type": ("Typ", 145),
+            "status": ("Status", 120),
+            "project": ("Projekt", 160),
+            "version": ("Wersja", 80),
+        }
+        for column, (heading, width) in product_columns.items():
+            self.product_tree.heading(column, text=heading)
+            self.product_tree.column(column, width=width, minwidth=55, anchor="w")
+        product_scroll = ttk.Scrollbar(product_frame, orient="vertical", command=self.product_tree.yview)
+        self.product_tree.configure(yscrollcommand=product_scroll.set)
+        self.product_tree.pack(side="left", fill="both", expand=True)
+        product_scroll.pack(side="right", fill="y")
+
         ttk.Label(
             outer,
             text=(
@@ -346,6 +378,23 @@ class CompanySimulationWindow:
                         reservation["status"],
                     ),
                 )
+            for item in self.product_tree.get_children():
+                self.product_tree.delete(item)
+            for product in self.company.list_products():
+                self.product_tree.insert(
+                    "",
+                    "end",
+                    iid=product["product_id"],
+                    values=(
+                        product["product_id"],
+                        product["organization_id"],
+                        product["name"],
+                        product["product_type"],
+                        product["status"],
+                        product.get("project_id") or "—",
+                        product["version"],
+                    ),
+                )
             totals = report["totals"]
             self.summary_var.set(
                 f"Czas symulacji: {report['simulation_time']} | Firmy: {totals['organizations']} "
@@ -359,6 +408,95 @@ class CompanySimulationWindow:
             )
         except (SimulationError, IntegrityError, OSError, ValueError) as exc:
             messagebox.showerror("Błąd symulatora", str(exc), parent=self.window)
+
+    def _selected_product_id(self) -> str | None:
+        selection = self.product_tree.selection()
+        return selection[0] if selection else None
+
+    def create_product(self) -> None:
+        organization_ids = [
+            row["organization_id"] for row in self.company.report()["organizations"]
+        ]
+        organization_id = simpledialog.askstring(
+            "Nowy produkt lub usługa",
+            "ID organizacji:\n" + ", ".join(organization_ids),
+            parent=self.window,
+        )
+        if not organization_id:
+            return
+        name = simpledialog.askstring("Nowy produkt lub usługa", "Nazwa:", parent=self.window)
+        if not name:
+            return
+        product_type = simpledialog.askstring(
+            "Nowy produkt lub usługa",
+            "Typ: DIGITAL_PRODUCT, PHYSICAL_PRODUCT, SERVICE",
+            initialvalue="SERVICE",
+            parent=self.window,
+        )
+        if not product_type:
+            return
+        description = simpledialog.askstring(
+            "Nowy produkt lub usługa",
+            "Opis i przeznaczenie:",
+            parent=self.window,
+        )
+        if not description:
+            return
+        project_id = simpledialog.askstring(
+            "Nowy produkt lub usługa",
+            "ID projektu (opcjonalnie):",
+            parent=self.window,
+        ) or ""
+        try:
+            product = self.company.create_product(
+                organization_id.strip(),
+                name.strip(),
+                product_type.strip().upper(),
+                description.strip(),
+                project_id=project_id.strip() or None,
+            )
+            self.refresh()
+            messagebox.showinfo(
+                "Produkt zarejestrowany",
+                f"{product['product_id']} — status IDEA.",
+                parent=self.window,
+            )
+        except SimulationError as exc:
+            messagebox.showerror("Nie utworzono produktu", str(exc), parent=self.window)
+
+    def change_product_status(self) -> None:
+        product_id = self._selected_product_id()
+        if not product_id:
+            messagebox.showwarning("Wybór produktu", "Najpierw wybierz produkt lub usługę.", parent=self.window)
+            return
+        product = self.company._get_product(product_id)
+        allowed = sorted(self.company.PRODUCT_TRANSITIONS[product["status"]])
+        if not allowed:
+            messagebox.showinfo("Produkt zamknięty", "Ten produkt ma status końcowy.", parent=self.window)
+            return
+        status = simpledialog.askstring(
+            "Status produktu",
+            "Dozwolone: " + ", ".join(allowed) + "\nNowy status:",
+            parent=self.window,
+        )
+        if not status:
+            return
+        release_note = ""
+        if status.strip().upper() == "AVAILABLE":
+            release_note = simpledialog.askstring(
+                "Nota wydania",
+                "Opisz testy i gotowość produktu (minimum 12 znaków):",
+                parent=self.window,
+            ) or ""
+        try:
+            self.company.change_product_status(
+                product_id,
+                status.strip().upper(),
+                release_note=release_note,
+            )
+            self.refresh()
+        except SimulationError as exc:
+            messagebox.showerror("Nie zmieniono statusu produktu", str(exc), parent=self.window)
 
     def _selected_resource_id(self) -> str | None:
         selection = self.resource_tree.selection()
