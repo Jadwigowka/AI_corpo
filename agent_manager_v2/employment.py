@@ -202,15 +202,22 @@ def create_hire_proposal(files: Mapping[str, str], item: HireInput) -> dict[str,
     if item.manager_id == employee_id:
         raise EmploymentCommandError("An employee cannot be their own manager.")
 
+    has_started = start_date <= approval_date
+    employment_status = (
+        "active_working_assignment" if has_started else "accepted_pending_start"
+    )
+    verification_status = (
+        "employment_confirmed" if has_started else "employment_pending_start"
+    )
     new_employee = {field: "" for field in HR_EMPLOYEE_FIELDS}
     new_employee.update({
         "employee_id": employee_id,
         "role": position["role"],
         "department": position["department"],
         "manager_id": item.manager_id,
-        "employment_status": "active_working_assignment",
+        "employment_status": employment_status,
         "start_date": item.start_date,
-        "verification_status": "employment_confirmed",
+        "verification_status": verification_status,
         "source_reference": f"application:{item.application_id}; approval:{item.approval_reference}",
         "notes": item.notes.strip(),
     })
@@ -218,12 +225,12 @@ def create_hire_proposal(files: Mapping[str, str], item: HireInput) -> dict[str,
 
     agent.update({
         "hr_employee_id": employee_id,
-        "employment_status": "active_working_assignment",
-        "current_organization_id": item.organization_id,
-        "pending_organization_id": "",
-        "current_department": position["department"],
-        "current_role": position["role"],
-        "manager_id": item.manager_id,
+        "employment_status": employment_status,
+        "current_organization_id": item.organization_id if has_started else "",
+        "pending_organization_id": "" if has_started else item.organization_id,
+        "current_department": position["department"] if has_started else "",
+        "current_role": position["role"] if has_started else "",
+        "manager_id": item.manager_id if has_started else "",
         "source_reference": f"employment approval:{item.approval_reference}",
     })
 
@@ -234,8 +241,10 @@ def create_hire_proposal(files: Mapping[str, str], item: HireInput) -> dict[str,
     hire_note = f"Employment authorized; reference {item.approval_reference}."
     application["decision_note"] = (previous_note + " " + hire_note).strip()
 
-    position["occupancy_status"] = f"occupied:{employee_id}"
-    position["verification_status"] = "employment_confirmed"
+    position["occupancy_status"] = (
+        f"occupied:{employee_id}" if has_started else f"obsadzone_wstepnie:{employee_id}"
+    )
+    position["verification_status"] = verification_status
     position_note = position["notes"].strip()
     position["notes"] = (position_note + f" Hired employee: {employee_id}.").strip()
 
