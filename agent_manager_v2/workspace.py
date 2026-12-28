@@ -317,8 +317,8 @@ class AgentManagerWorkspace:
         self.activity[agent_id] = state
         if self.tree.exists(agent_id):
             values = list(self.tree.item(agent_id, "values"))
-            if len(values) >= 7:
-                values[6] = state
+            if len(values) >= 9:
+                values[8] = state
                 self.tree.item(agent_id, values=values)
 
     def _log(self, message):
