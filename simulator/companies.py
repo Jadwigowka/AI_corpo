@@ -31,6 +31,7 @@ class CompanySimulator:
             "projects": {},
             "milestones": {},
             "products": {},
+            "customer_orders": {},
             "product_recipes": {},
             "production_orders": {},
             "resources": {},
@@ -73,7 +74,44 @@ class CompanySimulator:
             elif event_type == "company.product_created":
                 product = deepcopy(payload["product"])
                 product.setdefault("stock_quantity", 0)
+                product.setdefault("stock_reserved", 0)
                 state["products"][product["product_id"]] = product
+            elif event_type == "company.customer_order_created":
+                order = deepcopy(payload["order"])
+                state["customer_orders"][order["order_id"]] = order
+            elif event_type in {
+                "company.customer_order_accepted",
+                "company.customer_order_delivered",
+                "company.customer_order_cancelled",
+            }:
+                order = state["customer_orders"].get(payload["order_id"])
+                if order is not None:
+                    product = state["products"].get(order["product_id"])
+                    if event_type == "company.customer_order_accepted":
+                        order["status"] = "ACCEPTED"
+                        order["accepted_at"] = event["occurred_at"]
+                        if product is not None:
+                            product["stock_reserved"] = product.get("stock_reserved", 0) + order["quantity"]
+                    elif event_type == "company.customer_order_delivered":
+                        order["status"] = "DELIVERED"
+                        order["delivered_at"] = event["occurred_at"]
+                        if product is not None:
+                            product["stock_reserved"] = max(0, product.get("stock_reserved", 0) - order["quantity"])
+                            product["stock_quantity"] -= order["quantity"]
+                            product["updated_at"] = event["occurred_at"]
+                    else:
+                        order["status"] = "CANCELLED"
+                        order["cancelled_at"] = event["occurred_at"]
+                        order["cancel_reason"] = payload.get("reason", "")
+                        if product is not None and order.get("accepted_at"):
+                            product["stock_reserved"] = max(0, product.get("stock_reserved", 0) - order["quantity"])
+                    order["updated_at"] = event["occurred_at"]
+                    order.setdefault("history", []).append({
+                        "status": order["status"],
+                        "at": event["occurred_at"],
+                        "actor_id": payload.get("actor_id", "OWNER"),
+                        "reason": payload.get("reason", ""),
+                    })
             elif event_type == "company.product_recipe_set":
                 recipe = deepcopy(payload["recipe"])
                 state["product_recipes"][recipe["product_id"]] = recipe
@@ -1424,6 +1462,135 @@ class CompanySimulator:
         )
         return deepcopy(self._get_work_item(work_item_id))
 
+    CUSTOMER_ORDER_STATUSES = {"REQUESTED", "ACCEPTED", "DELIVERED", "CANCELLED"}
+
+    def list_customer_orders(
+        self,
+        organization_id: str | None = None,
+        *,
+        status: str | None = None,
+    ) -> list[dict[str, Any]]:
+        state = self._project_work_state()["customer_orders"]
+        results = []
+        normalized_status = str(status).upper() if status else None
+        for order in state.values():
+            if organization_id and order["organization_id"] != organization_id:
+                continue
+            if normalized_status and order["status"] != normalized_status:
+                continue
+            results.append(deepcopy(order))
+        return sorted(results, key=lambda item: (item["created_at"], item["order_id"]))
+
+    def _get_customer_order(self, order_id: str) -> dict[str, Any]:
+        order = self._project_work_state()["customer_orders"].get(order_id)
+        if order is None:
+            raise SimulationError(f"Unknown customer order: {order_id}")
+        return order
+
+    def create_customer_order(
+        self,
+        organization_id: str,
+        product_id: str,
+        quantity: int,
+        buyer: str,
+        *,
+        requested_by: str = "OWNER",
+        due_at: str | None = None,
+    ) -> dict[str, Any]:
+        self._organization(organization_id)
+        product = self._get_product(product_id)
+        if product["organization_id"] != organization_id:
+            raise SimulationError("Customer order and product must belong to the same organization.")
+        if product["product_type"] != "PHYSICAL_PRODUCT":
+            raise SimulationError("Stock orders currently support physical products only.")
+        if product["status"] != "AVAILABLE":
+            raise SimulationError("Only available products can be ordered.")
+        if not isinstance(quantity, int) or isinstance(quantity, bool) or quantity < 1:
+            raise SimulationError("Order quantity must be a positive integer.")
+        if not isinstance(buyer, str) or not 2 <= len(buyer.strip()) <= 120:
+            raise SimulationError("Buyer name must contain 2–120 characters.")
+        if due_at is not None:
+            try:
+                due_at = utc_iso(parse_datetime(due_at))
+            except (TypeError, ValueError) as exc:
+                raise SimulationError("Order due date must be a valid ISO-8601 timestamp.") from exc
+        now = utc_iso(self.engine.simulation_time)
+        order_id = f"order-{uuid.uuid4().hex[:16]}"
+        order = {
+            "order_id": order_id,
+            "organization_id": organization_id,
+            "product_id": product_id,
+            "product_name": product["name"],
+            "quantity": quantity,
+            "buyer": buyer.strip(),
+            "requested_by": requested_by,
+            "due_at": due_at,
+            "status": "REQUESTED",
+            "created_at": now,
+            "updated_at": now,
+            "history": [{"status": "REQUESTED", "at": now, "actor_id": requested_by}],
+        }
+        self.engine.record_domain_event("company.customer_order_created", {"order": order})
+        return deepcopy(self._get_customer_order(order_id))
+
+    def accept_customer_order(
+        self,
+        order_id: str,
+        *,
+        actor_id: str = "OWNER",
+    ) -> dict[str, Any]:
+        order = self._get_customer_order(order_id)
+        if order["status"] != "REQUESTED":
+            raise SimulationError("Only requested customer orders can be accepted.")
+        product = self._get_product(order["product_id"])
+        available = product.get("stock_quantity", 0) - product.get("stock_reserved", 0)
+        if available < order["quantity"]:
+            raise SimulationError(
+                f"Insufficient finished stock: {available} available, {order['quantity']} requested."
+            )
+        self.engine.record_domain_event(
+            "company.customer_order_accepted",
+            {"order_id": order_id, "actor_id": actor_id},
+        )
+        return deepcopy(self._get_customer_order(order_id))
+
+    def deliver_customer_order(
+        self,
+        order_id: str,
+        *,
+        actor_id: str = "OWNER",
+        delivery_note: str = "",
+    ) -> dict[str, Any]:
+        order = self._get_customer_order(order_id)
+        if order["status"] != "ACCEPTED":
+            raise SimulationError("Only accepted customer orders can be delivered.")
+        product = self._get_product(order["product_id"])
+        if product.get("stock_reserved", 0) < order["quantity"] or product.get("stock_quantity", 0) < order["quantity"]:
+            raise SimulationError("Reserved finished stock is inconsistent; delivery was blocked.")
+        self.engine.record_domain_event(
+            "company.customer_order_delivered",
+            {"order_id": order_id, "actor_id": actor_id, "delivery_note": delivery_note.strip()},
+        )
+        return deepcopy(self._get_customer_order(order_id))
+
+    def cancel_customer_order(
+        self,
+        order_id: str,
+        reason: str,
+        *,
+        actor_id: str = "OWNER",
+    ) -> dict[str, Any]:
+        order = self._get_customer_order(order_id)
+        if order["status"] not in {"REQUESTED", "ACCEPTED"}:
+            raise SimulationError("Only requested or accepted customer orders can be cancelled.")
+        if not isinstance(reason, str) or not 4 <= len(reason.strip()) <= 1000:
+            raise SimulationError("Cancellation reason must contain 4–1000 characters.")
+        self.engine.record_domain_event(
+            "company.customer_order_cancelled",
+            {"order_id": order_id, "actor_id": actor_id, "reason": reason.strip()},
+        )
+        return deepcopy(self._get_customer_order(order_id))
+
     def report(self) -> dict[str, Any]:
         organizations = [
             entity for entity in self.engine.state["entities"].values()
@@ -1434,6 +1601,7 @@ class CompanySimulator:
         projects = company_state["projects"]
         milestones = company_state["milestones"]
         production_orders = company_state["production_orders"]
+        customer_orders = company_state["customer_orders"]
         results = []
         for organization in sorted(organizations, key=lambda item: item["entity_id"]):
             org_id = organization["attributes"].get("organization_id", "")
@@ -1496,6 +1664,11 @@ class CompanySimulator:
                 if product["organization_id"] == org_id
             ]
             product_counts = Counter(product["status"] for product in org_products)
+            org_customer_orders = [
+                order for order in customer_orders.values()
+                if order["organization_id"] == org_id
+            ]
+            customer_order_counts = Counter(order["status"] for order in org_customer_orders)
             org_production_orders = [
                 order for order in production_orders.values()
                 if order["organization_id"] == org_id
@@ -1619,6 +1792,11 @@ class CompanySimulator:
                 "projects_by_status": dict(sorted(project_counts.items())),
                 "products_total": len(org_products),
                 "products_by_status": dict(sorted(product_counts.items())),
+                "customer_orders_total": len(org_customer_orders),
+                "customer_orders_by_status": dict(sorted(customer_order_counts.items())),
+                "finished_stock_units": sum(item.get("stock_quantity", 0) for item in org_products),
+                "finished_stock_reserved": sum(item.get("stock_reserved", 0) for item in org_products),
+                "finished_stock_available": sum(item.get("stock_quantity", 0) - item.get("stock_reserved", 0) for item in org_products),
                 "production_orders_total": len(org_production_orders),
                 "production_orders_by_status": dict(sorted(production_counts.items())),
                 "production_units_ordered": sum(order["quantity"] for order in org_production_orders),
@@ -1665,6 +1843,8 @@ class CompanySimulator:
                 "vacancies": sum(item["positions_vacant"] for item in results),
                 "projects": sum(item["projects_total"] for item in results),
                 "products": sum(item["products_total"] for item in results),
+                "customer_orders": sum(item["customer_orders_total"] for item in results),
+                "finished_stock_available": sum(item["finished_stock_available"] for item in results),
                 "production_orders": sum(item["production_orders_total"] for item in results),
                 "production_units_ordered": sum(item["production_units_ordered"] for item in results),
                 "production_units_completed": sum(item["production_units_completed"] for item in results),
