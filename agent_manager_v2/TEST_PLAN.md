@@ -44,8 +44,10 @@ Acceptance checks:
 ## Messaging tests still required
 
 - [ ] INTERNAL broadcast and explicit recipient list.
+- [x] DEV messages require explicit recipients, remain PRIVATE and can cross organization boundaries.
 - [ ] PUBLIC broadcast authorization and content limits.
 - [ ] Invalid sender/recipient IDs.
+- [ ] GUI smoke test: inbox/sent tabs, search, type filter, multi-recipient send and reply workflow.
 - [ ] Concurrent writes and truncated/corrupt JSONL recovery.
 - [ ] Sender identity is injected by trusted runtime context, never by model output.
 - [ ] No messages are written to GitHub or personal-memory files.

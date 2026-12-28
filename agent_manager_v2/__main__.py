@@ -25,7 +25,7 @@ def main() -> int:
     parser.add_argument("--subject", default="")
     parser.add_argument("--body", default="")
     parser.add_argument("--reply-to", default=None, help="Message ID being replied to")
-    parser.add_argument("--type", dest="message_type", choices=("DIRECT", "INTERNAL", "OFFICIAL", "PUBLIC"), default="DIRECT")
+    parser.add_argument("--type", dest="message_type", choices=("DIRECT", "INTERNAL", "OFFICIAL", "PUBLIC", "DEV"), default="DIRECT")
     parser.add_argument("--enable-communication", action="store_true", help="Explicitly enable local messaging for this command")
     args = parser.parse_args()
 

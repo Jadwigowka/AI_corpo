@@ -103,6 +103,19 @@ class CommunicationTests(unittest.TestCase):
         with self.assertRaises(CommunicationError):
             service.send("AGENT-003", ["AGENT-004"], "No authority", "No current organization", "OFFICIAL")
 
+    def test_dev_message_is_private_and_can_cross_organizations(self):
+        service = CommunicationService(self.root, self.agents, enabled=True)
+        sent = service.send("AGENT-001", ["AGENT-004"], "Build issue", "Please inspect the API boundary.", "DEV")
+        self.assertEqual(sent["type"], "DEV")
+        self.assertEqual(sent["classification"], "PRIVATE")
+        self.assertEqual(service.inbox("AGENT-004")[0]["message_id"], sent["message_id"])
+        self.assertEqual(service.inbox("AGENT-002"), [])
+
+    def test_dev_message_requires_explicit_recipient(self):
+        service = CommunicationService(self.root, self.agents, enabled=True)
+        with self.assertRaises(CommunicationError):
+            service.send("AGENT-001", None, "Build issue", "No implicit broadcast.", "DEV")
+
     def test_agent_mailbox_binds_sender_identity(self):
         service = CommunicationService(self.root, self.agents, enabled=True)
         mailbox = AgentMailbox(service, "AGENT-001")
