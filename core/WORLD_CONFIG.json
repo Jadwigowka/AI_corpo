@@ -1,0 +1,28 @@
+{
+  "world_id": "AI-SOCIETY-001",
+  "name": "AI Society",
+  "schema_version": "0.1.0",
+  "architecture_status": "DESIGN_ONLY",
+  "runtime_status": "STOPPED",
+  "simulation_time": null,
+  "timezone": "UTC",
+  "default_currency": "SRT",
+  "currency_status": "INACTIVE",
+  "social_credits_status": "SEPARATE_LEGACY_SYSTEM",
+  "organizations": {
+    "AI_CORPO": "EXISTING_SEPARATE_ORGANIZATION",
+    "CORP-001": "INACTIVE",
+    "CORP-002": "INACTIVE"
+  },
+  "government_status": "INACTIVE",
+  "banking_status": "INACTIVE",
+  "society_status": "INACTIVE",
+  "politics_status": "INACTIVE",
+  "communication_status": "DESIGN_ONLY",
+  "events_status": "DESIGN_ONLY",
+  "audit_status": "DESIGN_ONLY",
+  "financial_operations_enabled": false,
+  "currency_issuance_enabled": false,
+  "owner_approval_required_for_issuance": true,
+  "agent_autostart_enabled": false
+}
