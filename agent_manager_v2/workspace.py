@@ -1317,6 +1317,13 @@ class AgentManagerWorkspace:
         # Older tests and lightweight callers may supply only a tree/report stub.
         # In that case there is no validated agent index to reconcile checkbox IDs against.
         if hasattr(self, "agents"):
+            # On first load, check every agent belonging to AI-CORPO-000.
+            # Later refreshes preserve the user's current checkbox choices.
+            if not self.checkbox_mode:
+                corporation_node = "org::AI-CORPO-000"
+                if self.tree.exists(corporation_node):
+                    self.checkbox_selected.update(self._checkbox_agent_ids(corporation_node))
+                    self.checkbox_mode = True
             # Preserve only IDs that still exist after a validated registry refresh.
             self.checkbox_selected.intersection_update(self.agents)
             self.checkbox_labels = {}
