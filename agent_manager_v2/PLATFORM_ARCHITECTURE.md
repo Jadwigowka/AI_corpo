@@ -138,7 +138,7 @@ Każda komenda ma własną allowlistę ścieżek. Wielorejestrowe transakcje mus
 4. **Atomic HR/Society employment transactions** — implemented as two gated workflows: hiring an accepted applicant (application + Society + HR + position) and confirming the later start date (Society + HR + position). Both are validated against the prior snapshot and planned as one Git Data API commit with ledger/audit. The Control Center has a read-only HR/Society consistency and start-date overview. Production writes remain disabled; no HR or Society record has been changed. A GUI command preview/approval flow, trusted administrator sign-in and live GitHub test are still missing.
 5. **Communication identity and access enforcement** — częściowo; brak szyfrowania i OS ACL.
 6. **Government workflow engine** — brak; dokumenty i placeholdery nie są aktywnymi instytucjami.
-7. **Double-entry economy and banking** — schemat pustej księgi SRT i odczytowy walidator podwójnego zapisu są zaimplementowane; nie ma rachunków ani transakcji. Bankowość, płace, podatki i rzeczywiste zapisy pozostają nieaktywne.
+7. **Double-entry economy and banking** — schemat pustej księgi SRT i odczytowy walidator podwójnego zapisu są zaimplementowane; walidator dopuszcza typ `DEVELOPMENT_REWARD` dla przyszłych wypłat z finansowanego budżetu. Nie ma rachunków ani transakcji. Bankowość, płace, podatki, nagrody i rzeczywiste zapisy pozostają nieaktywne.
 8. **Politics/elections, projects/events, shared memory integration** — brak.
 9. **Off-repository backup, restore drills, live API smoke tests and operational monitoring** — brak.
 
