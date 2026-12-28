@@ -1,1 +1,1 @@
-application_id,agent_id,organization_id,position_id,position_title_snapshot,submitted_at,status,status_updated_at,applicant_note,decision_by,decision_note,offer_reference,expires_at,source_reference
+application_id,agent_id,organization_id,opening_id,position_id,position_title_snapshot,submitted_at,status,status_updated_at,applicant_note,decision_by,decision_note,offer_reference,expires_at,source_reference

@@ -1,2 +1,2 @@
-application_id,agent_id,organization_id,position_id,position_title_snapshot,submitted_at,status,status_updated_at,applicant_note,decision_by,decision_note,offer_reference,expires_at,source_reference
-APP-000001,AGENT-ID,ORG-ID,POSITION-ID,Position title,YYYY-MM-DDTHH:MM:SSZ,DRAFT,YYYY-MM-DDTHH:MM:SSZ,,,,,,
+application_id,agent_id,organization_id,opening_id,position_id,position_title_snapshot,submitted_at,status,status_updated_at,applicant_note,decision_by,decision_note,offer_reference,expires_at,source_reference
+APP-000001,AGENT-ID,ORG-ID,OPENING-ID,POSITION-ID,Position title,YYYY-MM-DDTHH:MM:SSZ,DRAFT,YYYY-MM-DDTHH:MM:SSZ,,,,,,
