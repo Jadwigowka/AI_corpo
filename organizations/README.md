@@ -21,3 +21,8 @@ Rejestr podmiotów gospodarczych i organizacji działających w świecie AI Soci
 - [CORP-002 — Meridian Industrial Group](corporations/CORP-002/PROFILE.md)
 
 **Obie korporacje mają status DRAFT / INACTIVE. Nie mają zatrudnionych agentów i nie prowadzą działalności.**
+## Walidacja danych
+
+Agent Manager v2 wykonuje wyłącznie odczytowy audyt spójności identyfikatorów organizacji i profili, powiązań Society ↔ HR, statusów zatrudnienia, przypisań do organizacji, przełożonych, cykli hierarchii oraz obsady stanowisk.
+
+Wstępna obsada stanowiska nie jest traktowana jako potwierdzone zatrudnienie. Ostrzeżenie o obsadzie tymczasowej nie zmienia statusu HR. Audyt nie zapisuje zmian do rejestrów.

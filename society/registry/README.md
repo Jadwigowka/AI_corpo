@@ -11,3 +11,9 @@
 - `runtime_status` nie jest równoznaczny ze statusem zatrudnienia.
 
 Migracja: 230 rekordów `candidate_pending_review` przeniesiono do statusu `unemployed`. Dodano też istniejący katalog `GPT-6-CAND-007`, który nie miał wpisu HR. Zachowano ID, pamięć i dawne zainteresowania rolami.
+
+## Spójność z HR
+
+Globalny rejestr tożsamości jest nadrzędny dla identyfikatora agenta, ale nie zastępuje rejestru zatrudnienia. Każdy rekord HR musi wskazywać dokładnie jednego agenta przez `hr_employee_id`. Status zatrudnienia i organizacja muszą być zgodne po obu stronach. Dla zatrudnienia oczekującego organizacja jest zapisana jako `pending_organization_id`; dla aktywnego przypisania jako `current_organization_id`.
+
+Agent Manager sprawdza te zależności w trybie tylko do odczytu. Nie naprawia automatycznie rozbieżności.

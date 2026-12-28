@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from .world import audit_world_configuration
+from .organization_audit import audit_society_and_organizations
 
 REQUIRED_MEMORY_FILES = ("index.md", "pamiec.md", "osobowosc.md", "profil.json")
 AGENT_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{1,63}$")
@@ -25,6 +26,8 @@ class AuditReport:
     launchable_agents: list[str] = field(default_factory=list)
     world_status: str = "UNKNOWN"
     module_count: int = 0
+    position_count: int = 0
+    organization_audit_counts: dict[str, int] = field(default_factory=dict)
 
     @property
     def ok(self) -> bool:
@@ -40,6 +43,8 @@ class AuditReport:
             "launchable_count": len(self.launchable_agents),
             "world_status": self.world_status,
             "module_count": self.module_count,
+            "position_count": self.position_count,
+            "organization_audit_counts": self.organization_audit_counts,
             "errors": self.errors,
             "warnings": self.warnings,
         }
@@ -173,6 +178,12 @@ class RegistryLoader:
                 and row.get("runtime_status", "").strip() == "verified"
             ):
                 report.launchable_agents.append(agent_id)
+
+        org_audit = audit_society_and_organizations(self.root, agents, report.organizations, report.hr_records)
+        report.errors.extend(org_audit.errors)
+        report.warnings.extend(org_audit.warnings)
+        report.position_count = org_audit.position_count
+        report.organization_audit_counts = org_audit.counts
 
         world_audit = audit_world_configuration(self.root)
         report.errors.extend(world_audit.errors)

@@ -10,7 +10,9 @@
 - [ ] Przegląd spójności dokumentacji i identyfikatorów.
 
 ## Etap 2 — projekt techniczny Agent Managera
-- [ ] Model organizacji i kontekstu agenta.
+- [x] Odczytowy audyt powiązań Society ↔ HR ↔ Organizations oraz stanowisk i przełożonych.
+- [x] Typowane modele AgentIdentity, Organization, EmploymentRecord i Position oraz odczytowe API SocietyDirectory.
+- [ ] Wspólne API zapisu domenowego z transakcyjnym dziennikiem i kontrolą konfliktów.
 - [ ] ACL i separacja danych.
 - [ ] Skrzynki, wątki i komunikacja agent-agent.
 - [x] Walidacja konfiguracji świata i rejestru modułów w audycie Agent Managera.
