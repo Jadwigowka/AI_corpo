@@ -12,6 +12,12 @@ from .providers import ChatCompletionClient, ModelAssignments, PROVIDERS, Provid
 from .registry import AuditReport
 from .runtime import AgentRuntimeGateway
 from .sessions import ManualChatService, ManualChatStore, SessionError
+from .domain_validation import validate_application_registries
+from .github_data_adapter import GitHubDataAdapter, UrllibGitHubTransport
+from .github_snapshot import GitHubSnapshotReader
+from .authorization import AuthorizationPolicy
+from .domain_write_service import DomainWriteService
+from .write_api import DomainWritePlanner
 
 
 class AgentManagerWorkspace:
@@ -52,9 +58,12 @@ class AgentManagerWorkspace:
         tabs = ttk.Notebook(outer)
         tabs.pack(fill="both", expand=True)
         self.control_tab = ttk.Frame(tabs, padding=8)
+        self.domain_tab = ttk.Frame(tabs, padding=8)
         tabs.add(self.control_tab, text="Control Center")
+        tabs.add(self.domain_tab, text="Rejestry i operacje")
         ttk.Button(outer, text="Otwórz pocztę agentów", command=self._open_mail).pack(anchor="e", pady=(6, 0))
         self._build_control()
+        self._build_domain_tab()
 
     def _build_control(self):
         config = ttk.LabelFrame(self.control_tab, text="Dostawca API i przypisania modeli", padding=8)
@@ -115,6 +124,96 @@ class AgentManagerWorkspace:
         log_frame.pack(fill="x")
         self.log = tk.Text(log_frame, height=6, wrap="word", state="disabled")
         self.log.pack(fill="x")
+
+    def _build_domain_tab(self):
+        """Read-only GUI integration for the gated domain-write service."""
+        status = ttk.LabelFrame(self.domain_tab, text="Platforma zapisu domenowego", padding=10)
+        status.pack(fill="x")
+        ttk.Label(
+            status,
+            text="Panel połączony z GitHub Snapshot Reader i DomainWriteService. "
+                 "Odczyt i walidacja są dostępne; zapisy pozostają wyłączone.",
+            wraplength=1000,
+        ).pack(anchor="w")
+        self.domain_status = tk.StringVar(value="Status: nie sprawdzono połączenia")
+        ttk.Label(status, textvariable=self.domain_status).pack(anchor="w", pady=(8, 2))
+        controls = ttk.Frame(status)
+        controls.pack(fill="x", pady=(8, 0))
+        ttk.Button(
+            controls,
+            text="Odczytaj i zweryfikuj rejestry",
+            command=self._load_domain_snapshot,
+        ).pack(side="left")
+        ttk.Label(controls, text="Zapisy: WYŁĄCZONE", foreground="#a33").pack(side="left", padx=14)
+
+        details = ttk.LabelFrame(self.domain_tab, text="Snapshot GitHub", padding=10)
+        details.pack(fill="both", expand=True, pady=10)
+        self.domain_snapshot_text = tk.Text(details, height=18, wrap="word", state="disabled")
+        self.domain_snapshot_text.pack(fill="both", expand=True)
+        ttk.Label(
+            self.domain_tab,
+            text="Panel nie uruchamia agentów, nie zmienia HR/Society, nie otwiera naborów "
+                 "i nie wykonuje operacji finansowych. Włączenie zapisów wymaga osobnej decyzji "
+                 "oraz zaufanej konfiguracji uprawnień.",
+            wraplength=1000,
+        ).pack(anchor="w")
+
+    def _domain_components(self):
+        load_env_file(self.root_path)
+        token = os.getenv("GITHUB_TOKEN", "").strip()
+        repository = os.getenv("GITHUB_REPOSITORY", "Jadwigowka/AI_corpo").strip()
+        branch = os.getenv("GITHUB_BRANCH", "main").strip()
+        if not token:
+            raise RuntimeError("Brak GITHUB_TOKEN w lokalnym .env. Odczyt GitHub nie został wykonany.")
+        transport = UrllibGitHubTransport(token)
+        reader = GitHubSnapshotReader(transport, repository, branch)
+        adapter = GitHubDataAdapter(transport, repository, branch)
+        # No trusted grants are configured and writes_enabled is always false here.
+        self.domain_write_service = DomainWriteService(
+            planner=DomainWritePlanner(),
+            authorization=AuthorizationPolicy({}),
+            adapter=adapter,
+            writes_enabled=False,
+        )
+        return reader
+
+    def _load_domain_snapshot(self):
+        try:
+            reader = self._domain_components()
+            snapshot = reader.read_snapshot()
+            validate_application_registries(snapshot.files)
+            import csv
+            import io
+            application_count = sum(1 for _ in csv.DictReader(
+                io.StringIO(snapshot.files["society/applications/APPLICATIONS.csv"])
+            ))
+            opening_count = sum(1 for _ in csv.DictReader(
+                io.StringIO(snapshot.files["society/applications/RECRUITMENT_OPENINGS.csv"])
+            ))
+            summary = (
+                "Połączenie: OK\n"
+                f"Repozytorium: {os.getenv('GITHUB_REPOSITORY', 'Jadwigowka/AI_corpo')}\n"
+                f"Gałąź: {os.getenv('GITHUB_BRANCH', 'main')}\n"
+                f"Commit snapshotu: {snapshot.commit_sha}\n"
+                f"Aplikacje: {application_count}\n"
+                f"Nabory: {opening_count}\n"
+                "Walidacja całych rejestrów: OK\n"
+                "DomainWriteService: skonfigurowany\n"
+                "Granty operacyjne: brak\n"
+                "writes_enabled: False\n"
+                "Nie wykonano żadnego zapisu."
+            )
+            self.domain_status.set("Status: połączenie poprawne — rejestry prawidłowe")
+        except Exception as exc:
+            summary = (
+                f"Odczyt lub walidacja nie powiodły się:\n{type(exc).__name__}: {exc}\n\n"
+                "Nie wykonano żadnego zapisu."
+            )
+            self.domain_status.set("Status: błąd połączenia lub walidacji")
+        self.domain_snapshot_text.configure(state="normal")
+        self.domain_snapshot_text.delete("1.0", tk.END)
+        self.domain_snapshot_text.insert("1.0", summary)
+        self.domain_snapshot_text.configure(state="disabled")
 
     def _config(self):
         provider, model = self.provider.get(), self.model.get().strip()
