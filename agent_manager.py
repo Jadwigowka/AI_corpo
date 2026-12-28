@@ -902,7 +902,9 @@ def control_center() -> int:
     departments = sorted({e.department for e in employees})
     department_var = tk.StringVar(value=departments[0] if departments else "")
     ttk.Label(settings, text="Dostawca").grid(row=0, column=0, sticky="w")
-    ttk.Combobox(settings, textvariable=provider_var, state="readonly", width=18, values=list(PROVIDERS)).grid(row=1, column=0, padx=(0, 10), sticky="ew")
+    provider_box = ttk.Combobox(settings, textvariable=provider_var, state="readonly", width=18, values=list(PROVIDERS))
+    provider_box.grid(row=1, column=0, padx=(0, 10), sticky="ew")
+    provider_box.bind("<<ComboboxSelected>>", lambda _event: model_var.set(PROVIDERS[provider_var.get()]["default_model"]))
     ttk.Label(settings, text="Model — identyfikator od dostawcy").grid(row=0, column=1, sticky="w")
     ttk.Entry(settings, textvariable=model_var, width=38).grid(row=1, column=1, padx=(0, 10), sticky="ew")
     ttk.Label(settings, text="Dział").grid(row=0, column=2, sticky="w")
@@ -989,6 +991,23 @@ def control_center() -> int:
         except Exception as error:
             messagebox.showerror("Nie zapisano ustawień", str(error), parent=app)
 
+    def apply_as_default() -> None:
+        try:
+            cfg = chosen_config()
+            assignments["default"] = cfg
+            save_model_assignments(assignments)
+            refresh_tree()
+            add_log(f"Ustawiono domyślne API: {PROVIDERS[cfg['provider']]['label']} / {cfg['model']}.")
+        except Exception as error:
+            messagebox.showerror("Nie zapisano ustawień", str(error), parent=app)
+
+    def clear_department_override() -> None:
+        department = department_var.get()
+        assignments.setdefault("departments", {}).pop(department, None)
+        save_model_assignments(assignments)
+        refresh_tree()
+        add_log(f"Usunięto nadpisanie API działu {department}; dział dziedziczy ustawienie domyślne.")
+
     def clear_employee_override() -> None:
         chosen = selected_employees()
         if not chosen:
@@ -1004,6 +1023,8 @@ def control_center() -> int:
     setting_buttons.grid(row=1, column=3, sticky="ew")
     ttk.Button(setting_buttons, text="Zastosuj do zaznaczonych", command=apply_to_selected).pack(side="left", padx=2)
     ttk.Button(setting_buttons, text="Zastosuj do całego działu", command=apply_to_department).pack(side="left", padx=2)
+    ttk.Button(setting_buttons, text="Ustaw domyślne", command=apply_as_default).pack(side="left", padx=2)
+    ttk.Button(setting_buttons, text="Usuń nadpisanie działu", command=clear_department_override).pack(side="left", padx=2)
     ttk.Button(setting_buttons, text="Usuń indywidualne nadpisanie", command=clear_employee_override).pack(side="left", padx=2)
 
     controls = ttk.Frame(app, padding=(12, 0, 12, 10))
