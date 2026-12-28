@@ -10,8 +10,9 @@ Lokalny panel sterowania uruchamiający osobne sesje AI dla pracowników z rejes
    python3 agent_manager.py
    ```
 3. Otworzy się okno **AI_corpo Control Center**.
-4. Kliknij **START ALL**, aby rozpocząć autonomiczne cykle wszystkich pracowników dopuszczonych przez rejestr HR.
-5. Kliknij **STOP ALL**, aby zatrzymać kolejne cykle. Bieżące zapytanie API może zakończyć się przed zatrzymaniem.
+4. Wybierz dostawcę i dokładny identyfikator modelu, a następnie przypisz go domyślnie, do działu albo do zaznaczonych pracowników.
+5. Uruchom wszystkich pracowników, cały dział albo tylko zaznaczone osoby.
+6. **STOP** zatrzymuje kolejne cykle; bieżące zapytanie API może zakończyć się przed zatrzymaniem.
 
 ## Co robi Control Center
 
@@ -20,6 +21,8 @@ Lokalny panel sterowania uruchamiający osobne sesje AI dla pracowników z rejes
 - Pracownicy wybierają zadania odpowiednie do stanowiska i przygotowują raporty/rezultaty.
 - Pracownicy są obsługiwani kolejno. Raport poprzednika trafia na wspólną tablicę korporacyjną, którą widzą następni pracownicy w cyklu.
 - Statusy, postęp i błędy są widoczne w dzienniku panelu.
+- Dostawcę i model można ustawić globalnie, osobno dla działu lub dla pojedynczego pracownika. Indywidualne ustawienie ma najwyższy priorytet.
+- Konfiguracja przypisań jest zapisywana lokalnie w `agent_manager_data/model_assignments.json`; nie jest wysyłana do GitHuba.
 - Raporty są zapisywane lokalnie w `agent_manager_data/autonomy/reports/<ID>/`.
 - Wspólna tablica raportów jest zapisywana w `agent_manager_data/autonomy/corporate_board.md`.
 - Historia każdej sesji pozostaje w `agent_manager_data/<ID>/history.json`.
@@ -43,25 +46,38 @@ Ta wersja wykonuje autonomiczne cykle planowania i przygotowywania rezultatów t
 - Limit pojedynczego pliku wynosi 100 KB, limit zestawu zmian 250 KB, maksymalnie 5 plików na cykl.
 - Nie deklaruj, że agent wykonał operację zewnętrzną, jeśli program nie ma odpowiedniego narzędzia.
 
-## Model i koszty
+## Dostawcy API i przypisywanie modeli
 
-Domyślny model: `google/gemma-4-31b-it:free`. Identyczny identyfikator modelu jest używany dla wszystkich pracowników. Darmowy wariant ma limity i może być czasowo niedostępny.
+Panel obsługuje zgodne z formatem OpenAI API punkty końcowe:
+- OpenRouter — `OPENROUTER_API_KEY`; domyślny model z `OPENROUTER_MODEL`.
+- Alibaba Cloud Model Studio / Qwen — `ALIBABA_API_KEY`; endpoint kompatybilny z OpenAI w regionie Singapur.
+- Groq — `GROQ_API_KEY`.
+- Google Gemini — `GEMINI_API_KEY`; endpoint OpenAI-compatible.
 
-## Konfiguracja
+Identyfikator modelu wpisuje użytkownik zgodnie z aktualną ofertą i dostępnością u dostawcy. Domyślne nazwy w GUI są jedynie propozycjami startowymi; nie gwarantują darmowego dostępu ani aktywnego modelu.
 
-Plik `.env`:
+Kolejność rozstrzygania ustawień:
+1. Indywidualne przypisanie pracownika.
+2. Przypisanie jego działu.
+3. Ustawienie domyślne.
+4. Wartość `OPENROUTER_MODEL` dla domyślnego OpenRouter albo model domyślny danego dostawcy.
+
+Klucze należy dodać do lokalnego pliku `.env`. Nie wpisuj ich do `agent_manager_data/model_assignments.json`, repozytorium ani pamięci pracowników. Sprawdź limity, zasady retencji danych i warunki darmowego planu u dostawcy przed uruchomieniem większej liczby agentów. Brak klucza wybranego dostawcy powoduje błąd danego pracownika; program nie przełącza go po cichu na inny model.
+
+### Plik `.env`
+
+Przykład:
 ```env
-OPENROUTER_API_KEY=sk-or-v1-TWOJ_KLUCZ
+OPENROUTER_API_KEY=
 OPENROUTER_MODEL=google/gemma-4-31b-it:free
-GITHUB_TOKEN=TWÓJ_FINE_GRAINED_TOKEN
+ALIBABA_API_KEY=
+GROQ_API_KEY=
+GEMINI_API_KEY=
+GITHUB_TOKEN=
 GITHUB_REPOSITORY=Jadwigowka/AI_corpo
 GITHUB_BRANCH=main
 AGENT_CYCLE_INTERVAL_MINUTES=240
 ```
-
-OpenRouter: https://openrouter.ai/keys
-
-GitHub token jest używany tylko przez funkcje zarządzania kandydatami. Utwórz Fine-grained PAT ograniczony do `Jadwigowka/AI_corpo` z uprawnieniem `Contents: Read and write`. Przechowuj tokeny wyłącznie w lokalnym `.env`; nigdy nie commituj sekretów.
 
 ## Zarządzanie kandydatami
 
