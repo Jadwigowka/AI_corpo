@@ -641,5 +641,71 @@ class CompanySimulatorTests(unittest.TestCase):
         self.assertFalse(config.get("financial_operations_enabled", False))
 
 
+    def test_customer_orders_reserve_finished_stock_and_deliver_replayably(self):
+        product = self.company.create_product(
+            "ACME-001", "Widget", "PHYSICAL_PRODUCT",
+            "A physical widget available for customer delivery.",
+        )
+        self.company.change_product_status(product["product_id"], "PLANNING")
+        self.company.change_product_status(product["product_id"], "DEVELOPMENT")
+        self.company.change_product_status(product["product_id"], "PROTOTYPE")
+        resource = self.company.create_resource("ACME-001", "Widget material", "MATERIAL", "pcs", 6)
+        self.company.set_product_recipe(product["product_id"], [
+            {"resource_id": resource["resource_id"], "quantity_per_unit": 1},
+        ])
+        production = self.company.create_production_order(product["product_id"], 6)
+        self.company.start_production_order(production["production_order_id"])
+        self.company.complete_production_order(production["production_order_id"])
+        self.company.change_product_status(
+            product["product_id"], "AVAILABLE",
+            release_note="Widget is ready for customer orders and delivery.",
+        )
+        first = self.company.create_customer_order("ACME-001", product["product_id"], 4, "Buyer One")
+        second = self.company.create_customer_order("ACME-001", product["product_id"], 3, "Buyer Two")
+        self.company.accept_customer_order(first["order_id"])
+        with self.assertRaises(SimulationError):
+            self.company.accept_customer_order(second["order_id"])
+        current = self.company._get_product(product["product_id"])
+        self.assertEqual(current["stock_quantity"], 6)
+        self.assertEqual(current["stock_reserved"], 4)
+        self.company.deliver_customer_order(first["order_id"])
+        current = self.company._get_product(product["product_id"])
+        self.assertEqual(current["stock_quantity"], 2)
+        self.assertEqual(current["stock_reserved"], 0)
+        self.assertEqual(self.company._get_customer_order(first["order_id"])["status"], "DELIVERED")
+        self.engine.store.verify()
+        replayed = SimulationEngine(self.root, self.root / "sandbox/company.sqlite3", sandbox=True)
+        replay_company = CompanySimulator(replayed)
+        self.assertEqual(replay_company._get_product(product["product_id"])["stock_quantity"], 2)
+        self.assertEqual(replay_company._get_customer_order(first["order_id"])["status"], "DELIVERED")
+
+    def test_cancelling_accepted_customer_order_releases_finished_stock(self):
+        product = self.company.create_product(
+            "ACME-001", "Widget", "PHYSICAL_PRODUCT",
+            "A physical widget available for customer delivery.",
+        )
+        product_id = product["product_id"]
+        self.company.change_product_status(product_id, "PLANNING")
+        self.company.change_product_status(product_id, "DEVELOPMENT")
+        self.company.change_product_status(product_id, "PROTOTYPE")
+        resource = self.company.create_resource("ACME-001", "Material", "MATERIAL", "pcs", 5)
+        self.company.set_product_recipe(product_id, [
+            {"resource_id": resource["resource_id"], "quantity_per_unit": 1},
+        ])
+        production = self.company.create_production_order(product_id, 5)
+        self.company.start_production_order(production["production_order_id"])
+        self.company.complete_production_order(production["production_order_id"])
+        self.company.change_product_status(
+            product_id, "AVAILABLE", release_note="Ready for customer orders as a stock item.",
+        )
+        order = self.company.create_customer_order("ACME-001", product_id, 3, "Buyer")
+        self.company.accept_customer_order(order["order_id"])
+        self.company.cancel_customer_order(order["order_id"], "Buyer cancelled the request.")
+        current = self.company._get_product(product_id)
+        self.assertEqual(current["stock_quantity"], 5)
+        self.assertEqual(current["stock_reserved"], 0)
+        self.assertEqual(self.company._get_customer_order(order["order_id"])["status"], "CANCELLED")
+
+
 if __name__ == "__main__":
     unittest.main()
