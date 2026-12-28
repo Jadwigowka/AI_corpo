@@ -31,3 +31,9 @@ Po zaakceptowaniu oferty aplikacja może przejść do `ACCEPTED_PENDING_HR`, ale
 - Nie zmieniono statusów 239 agentów.
 - Nie otwarto rekrutacji w żadnej organizacji.
 - Agent Manager nie zapisuje aplikacji ani HR.
+
+## Otwarcia rekrutacji
+
+`RECRUITMENT_OPENINGS.csv` jest osobnym rejestrem jawnie zatwierdzonych naborów. Każde otwarcie wskazuje istniejącą organizację i stanowisko HR. Status `OPEN` wymaga daty otwarcia, osoby zatwierdzającej i referencji decyzji. Jedno stanowisko nie może mieć dwóch równoczesnych otwartych naborów. Sam wpis stanowiska w HR nie otwiera rekrutacji.
+
+`RecruitmentDirectory` udostępnia wyłącznie odczyt. Walidator zgłoszenia dopuszcza aplikację tylko bezrobotnego agenta na nabór o statusie `OPEN`. Nie ma jeszcze mechanizmu zapisu, otwierania naborów ani podejmowania decyzji.
