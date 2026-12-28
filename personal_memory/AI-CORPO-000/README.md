@@ -1,13 +1,14 @@
-# Archiwalna dokumentacja pamięci AI-CORPO-000
+# Archiwalna dokumentacja AI-CORPO-000
 
-**Status: LEGACY — ten plik nie definiuje już struktury pamięci osobistej.**
+**Status: ARCHIVE — migracja pamięci osobistej została zakończona.**
 
-Pamięć należy do konkretnej osoby, a nie do organizacji, w której ta osoba pracuje lub do której aplikuje. Docelowa lokalizacja to `personal_memory/<AGENT_ID>/`.
+Pamięć pracowników została przeniesiona do układu niezależnego od organizacji:
 
-Katalog `personal_memory/AI-CORPO-000/` jest wyłącznie pozostałością po wcześniejszym układzie. Jego zawartość zostanie przeniesiona skryptem `migrate_personal_memory.py`:
-- `pracownik-<ID>/` → `personal_memory/<ID>/`;
-- `SZABLON.md` → `personal_memory/SZABLON.md`;
-- ten dokument zostanie zachowany jako `personal_memory/ORGANIZATION_CONTEXT_AI-CORPO-000.md`.
+`personal_memory/<AGENT_ID>/`
+
+Wszystkie 239 katalogów agentów przeniesiono z `personal_memory/AI-CORPO-000/pracownik-<ID>/` do `personal_memory/<ID>/`. Zawartość katalogów została zachowana bez zmian i zweryfikowana po migracji.
+
+Ten katalog pozostaje wyłącznie jako archiwum dokumentacji dawnego układu. Plik `SZABLON.md` jest zachowany tutaj jako historyczny szablon; aktualny szablon globalny znajduje się w `personal_memory/SZABLON.md`.
 
 Nie twórz tu nowych pamięci ani profili. Nowe osoby otrzymują katalog nazwany stabilnym ID agenta bezpośrednio w `personal_memory/`.
 
