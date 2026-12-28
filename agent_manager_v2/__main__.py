@@ -1,0 +1,77 @@
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from pathlib import Path
+
+from .communication import CommunicationError, CommunicationService
+from .registry import RegistryLoader
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="AI Society Agent Manager v2 — safe foundation")
+    parser.add_argument("--root", type=Path, default=Path(__file__).resolve().parents[1])
+    modes = parser.add_mutually_exclusive_group(required=True)
+    modes.add_argument("--audit", action="store_true", help="Read-only audit of registries and personal-memory folders")
+    modes.add_argument("--list", action="store_true", help="List agents from the global Society registry")
+    modes.add_argument("--dry-run", action="store_true", help="Show launch eligibility; never calls model APIs")
+    modes.add_argument("--inbox", metavar="AGENT_ID", help="Read an agent's inbox (administrator operation)")
+    modes.add_argument("--send", action="store_true", help="Send a message as an agent (administrator operation)")
+    parser.add_argument("--from-agent", dest="sender_id")
+    parser.add_argument("--to", dest="recipients", action="append", default=[])
+    parser.add_argument("--subject", default="")
+    parser.add_argument("--body", default="")
+    parser.add_argument("--type", dest="message_type", choices=("DIRECT", "INTERNAL", "OFFICIAL", "PUBLIC"), default="DIRECT")
+    parser.add_argument("--enable-communication", action="store_true", help="Explicitly enable local messaging for this command")
+    args = parser.parse_args()
+
+    root = args.root.resolve()
+    report = RegistryLoader(root).load()
+    if args.audit:
+        print(json.dumps(report.summary(), ensure_ascii=False, indent=2))
+        return 0 if report.ok else 2
+    if not report.ok:
+        print("Registry audit failed:", file=sys.stderr)
+        for error in report.errors:
+            print(f"- {error}", file=sys.stderr)
+        return 2
+
+    if args.list:
+        for agent in sorted(report.agents, key=lambda row: row["agent_id"]):
+            print(f'{agent["agent_id"]}\t{agent.get("employment_status", "")}\t{agent.get("current_organization_id", "")}')
+        return 0
+
+    if args.dry_run:
+        print("DRY-RUN: no model API calls, no agent execution, no file writes.")
+        print(f"Agents loaded: {len(report.agents)}")
+        print(f"Eligible for runtime: {len(report.launchable_agents)}")
+        print("World runtime and organization activation are still authoritative gates.")
+        return 0
+
+    service = CommunicationService(root, report.agents, enabled=args.enable_communication)
+    try:
+        if args.inbox:
+            for message in service.inbox(args.inbox):
+                print(json.dumps(message, ensure_ascii=False, indent=2))
+            return 0
+        if args.send:
+            if not args.sender_id:
+                parser.error("--send requires --from-agent")
+            message = service.send(
+                sender_id=args.sender_id,
+                recipient_ids=args.recipients,
+                subject=args.subject,
+                body=args.body,
+                message_type=args.message_type,
+            )
+            print(json.dumps(message, ensure_ascii=False, indent=2))
+            return 0
+    except CommunicationError as exc:
+        print(f"Communication error: {exc}", file=sys.stderr)
+        return 2
+    return 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
