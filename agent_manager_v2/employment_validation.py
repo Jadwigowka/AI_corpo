@@ -632,16 +632,18 @@ def validate_employment_start_transition(
         raise DomainValidationError("HR start_date must be a valid ISO date.") from exc
     if start_date > confirmed_date:
         raise DomainValidationError("The employee's planned start date has not arrived.")
+    allowed_employee_changes = {"employment_status", "verification_status", "notes"}
+    employee_changes = {
+        key for key in HR_EMPLOYEE_FIELDS if old_employee[key] != new_employee[key]
+    }
+    if employee_changes - allowed_employee_changes:
+        raise DomainValidationError("HR start confirmation cannot change the approved employee assignment.")
     if (
         new_employee["employment_status"] != "active_working_assignment"
         or new_employee["verification_status"] != "employment_confirmed"
-        or new_employee["role"] != old_employee["role"]
-        or new_employee["department"] != old_employee["department"]
-        or new_employee["manager_id"] != old_employee["manager_id"]
-        or new_employee["start_date"] != old_employee["start_date"]
-        or new_employee["source_reference"] != old_employee["source_reference"]
+        or (old_employee["notes"] and not new_employee["notes"].startswith(old_employee["notes"] + ";"))
     ):
-        raise DomainValidationError("HR start confirmation changed more than employment status and verification.")
+        raise DomainValidationError("HR start confirmation changed more than employment status, verification and an appended audit note.")
     note_markers = dict(
         part.split("=", 1)
         for part in new_employee["notes"].split(";")
@@ -683,14 +685,22 @@ def validate_employment_start_transition(
     new_position = new_positions.get(position_id)
     if old_position is None or new_position is None:
         raise DomainValidationError("Employment-start confirmation cannot create or delete a position.")
+    allowed_position_changes = {"occupancy_status", "verification_status", "notes"}
+    position_changes = {
+        key for key in HR_POSITION_FIELDS if old_position[key] != new_position[key]
+    }
+    if position_changes - allowed_position_changes:
+        raise DomainValidationError("Employment-start confirmation cannot change the position definition.")
     if (
         old_position["occupancy_status"] != f"obsadzone_wstepnie:{employee_id}"
+        or old_position["verification_status"] not in {"do_potwierdzenia", "employment_pending_start"}
         or new_position["occupancy_status"] != f"occupied:{employee_id}"
         or new_position["verification_status"] != "employment_confirmed"
         or new_position["role"] != new_employee["role"]
         or new_position["department"] != new_employee["department"]
+        or (old_position["notes"] and not new_position["notes"].startswith(old_position["notes"]))
     ):
-        raise DomainValidationError("Position must transition from provisional to occupied by the same employee.")
+        raise DomainValidationError("Position must transition from provisional to occupied by the same employee while preserving its definition.")
 
     organizations = _rows(
         ORGANIZATIONS_REGISTRY_PATH,
