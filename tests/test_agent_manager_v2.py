@@ -1,0 +1,104 @@
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+from agent_manager_v2.communication import CommunicationError, CommunicationService
+from agent_manager_v2.registry import RegistryLoader
+
+
+class RegistryLoaderTests(unittest.TestCase):
+    def make_root(self, root: Path) -> None:
+        (root / "society/registry").mkdir(parents=True)
+        (root / "organizations").mkdir()
+        (root / "core").mkdir()
+        memory = root / "personal_memory/AGENT-001"
+        memory.mkdir(parents=True)
+        (memory / "index.md").write_text("# index", encoding="utf-8")
+        (memory / "pamiec.md").write_text("", encoding="utf-8")
+        (memory / "osobowosc.md").write_text("# persona", encoding="utf-8")
+        (memory / "profil.json").write_text(json.dumps({"agent_id": "AGENT-001"}), encoding="utf-8")
+        (root / "society/registry/agents.csv").write_text(
+            "agent_id,hr_employee_id,employment_status,current_organization_id,pending_organization_id,runtime_status,memory_path\n"
+            "AGENT-001,,unemployed,,,,personal_memory/AGENT-001/\n",
+            encoding="utf-8",
+        )
+        (root / "organizations/REGISTRY.csv").write_text(
+            "organization_id,name,type,status,industry,profile_path,agents_enabled,financial_operations_enabled\n"
+            "ORG-001,Test,CORPORATION,INACTIVE,TEST,profile.md,false,false\n",
+            encoding="utf-8",
+        )
+        (root / "core/WORLD_CONFIG.json").write_text(
+            json.dumps({
+                "runtime_status": "STOPPED",
+                "agent_autostart_enabled": False,
+                "financial_operations_enabled": False,
+                "currency_issuance_enabled": False,
+            }),
+            encoding="utf-8",
+        )
+
+    def test_valid_read_only_registry(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self.make_root(root)
+            report = RegistryLoader(root).load()
+            self.assertTrue(report.ok, report.errors)
+            self.assertEqual(len(report.agents), 1)
+            self.assertEqual(report.launchable_agents, [])
+
+    def test_missing_memory_file_is_error(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self.make_root(root)
+            (root / "personal_memory/AGENT-001/pamiec.md").unlink()
+            report = RegistryLoader(root).load()
+            self.assertFalse(report.ok)
+            self.assertTrue(any("pamiec.md" in error for error in report.errors))
+
+
+class CommunicationTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.root = Path(self.temp.name)
+        self.agents = [
+            {"agent_id": "AGENT-001", "current_organization_id": "ORG-001"},
+            {"agent_id": "AGENT-002", "current_organization_id": "ORG-001"},
+            {"agent_id": "AGENT-003", "current_organization_id": ""},
+        ]
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def test_disabled_by_default(self):
+        service = CommunicationService(self.root, self.agents)
+        with self.assertRaises(CommunicationError):
+            service.send("AGENT-001", ["AGENT-002"], "Subject", "Body")
+
+    def test_direct_message_and_inbox_isolation(self):
+        service = CommunicationService(self.root, self.agents, enabled=True)
+        sent = service.send("AGENT-001", ["AGENT-002"], "Hello", "Private message")
+        self.assertEqual(sent["status"], "SENT")
+        self.assertEqual(len(service.inbox("AGENT-002")), 1)
+        self.assertEqual(service.inbox("AGENT-003"), [])
+        self.assertEqual(len(service.sent("AGENT-001")), 1)
+
+    def test_internal_message_is_limited_to_same_organization(self):
+        service = CommunicationService(self.root, self.agents, enabled=True)
+        with self.assertRaises(CommunicationError):
+            service.send("AGENT-001", ["AGENT-003"], "Hello", "Body", "INTERNAL")
+
+    def test_public_message_reaches_registered_agents(self):
+        service = CommunicationService(self.root, self.agents, enabled=True)
+        service.send("AGENT-001", None, "Notice", "Public notice", "PUBLIC", "PUBLIC")
+        self.assertEqual(len(service.inbox("AGENT-002")), 1)
+        self.assertEqual(len(service.inbox("AGENT-003")), 1)
+
+    def test_secret_classification_is_rejected(self):
+        service = CommunicationService(self.root, self.agents, enabled=True)
+        with self.assertRaises(CommunicationError):
+            service.send("AGENT-001", ["AGENT-002"], "Secret", "Do not store", classification="SECRET")
+
+
+if __name__ == "__main__":
+    unittest.main()
