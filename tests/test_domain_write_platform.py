@@ -155,6 +155,13 @@ class DomainValidationTests(unittest.TestCase):
             OPENINGS_PATH: OPEN_HEADER,
         })
 
+    def test_draft_opening_is_valid_without_approval_metadata(self):
+        row = "OPEN-1,AI-CORPO-000,POS-1,Engineer,DRAFT,,,,,5,\\n"
+        validate_application_registries({
+            APPLICATIONS_PATH: APP_HEADER,
+            OPENINGS_PATH: OPEN_HEADER + row,
+        })
+
     def test_opening_requires_approval_metadata(self):
         row = "OPEN-1,AI-CORPO-000,POS-1,Engineer,OPEN,2026-12-28,,,,5,\n"
         with self.assertRaises(DomainValidationError):
