@@ -97,6 +97,7 @@ class CycleRunner:
                 if self.stop_event.is_set():
                     break
                 agent_id = agent["agent_id"]
+                self.on_event("working", agent_id, "Cycle started.")
                 try:
                     # Re-read world configuration and re-check the full allowlist before every API call.
                     self.validate_targets([agent_id])
