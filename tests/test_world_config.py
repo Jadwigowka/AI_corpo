@@ -26,7 +26,7 @@ class WorldConfigurationAuditTests(unittest.TestCase):
         }), encoding="utf-8")
         (root / "shared/MODULE_REGISTRY.json").write_text(json.dumps({
             "schema_version": "0.1.0",
-            "modules": [{"id": "CORE", "path": "core/", "status": "DESIGN_ONLY"}],
+            "modules": [{"id": "CORE", "path": "core/", "status": "PARTIALLY_IMPLEMENTED"}],
             "runtime_status": "STOPPED",
             "activation_requires_owner_decision": True,
         }), encoding="utf-8")
@@ -39,6 +39,13 @@ class WorldConfigurationAuditTests(unittest.TestCase):
             self.assertEqual(result.errors, [])
             self.assertEqual(result.module_count, 1)
             self.assertEqual(result.world["runtime_status"], "STOPPED")
+
+    def test_partially_implemented_module_status_is_valid(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self.make_root(root)
+            result = audit_world_configuration(root)
+            self.assertEqual(result.errors, [])
 
     def test_currency_issuance_fails_closed(self):
         with tempfile.TemporaryDirectory() as tmp:

@@ -1,14 +1,14 @@
 # AI Society — mapa architektury
 
-**Status: DESIGN_ONLY.**
+**Status: PARTIALLY_IMPLEMENTED.** Moduły mają różny poziom gotowości; żaden status implementacji nie oznacza aktywacji świata.
 
 ## Warstwy
 1. **World Core** — identyfikator świata, wersja schematów, zegar symulacji, tryb pracy i konfiguracja.
 2. **Government** — konstytucja, parlament, administracja, sądy i organy kontrolne.
 3. **Organizations** — korporacje i inne niezależne podmioty.
 4. **Economy** — wspólna waluta, rachunki, księga, podatki, budżety i rozliczenia.
-5. **Banking** — bank centralny, banki komercyjne, kredyty i polityka pieniężna; wyłącznie projekt.
-6. **Society** — rejestr obywateli, zatrudnienie, demografia i organizacje społeczne.
+5. **Banking** — bank centralny, banki komercyjne, kredyty i polityka pieniężna.
+6. **Society** — rejestr osób, zatrudnienie, demografia i organizacje społeczne.
 7. **Politics** — partie, kampanie, wybory i mandaty.
 8. **Communication** — wiadomości, skrzynki, wątki, spotkania i doręczenia.
 9. **Projects** — inicjatywy, inwestycje, kamienie milowe i odpowiedzialność.
@@ -38,16 +38,19 @@
 - `society/`
 - `politics/`
 - `communication/`
-- `projekty/`
 - `events/`
 - `audit/`
 - `shared/`
+- `shared_memory/`
+- `personal_memory/`
+- `agent_manager_v2/`
 - `architecture/`
 
 ## Statusy modułów
 - `DESIGN_ONLY` — dokumentacja, bez działającej funkcjonalności.
 - `IMPLEMENTED_UNTESTED` — kod istnieje, brak pełnego potwierdzenia testami.
-- `TESTED` — przeprowadzono opisane testy.
+- `PARTIALLY_IMPLEMENTED` — część funkcji modułu istnieje i ma testy, ale moduł nie jest kompletny.
+- `TESTED` — przeprowadzono opisane testy dla wskazanego zakresu.
 - `ACTIVE` — jawnie aktywowany moduł.
 - `SUSPENDED` — czasowo wstrzymany.
 - `RETIRED` — wycofany.
@@ -55,4 +58,4 @@
 - `LOCAL_FOUNDATION_INACTIVE` — istnieje lokalna podstawa techniczna, ale nie jest aktywna jako usługa świata.
 - `EXISTING_ORGANIZATION` — zachowany istniejący podmiot; jego status operacyjny wynika z rejestru organizacji.
 
-Nie wolno podnosić statusu na podstawie samego istnienia dokumentacji.
+Nie wolno podnosić statusu na podstawie samego istnienia dokumentacji. `PARTIALLY_IMPLEMENTED` i `TESTED` nie oznaczają `ACTIVE`.
