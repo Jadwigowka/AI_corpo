@@ -240,7 +240,7 @@ class DomainWriteServiceTests(unittest.TestCase):
         )
         proposed = {
             APPLICATIONS_PATH: APP_HEADER
-            + "APP-1,AGENT-1,AI-CORPO-000,,POS-1,Engineer,,DRAFT,,,,,,,\\n"
+            + "APP-1,AGENT-1,AI-CORPO-000,,POS-1,Engineer,,DRAFT,,,,,,,\n"
         }
         plan = service.prepare(actor, make_command(), snapshot, proposed)
         self.assertEqual(plan.operation_id, "OP-00000001")
