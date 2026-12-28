@@ -48,7 +48,7 @@ The complete cross-domain contracts, sources of truth, transaction rules, safety
 
 ## Domain write API
 
-The domain write platform is implemented as a gated foundation. It supports planning, trusted-identity authorization, full recruitment CSV validation, an append-only operation ledger, audit events, a GitHub Git Data API adapter, consistent snapshot reads and verified backup/restore. The Control Center exposes a read-only domain tab for loading and validating the GitHub snapshot. Recruitment commands target their canonical CSV registry. The separate `HIRE_AGENT` command has a strict four-file allowlist: application, Society identity, the target corporation HR employee register and its positions register. Both paths include the same operation ledger and audit event in one Git Data API commit.
+The domain write platform is implemented as a gated foundation. It supports planning, trusted-identity authorization, full recruitment CSV validation, an append-only operation ledger, audit events, a GitHub Git Data API adapter, consistent snapshot reads and verified backup/restore. The Control Center exposes a read-only domain tab for loading and validating the GitHub snapshot. Recruitment commands target their canonical CSV registry. The separate `HIRE_AGENT` command has a strict four-file allowlist: application, Society identity, the target corporation HR employee register and its positions register. All four register changes, the operation ledger and the audit event are committed together in one Git Data API commit.
 
 ### Domain write platform
 
@@ -57,12 +57,12 @@ The domain write platform is implemented as a gated foundation. It supports plan
 - `domain_validation.py`: validates both canonical recruitment registries, including DRAFT openings, status values, unique IDs, opening approval metadata, duplicate open positions and application-to-opening consistency.
 - `domain_commands.py`: pure proposal builders for application creation, recruitment creation, and allowed status transitions. They return proposed CSV text only; every proposal must still pass authorization, planning and full-snapshot validation before a future write.
 - `operation_ledger.py`: append-only operation records with deterministic hashes and duplicate-operation protection.
-- `github_snapshot.py`: reads one commit tree and derives record versions from canonical CSV rows.
+- `github_snapshot.py`: reads one immutable commit tree, including Society and every corporation's HR employee/position registers, and derives per-record versions.
 - `github_data_adapter.py`: writes domain data, operation ledger and audit event in one Git Data API commit; branch updates are non-force, conflicts fail closed, and file/commit payloads have size limits.
-- `employment.py` and `employment_validation.py`: prepare and cross-validate a formal hire across the accepted application, Society, HR and position occupancy. They do not write directly.
+- `employment.py` and `employment_validation.py`: prepare and cross-validate a formal hire across the accepted application, Society, HR and position occupancy. The write service independently verifies the prior-to-new transition so callers cannot bypass the proposal builder. These modules do not write directly.
 - `domain_write_service.py`: coordinates authorization, planning, validation, idempotency and the single-commit adapter.
 - `backup_restore.py`: builds checksummed text snapshots and restores only into an empty destination.
-- `tests/test_domain_write_platform.py`: tests these safety boundaries with temporary directories and a fake GitHub transport.
+- `tests/test_domain_write_platform.py` and `tests/test_atomic_employment.py`: test planner, authorization, GitHub adapter, atomic employment proposals, cross-register consistency and disabled-by-default writes with fake transports.
 - `platform_audit.py`: read-only cross-domain audit of module states, registry counts, required policy files and global safety invariants.
 - `tests/test_platform_audit.py` and `tests/test_domain_commands.py`: test platform safety checks and recruitment proposal transitions.
 
