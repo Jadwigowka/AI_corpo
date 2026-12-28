@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import json
 import urllib.error
 import urllib.parse
@@ -101,6 +102,12 @@ class GitHubDataAdapter:
         if allowed is None:
             raise ValueError("Unsupported domain command.")
         changes = {change.path: change.content for change in plan.changes}
+        if len(changes) != len(plan.changes):
+            raise ValueError("Write plan contains duplicate paths.")
+        for change in plan.changes:
+            actual_hash = hashlib.sha256(change.content.encode("utf-8")).hexdigest()
+            if actual_hash != change.content_sha256:
+                raise ValueError(f"Content hash mismatch for {change.path}.")
         if not changes or set(changes) - allowed:
             raise ValueError("Write plan contains a path outside the command allowlist.")
         if OPERATION_LEDGER_PATH in changes or AUDIT_LOG_PATH in changes:
@@ -160,11 +167,13 @@ class GitHubDataAdapter:
             raise GitHubTransportError("GitHub did not return a commit SHA.")
 
         # Non-force update: a competing commit based on the same parent cannot overwrite the newer head.
-        self._transport.request(
+        updated_ref = self._transport.request(
             "PATCH",
             f"{prefix}/git/refs/heads/{encoded_branch}",
             {"sha": commit_sha, "force": False},
         )
+        if updated_ref.get("object", {}).get("sha") != commit_sha:
+            raise GitHubTransportError("GitHub did not confirm the requested branch update.")
         return GitCommitResult(
             commit_sha=commit_sha,
             parent_sha=plan.base_commit_sha,
