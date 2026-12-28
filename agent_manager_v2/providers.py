@@ -36,7 +36,7 @@ PROVIDERS: dict[str, dict[str, str]] = {
         "label": "DeepSeek",
         "url": "https://api.deepseek.com/chat/completions",
         "key_env": "DEEPSEEK_API_KEY",
-        "default_model": "deepseek-chat",
+        "default_model": "deepseek-flash",
     },
 }
 
