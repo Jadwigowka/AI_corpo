@@ -8,6 +8,6 @@ Nie uruchamiaj wersji v1 jako managera eksperymentu AI Society. Może służyć 
 
 ## Agent Manager v2
 
-Nowa architektura: [agent_manager_v2/README.md](agent_manager_v2/README.md). Status: **SPECIFICATION / NOT IMPLEMENTED**. Nie uruchomiono agentów, nie wysłano zapytań do modeli i nie wykonano eksperymentu.
+Nowa architektura: [agent_manager_v2/README.md](agent_manager_v2/README.md). Plan testów: [agent_manager_v2/TEST_PLAN.md](agent_manager_v2/TEST_PLAN.md). Status: **SPECIFICATION / NOT IMPLEMENTED**. Nie uruchomiono agentów, nie wysłano zapytań do modeli i nie wykonano eksperymentu.
 
 Klucze API i token GitHub pozostają lokalne w `.env`; nigdy nie trafiają do repozytorium.

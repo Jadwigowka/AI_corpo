@@ -49,3 +49,12 @@ Manager obsługuje globalną populację agentów i wiele organizacji. Źródła:
 - Testy STOP, limitów, błędów API, konfliktów GitHub i ochrony pamięci przechodzą.
 
 Kod v2 i testy runtime nie zostały jeszcze wykonane. Eksperyment wieloagentowy pozostaje zablokowany do czasu implementacji i audytu bezpieczeństwa.
+
+
+## Interpretacja starszych pamięci
+
+Wczytywanie statusu ma pierwszeństwo: globalny rejestr Society → rejestr HR właściwej organizacji → `profil.json` → `index.md` → pozostała pamięć. Jeżeli starsze `pamiec.md` lub `osobowosc.md` nazywają agenta kandydatem, jest to wyłącznie historyczny kontekst poprzedniej rekrutacji. Nie wolno na tej podstawie przypisywać mu pracodawcy, aplikacji ani statusu kandydata. Dla 231 osób aktualny status to `unemployed`, a preferencje organizacji są puste, dopóki agent sam ich nie określi.
+
+## Testy
+
+Plan testów akceptacyjnych: [TEST_PLAN.md](TEST_PLAN.md).
