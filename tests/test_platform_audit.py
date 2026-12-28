@@ -46,6 +46,8 @@ class PlatformAuditorTests(unittest.TestCase):
             "economy/ledger/ACCOUNTS.csv": "account_id,owner_type,owner_id,currency,account_type,normal_side,status,closed_at\n",
             "economy/ledger/TRANSACTIONS.csv": "transaction_id,operation_id,actor_id,timestamp,transaction_type,status,reference,description,reverses_transaction_id\n",
             "economy/ledger/JOURNAL.csv": "entry_id,transaction_id,account_id,side,amount_minor\n",
+            "simulator_development/REWARD_POLICY.md": "reward policy design only",
+            "simulator_development/REWARDS.csv": "reward_id,proposal_id,agent_id,feature_name,accepted_at,accepted_by,amount_minor,currency,budget_account_id,payout_status,transaction_id\n",
             "shared_memory/README.md": "design only",
         }
         for relative, value in files.items():
@@ -70,6 +72,7 @@ class PlatformAuditorTests(unittest.TestCase):
             self.assertEqual(report.counts["economy_accounts"], 0)
             self.assertEqual(report.counts["economy_transactions"], 0)
             self.assertEqual(report.counts["economy_journal_entries"], 0)
+            self.assertEqual(report.counts["simulator_development_rewards"], 0)
             economy_module = next(module for module in report.modules if module.module_id == "economy")
             self.assertEqual(economy_module.status, "LEDGER_SCHEMA_READY_INACTIVE")
             self.assertEqual(len(report.modules), 11)
