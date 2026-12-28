@@ -1308,15 +1308,20 @@ class AgentManagerWorkspace:
             self.checkbox_selected = set()
         if not hasattr(self, "checkbox_mode"):
             self.checkbox_mode = False
-        # Preserve only IDs that still exist after a validated registry refresh.
-        self.checkbox_selected.intersection_update(self.agents)
-        self.checkbox_labels = {}
-        pending = list(self.tree.get_children())
-        while pending:
-            item = pending.pop()
-            self.checkbox_labels[item] = self.tree.item(item, "text")
-            pending.extend(self.tree.get_children(item))
-        self._refresh_checkbox_labels()
+        # Older tests and lightweight callers may supply only a tree/report stub.
+        # In that case there is no validated agent index to reconcile checkbox IDs against.
+        if hasattr(self, "agents"):
+            # Preserve only IDs that still exist after a validated registry refresh.
+            self.checkbox_selected.intersection_update(self.agents)
+            self.checkbox_labels = {}
+            pending = list(self.tree.get_children())
+            while pending:
+                item = pending.pop()
+                self.checkbox_labels[item] = self.tree.item(item, "text")
+                pending.extend(self.tree.get_children(item))
+            self._refresh_checkbox_labels()
+        else:
+            self.checkbox_labels = {}
         for unit_id, label in (
             ("parliament", "Parlament"),
             ("courts", "Sądy"),
