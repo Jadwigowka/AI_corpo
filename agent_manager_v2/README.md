@@ -53,10 +53,12 @@ The domain write platform is implemented as a gated foundation. It supports plan
 - `domain_validation.py`: validates both canonical recruitment registries, status values, unique IDs, opening approval metadata, duplicate open positions and application-to-opening consistency.
 - `operation_ledger.py`: append-only operation records with deterministic hashes and duplicate-operation protection.
 - `github_snapshot.py`: reads one commit tree and derives record versions from canonical CSV rows.
-- `github_data_adapter.py`: writes domain data, operation ledger and audit event in one Git Data API commit; branch updates are non-force and conflicts fail closed.
+- `github_data_adapter.py`: writes domain data, operation ledger and audit event in one Git Data API commit; branch updates are non-force, conflicts fail closed, and file/commit payloads have size limits.
 - `domain_write_service.py`: coordinates authorization, planning, validation, idempotency and the single-commit adapter.
 - `backup_restore.py`: builds checksummed text snapshots and restores only into an empty destination.
 - `tests/test_domain_write_platform.py`: tests these safety boundaries with temporary directories and a fake GitHub transport.
+
+The service is not yet wired into the Tkinter Control Center. The snapshot reader, authorization grants and runtime token must be explicitly configured by a future integration step. The adapter has no default live credentials and the service rejects execution unless a caller explicitly enables writes.
 
 **Writes remain disabled by default** (`writes_enabled=False`). The implementation does not enable HR or Society employment writes, agent execution, organization activation, government operations, banking, finance or SRT issuance. No live GitHub write has been performed by this service. A caller must explicitly supply authenticated identity, trusted grants, a runtime token and an enabled service; the repository configuration remains STOPPED.
 
