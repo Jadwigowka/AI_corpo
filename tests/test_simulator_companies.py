@@ -480,6 +480,10 @@ class CompanySimulatorTests(unittest.TestCase):
             self.company._get_production_order(order["production_order_id"])["status"],
             "IN_PROGRESS",
         )
+        self.assertEqual(self.company._get_resource(sheet["resource_id"])["reserved"], 6)
+        self.assertEqual(self.company._get_resource(sheet["resource_id"])["quantity"], 50)
+        self.assertEqual(self.company._get_resource(screws["resource_id"])["reserved"], 24)
+        self.assertEqual(self.company._get_resource(screws["resource_id"])["quantity"], 500)
 
         completed = self.company.complete_production_order(
             order["production_order_id"],

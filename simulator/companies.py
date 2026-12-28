@@ -124,36 +124,37 @@ class CompanySimulator:
                         "at": event["occurred_at"],
                         "actor_id": payload.get("actor_id", "SYSTEM"),
                     })
-                    for allocation in order["allocations"]:
-                        reservation = state["reservations"].get(allocation["reservation_id"])
-                        if reservation is None or reservation["remaining"] <= 0:
-                            continue
-                        resource = state["resources"].get(reservation["resource_id"])
-                        amount = reservation["remaining"]
-                        reservation["remaining"] = 0
-                        reservation["status"] = (
-                            "CONSUMED" if event_type == "company.production_order_completed"
-                            else "RELEASED"
-                        )
-                        reservation["updated_at"] = event["occurred_at"]
-                        if resource is not None:
-                            resource["reserved"] -= amount
-                            if event_type == "company.production_order_completed":
-                                resource["quantity"] -= amount
-                            resource["updated_at"] = event["occurred_at"]
-                        state["resource_movements"].append({
-                            "movement_id": event["event_id"],
-                            "resource_id": reservation["resource_id"],
-                            "reservation_id": reservation["reservation_id"],
-                            "movement_type": (
-                                "CONSUMED_FOR_PRODUCTION"
-                                if event_type == "company.production_order_completed"
-                                else "RELEASED_FROM_PRODUCTION"
-                            ),
-                            "quantity": amount,
-                            "production_order_id": order["production_order_id"],
-                            "at": event["occurred_at"],
-                        })
+                    if event_type != "company.production_order_started":
+                        for allocation in order["allocations"]:
+                            reservation = state["reservations"].get(allocation["reservation_id"])
+                            if reservation is None or reservation["remaining"] <= 0:
+                                continue
+                            resource = state["resources"].get(reservation["resource_id"])
+                            amount = reservation["remaining"]
+                            reservation["remaining"] = 0
+                            reservation["status"] = (
+                                "CONSUMED" if event_type == "company.production_order_completed"
+                                else "RELEASED"
+                            )
+                            reservation["updated_at"] = event["occurred_at"]
+                            if resource is not None:
+                                resource["reserved"] -= amount
+                                if event_type == "company.production_order_completed":
+                                    resource["quantity"] -= amount
+                                resource["updated_at"] = event["occurred_at"]
+                            state["resource_movements"].append({
+                                "movement_id": event["event_id"],
+                                "resource_id": reservation["resource_id"],
+                                "reservation_id": reservation["reservation_id"],
+                                "movement_type": (
+                                    "CONSUMED_FOR_PRODUCTION"
+                                    if event_type == "company.production_order_completed"
+                                    else "RELEASED_FROM_PRODUCTION"
+                                ),
+                                "quantity": amount,
+                                "production_order_id": order["production_order_id"],
+                                "at": event["occurred_at"],
+                            })
             elif event_type == "company.product_status_changed":
                 product = state["products"].get(payload["product_id"])
                 if product is not None:
