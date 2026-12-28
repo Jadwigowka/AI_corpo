@@ -96,7 +96,7 @@ class DomainWriteService:
                 organization_id=actor.organization_id,
             )
         else:
-            validate_no_unapproved_hire_transition(snapshot.files, proposed_files)
+            validate_no_unapproved_hire_transition(snapshot.files, complete_files)
         validate_application_registries(complete_files, allow_hired=True)
         validate_hired_employment_consistency(complete_files)
         return plan
