@@ -60,7 +60,7 @@ def main() -> int:
         print("DRY-RUN: no model API calls, no agent execution, no file writes.")
         print(f"Agents loaded: {len(report.agents)}")
         print(f"Eligible for runtime: {len(report.launchable_agents)}")
-        print("World runtime and organization activation are still authoritative gates.")
+        print("Agent work cycles are independent of world simulation; organization and identity gates still apply.")
         return 0
 
     service = CommunicationService(root, report.agents, enabled=args.enable_communication)
