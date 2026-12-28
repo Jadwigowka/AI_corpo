@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import csv
+import re
 from collections import defaultdict
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
@@ -14,6 +15,7 @@ SOCIAL_STATUSES = {"resident"}
 ORGANIZATION_TYPES = {"CORPORATION"}
 ORGANIZATION_STATUSES = {"EXISTING", "INACTIVE", "DRAFT", "ACTIVE", "SUSPENDED", "ARCHIVED"}
 ROOT_MANAGER_IDS = {"BOARD"}
+ORG_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{1,63}$")
 ORG_REQUIRED_FIELDS = {
     "organization_id", "name", "type", "status", "profile_path",
     "agents_enabled", "financial_operations_enabled",
@@ -101,6 +103,9 @@ def audit_society_and_organizations(root, agents, organizations, hr_records) -> 
             agent_by_hr[hr_id].append(agent)
 
     for org_id, org in organizations.items():
+        if not ORG_ID_RE.fullmatch(org_id):
+            result.errors.append(f"Invalid or unsafe organization ID: {org_id!r}.")
+            continue
         missing = sorted(ORG_REQUIRED_FIELDS - set(org))
         if missing:
             result.errors.append(f"{org_id}: organization registry is missing fields: {', '.join(missing)}.")
@@ -207,6 +212,16 @@ def audit_society_and_organizations(root, agents, organizations, hr_records) -> 
     for hr_id in agent_by_hr:
         if hr_id not in hr_records:
             result.errors.append(f"{hr_id}: Society references an HR record that does not exist.")
+
+    for employee_id, hr in hr_records.items():
+        org_id = hr.get("_organization_id", "")
+        if org_id not in organizations:
+            result.errors.append(f"{employee_id}: HR record belongs to unregistered organization {org_id!r}.")
+        linked_agents = agent_by_hr.get(employee_id, [])
+        if len(linked_agents) != 1:
+            result.errors.append(
+                f"{employee_id}: HR record must map to exactly one Society agent; found {len(linked_agents)}."
+            )
 
     result.counts = {
         "agents": len(agents),
