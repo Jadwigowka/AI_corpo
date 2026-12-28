@@ -5,7 +5,7 @@ from pathlib import Path
 
 from agent_manager_v2.providers import ModelAssignments, ProviderError, PROVIDERS
 from agent_manager_v2.sessions import ManualChatStore, ManualChatService, SessionError
-from agent_manager_v2.cycles import CycleRunner, CycleError
+from agent_manager_v2.cycles import CycleRunner, CycleError, partition_selected_agents
 from agent_manager_v2.github_adapter import GitHubAdapter
 from agent_manager_v2.registry import AuditReport
 
@@ -87,6 +87,22 @@ class ManualChatStoreTests(unittest.TestCase):
 
 
 class CycleGateTests(unittest.TestCase):
+    def test_selected_agents_are_partitioned_without_blocking_unemployed_candidates(self):
+        agents = {
+            "READY": {"employment_status": "active_working_assignment"},
+            "PENDING": {"employment_status": "accepted_pending_start"},
+            "UNEMPLOYED": {"employment_status": "unemployed"},
+            "PROVISIONAL": {"employment_status": "role_recorded_launch_unverified"},
+        }
+        employees, candidates, blocked = partition_selected_agents(
+            ["READY", "PENDING", "UNEMPLOYED", "PROVISIONAL"],
+            agents,
+            ["READY"],
+        )
+        self.assertEqual(employees, ["READY"])
+        self.assertEqual(candidates, ["UNEMPLOYED"])
+        self.assertEqual(blocked, ["PENDING", "PROVISIONAL"])
+
     def test_cycle_runner_allows_stopped_world(self):
         class Gateway:
             pass
@@ -116,9 +132,15 @@ class CycleGateTests(unittest.TestCase):
                 "runtime_status": "RUNNING",
                 "agent_autostart_enabled": False,
             }), encoding="utf-8")
-            report = AuditReport(agents=[{"agent_id": "AGENT-001"}], launchable_agents=[])
+            report = AuditReport(
+                agents=[{"agent_id": "AGENT-001"}],
+                launchable_agents=[],
+                launchability_reasons={
+                    "AGENT-001": ["tożsamość runtime niepotwierdzona (runtime_status=not_verified, wymagane verified)"]
+                },
+            )
             runner = CycleRunner(root, report, Gateway(), Client())
-            with self.assertRaises(CycleError):
+            with self.assertRaisesRegex(CycleError, "runtime_status=not_verified"):
                 runner.validate_targets(["AGENT-001"])
 
 class GitHubPathPolicyTests(unittest.TestCase):

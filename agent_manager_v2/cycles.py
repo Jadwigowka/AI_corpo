@@ -25,6 +25,32 @@ class CycleError(RuntimeError):
     pass
 
 
+def partition_selected_agents(
+    agent_ids: list[str],
+    agents: dict[str, dict[str, str]],
+    launchable_agent_ids: list[str],
+) -> tuple[list[str], list[str], list[str]]:
+    """Separate ready employees, unemployed candidates and blocked employee records."""
+    launchable = set(launchable_agent_ids)
+    employees: list[str] = []
+    candidates: list[str] = []
+    blocked: list[str] = []
+    seen: set[str] = set()
+
+    for agent_id in agent_ids:
+        if agent_id in seen or agent_id not in agents:
+            continue
+        seen.add(agent_id)
+        if agents[agent_id].get("employment_status", "").strip() == "unemployed":
+            candidates.append(agent_id)
+        elif agent_id in launchable:
+            employees.append(agent_id)
+        else:
+            blocked.append(agent_id)
+
+    return employees, candidates, blocked
+
+
 def candidate_job_interest(row: dict[str, str]) -> tuple[str, str]:
     """Resolve candidate target department and role from current and legacy CSV fields."""
     preferred_department = (row.get("preferred_department") or "").strip()
@@ -97,7 +123,18 @@ class CycleRunner:
             raise CycleError("Unknown agent IDs: " + ", ".join(unknown))
         blocked = sorted(set(agent_ids) - allowed)
         if blocked:
-            raise CycleError("Agents are not launchable under current HR/runtime/organization gates: " + ", ".join(blocked))
+            details = []
+            for agent_id in blocked:
+                reasons = self.report.launchability_reasons.get(agent_id, [])
+                details.append(
+                    f"{agent_id}: " + (
+                        "; ".join(reasons) if reasons else "brak na zweryfikowanej liście agentów uruchamialnych"
+                    )
+                )
+            raise CycleError(
+                "Agents are not launchable under current HR/runtime/organization gates:\n"
+                + "\n".join(details)
+            )
         return [row for row in self.report.agents if row.get("agent_id") in set(agent_ids)]
 
     def start(self, agent_ids: list[str], interval_minutes: int = 60, once: bool = False) -> None:

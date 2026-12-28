@@ -11,7 +11,7 @@ import tkinter as tk
 from tkinter import messagebox, ttk
 
 from .communication import CommunicationService
-from .cycles import CycleError, CycleRunner, candidate_job_interest
+from .cycles import CycleError, CycleRunner, candidate_job_interest, partition_selected_agents
 from .desktop import CommunicationWindow
 from .providers import ChatCompletionClient, ModelAssignments, PROVIDERS, ProviderError, load_env_file
 from .registry import AuditReport, RegistryLoader
@@ -1376,12 +1376,47 @@ class AgentManagerWorkspace:
         return [row["agent_id"] for row in self.report.agents
                 if self.report.hr_records.get(row.get("hr_employee_id", ""), {}).get("department", "") == department]
 
+    def _launch_blocker_text(self, agent_ids):
+        lines = []
+        for agent_id in agent_ids:
+            reasons = self.report.launchability_reasons.get(agent_id, [])
+            if reasons:
+                lines.append(f"{agent_id}: " + "; ".join(reasons))
+            else:
+                lines.append(f"{agent_id}: brak na zweryfikowanej liście agentów uruchamialnych")
+        return "\n".join(lines)
+
     def _start(self, ids, label):
+        requested = list(dict.fromkeys(ids))
+        unknown = [agent_id for agent_id in requested if agent_id not in self.agents]
+        if unknown:
+            messagebox.showerror(
+                "Nieznany agent",
+                "Nie znaleziono agentów: " + ", ".join(unknown),
+                parent=self.root,
+            )
+            return
+        launchable = set(self.report.launchable_agents)
+        eligible_ids = [agent_id for agent_id in requested if agent_id in launchable]
+        blocked_ids = [agent_id for agent_id in requested if agent_id not in launchable]
+        if blocked_ids:
+            self._log(
+                "Pominięto agentów niespełniających bramek uruchomienia:\n"
+                + self._launch_blocker_text(blocked_ids)
+            )
+        if not eligible_ids:
+            details = self._launch_blocker_text(blocked_ids) if blocked_ids else "Nie wybrano żadnego agenta."
+            messagebox.showwarning(
+                "Brak agentów gotowych do uruchomienia",
+                "Żaden z wybranych agentów nie spełnia warunków startu.\n\n" + details,
+                parent=self.root,
+            )
+            return
         try:
             interval_minutes = int(self.interval.get())
             current_utc = datetime.now(timezone.utc)
             deepseek_agents = []
-            for agent_id in ids:
+            for agent_id in eligible_ids:
                 agent = self.agents.get(agent_id, {})
                 hr = self.report.hr_records.get(agent.get("hr_employee_id", ""), {})
                 assignment = self.assignments.resolve(agent_id, hr.get("department"))
@@ -1408,8 +1443,8 @@ class AgentManagerWorkspace:
                 if not messagebox.askyesno("DeepSeek — ostrzeżenie o cenach peak", warning, parent=self.root):
                     self._log("Start anulowany: użytkownik odrzucił uruchomienie w godzinach peak DeepSeek.")
                     return
-            self.runner.start(ids, interval_minutes)
-            self._log(f"Start requested: {label} ({len(ids)} agents).")
+            self.runner.start(eligible_ids, interval_minutes)
+            self._log(f"Start requested: {label} ({len(eligible_ids)} agents).")
         except (ValueError, CycleError, ProviderError) as exc:
             messagebox.showerror("Runtime gate", str(exc), parent=self.root)
 
@@ -1460,29 +1495,34 @@ class AgentManagerWorkspace:
             self._selected() + self._selected_candidates()
         )
         selected_ids = list(dict.fromkeys(selected_ids))
-        employee_ids = [
-            agent_id for agent_id in selected_ids
-            if agent_id in self.agents
-            and self.agents[agent_id].get("employment_status", "").strip() != "unemployed"
-        ]
-        candidate_ids = [
-            agent_id for agent_id in selected_ids
-            if agent_id in self.agents
-            and self.agents[agent_id].get("employment_status", "").strip() == "unemployed"
-        ]
-        if not employee_ids and not candidate_ids:
-            messagebox.showwarning(
-                "Brak zaznaczonych agentów",
-                "Zaznacz checkboxami pracowników, kandydatów lub całe grupy.",
-                parent=self.root,
+        employee_ids, candidate_ids, blocked_ids = partition_selected_agents(
+            selected_ids, self.agents, self.report.launchable_agents
+        )
+        if blocked_ids:
+            self._log(
+                "Pominięto nieuruchamialnych pracowników; nie blokują już cyklu kandydatów:\n"
+                + self._launch_blocker_text(blocked_ids)
             )
+        if not employee_ids and not candidate_ids:
+            if blocked_ids:
+                message = (
+                    "Wybrane osoby nie spełniają warunków uruchomienia. "
+                    "Nie potwierdzono ich tożsamości runtime lub statusu zatrudnienia.\n\n"
+                    + self._launch_blocker_text(blocked_ids)
+                )
+                title = "Brak agentów gotowych do uruchomienia"
+            else:
+                message = "Zaznacz checkboxami pracowników, kandydatów lub całe grupy."
+                title = "Brak zaznaczonych agentów"
+            messagebox.showwarning(title, message, parent=self.root)
             return
         try:
             interval_minutes = int(self.interval.get())
             self.runner.start_mixed(employee_ids, candidate_ids, interval_minutes)
             self._log(
-                f"Mixed selection requested: {len(employee_ids)} employee(s), "
-                f"{len(candidate_ids)} candidate(s)."
+                f"Mixed selection requested: {len(employee_ids)} eligible employee(s), "
+                f"{len(candidate_ids)} unemployed candidate(s), "
+                f"{len(blocked_ids)} blocked employee record(s) skipped."
             )
         except (ValueError, CycleError, ProviderError) as exc:
             messagebox.showerror("Start selected agents", str(exc), parent=self.root)

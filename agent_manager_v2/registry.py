@@ -24,6 +24,7 @@ class AuditReport:
     warnings: list[str] = field(default_factory=list)
     status_counts: Counter = field(default_factory=Counter)
     launchable_agents: list[str] = field(default_factory=list)
+    launchability_reasons: dict[str, list[str]] = field(default_factory=dict)
     world_status: str = "UNKNOWN"
     module_count: int = 0
     position_count: int = 0
@@ -41,6 +42,12 @@ class AuditReport:
             "hr_count": len(self.hr_records),
             "status_counts": dict(self.status_counts),
             "launchable_count": len(self.launchable_agents),
+            "blocked_agent_count": sum(bool(reasons) for reasons in self.launchability_reasons.values()),
+            "launch_blockers": dict(Counter(
+                reason
+                for reasons in self.launchability_reasons.values()
+                for reason in reasons
+            )),
             "world_status": self.world_status,
             "module_count": self.module_count,
             "position_count": self.position_count,
@@ -172,11 +179,25 @@ class RegistryLoader:
                 report.errors.append(f"{agent_id}: unknown pending organization {pending_org}.")
 
             org = report.organizations.get(current_org, {})
-            if (
-                employment_status == "active_working_assignment"
-                and org.get("agents_enabled", "").lower() == "true"
-                and row.get("runtime_status", "").strip() == "verified"
-            ):
+            blockers = []
+            if employment_status != "active_working_assignment":
+                blockers.append(
+                    f"employment_status={employment_status or '(empty)'} "
+                    "(wymagane active_working_assignment)"
+                )
+            if not current_org:
+                blockers.append("brak current_organization_id")
+            elif current_org not in report.organizations:
+                blockers.append(f"nieznana organizacja: {current_org}")
+            elif org.get("agents_enabled", "").strip().lower() != "true":
+                blockers.append(f"organizacja {current_org} ma agents_enabled=false")
+            runtime_status = row.get("runtime_status", "").strip()
+            if runtime_status != "verified":
+                blockers.append(
+                    f"tożsamość runtime niepotwierdzona (runtime_status={runtime_status or '(empty)'}, wymagane verified)"
+                )
+            report.launchability_reasons[agent_id] = blockers
+            if not blockers:
                 report.launchable_agents.append(agent_id)
 
         org_audit = audit_society_and_organizations(self.root, agents, report.organizations, report.hr_records)
