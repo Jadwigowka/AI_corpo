@@ -2,11 +2,13 @@ from __future__ import annotations
 
 import csv
 import json
+import io
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
 from .domain_validation import validate_application_registries
+from .employment_validation import validate_hired_employment_consistency
 
 
 @dataclass(frozen=True, slots=True)
@@ -129,15 +131,30 @@ class PlatformAuditor:
                 report.errors.append(f"Required platform file is missing ({label}): {relative}")
 
     def _validate_recruitment(self, report: PlatformAuditReport) -> None:
-        app_path = self.root / self.REQUIRED_FILES["applications"]
-        opening_path = self.root / self.REQUIRED_FILES["openings"]
+        relative_paths = (
+            "society/applications/APPLICATIONS.csv",
+            "society/applications/RECRUITMENT_OPENINGS.csv",
+            "society/registry/agents.csv",
+            "organizations/REGISTRY.csv",
+        )
+        files: dict[str, str] = {}
         try:
-            validate_application_registries({
-                self.REQUIRED_FILES["applications"]: app_path.read_text(encoding="utf-8-sig"),
-                self.REQUIRED_FILES["openings"]: opening_path.read_text(encoding="utf-8-sig"),
-            })
-        except (OSError, ValueError) as exc:
-            report.errors.append(f"Recruitment registries: {exc}")
+            for relative in relative_paths:
+                files[relative] = (self.root / relative).read_text(encoding="utf-8-sig")
+            organization_rows = list(csv.DictReader(io.StringIO(files["organizations/REGISTRY.csv"])))
+            for organization in organization_rows:
+                if organization.get("type", "").strip() != "CORPORATION":
+                    continue
+                organization_id = (organization.get("organization_id") or "").strip()
+                for suffix in ("pracownicy.csv", "stanowiska.csv"):
+                    relative = (
+                        f"organizations/corporations/{organization_id}/HR/{suffix}"
+                    )
+                    files[relative] = (self.root / relative).read_text(encoding="utf-8-sig")
+            validate_application_registries(files, allow_hired=True)
+            validate_hired_employment_consistency(files)
+        except (OSError, ValueError, csv.Error) as exc:
+            report.errors.append(f"Recruitment/employment registries: {exc}")
 
     @staticmethod
     def _build_modules(report: PlatformAuditReport, config: dict[str, Any]) -> None:
