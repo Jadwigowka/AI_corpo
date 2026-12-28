@@ -2,11 +2,17 @@ from __future__ import annotations
 
 import argparse
 import json
+from datetime import timedelta
 from pathlib import Path
 
-from .engine import SimulationEngine, SimulationError
-from .store import IntegrityError
 from .bootstrap import seed_registry_snapshot
+from .companies import CompanySimulator
+from .engine import SimulationEngine, SimulationError
+from .store import IntegrityError, utc_iso
+
+
+def _json(value) -> None:
+    print(json.dumps(value, ensure_ascii=False, indent=2))
 
 
 def main() -> int:
@@ -18,11 +24,39 @@ def main() -> int:
     modes.add_argument("--sandbox-step-hours", type=float, metavar="HOURS", help="Advance isolated sandbox time")
     modes.add_argument("--sandbox-step-days", type=float, metavar="DAYS", help="Advance isolated sandbox time")
     modes.add_argument("--sandbox-seed-registries", action="store_true", help="Import read-only registry snapshots into the isolated sandbox")
+    modes.add_argument("--sandbox-company-report", action="store_true", help="Show company, workforce and work-queue reports")
+    modes.add_argument("--sandbox-run-days", type=int, metavar="DAYS", help="Run deterministic company-day cycles in the isolated sandbox")
+    modes.add_argument("--sandbox-list-work-items", action="store_true", help="List sandbox work items")
+    modes.add_argument("--sandbox-create-work-item", nargs=2, metavar=("ORG_ID", "TITLE"), help="Create a work item for an organization")
+    modes.add_argument("--sandbox-assign-work-item", nargs=2, metavar=("WORK_ITEM_ID", "AGENT_ID"), help="Assign a work item to an active employee")
+    modes.add_argument("--sandbox-start-work-item", metavar="WORK_ITEM_ID", help="Start a work item as its verified assignee")
+    modes.add_argument("--sandbox-complete-work-item", nargs=2, metavar=("WORK_ITEM_ID", "AGENT_ID"), help="Complete a work item as its assigned agent")
+    modes.add_argument("--sandbox-cancel-work-item", metavar="WORK_ITEM_ID", help="Cancel an unfinished work item")
     parser.add_argument("--sandbox", action="store_true", help="Use isolated sandbox database")
+    parser.add_argument("--department", default="General", help="Department for a new work item")
+    parser.add_argument("--description", default="Task created for the company sandbox.")
+    parser.add_argument("--priority", choices=("LOW", "NORMAL", "HIGH", "URGENT"), default="NORMAL")
+    parser.add_argument("--due-hours", type=float, help="Optional due interval from current simulation time")
+    parser.add_argument("--result", default="Completed in the controlled company sandbox.")
+    parser.add_argument("--reason", default="Cancelled in the controlled company sandbox.")
     args = parser.parse_args()
 
+    sandbox_mode = (
+        args.sandbox_seed_registries
+        or args.sandbox_company_report
+        or args.sandbox_run_days is not None
+        or args.sandbox_list_work_items
+        or args.sandbox_create_work_item is not None
+        or args.sandbox_assign_work_item is not None
+        or args.sandbox_start_work_item is not None
+        or args.sandbox_complete_work_item is not None
+        or args.sandbox_cancel_work_item is not None
+        or args.sandbox_step_hours is not None
+        or args.sandbox_step_days is not None
+    )
+    use_sandbox = args.sandbox or sandbox_mode
+
     try:
-        use_sandbox = args.sandbox or args.sandbox_step_hours is not None or args.sandbox_step_days is not None or args.sandbox_seed_registries
         engine = SimulationEngine(args.root, sandbox=use_sandbox)
         if args.status:
             result = engine.status()
@@ -32,9 +66,42 @@ def main() -> int:
             result = seed_registry_snapshot(engine)
         elif args.sandbox_step_hours is not None:
             result = engine.advance_time(hours=args.sandbox_step_hours)
-        else:
+        elif args.sandbox_step_days is not None:
             result = engine.advance_time(days=args.sandbox_step_days)
-        print(json.dumps(result, ensure_ascii=False, indent=2))
+        else:
+            company = CompanySimulator(engine)
+            if args.sandbox_company_report:
+                result = company.report()
+            elif args.sandbox_run_days is not None:
+                result = company.run_days(args.sandbox_run_days)
+            elif args.sandbox_list_work_items:
+                result = {"work_items": company.list_work_items()}
+            elif args.sandbox_create_work_item is not None:
+                organization_id, title = args.sandbox_create_work_item
+                due_at = None
+                if args.due_hours is not None:
+                    if args.due_hours <= 0:
+                        raise SimulationError("--due-hours must be positive.")
+                    due_at = utc_iso(engine.simulation_time + timedelta(hours=args.due_hours))
+                result = company.create_work_item(
+                    organization_id,
+                    title,
+                    args.description,
+                    args.department,
+                    priority=args.priority,
+                    due_at=due_at,
+                )
+            elif args.sandbox_assign_work_item is not None:
+                work_item_id, agent_id = args.sandbox_assign_work_item
+                result = company.assign_work_item(work_item_id, agent_id)
+            elif args.sandbox_start_work_item is not None:
+                result = company.start_work_item(args.sandbox_start_work_item)
+            elif args.sandbox_complete_work_item is not None:
+                work_item_id, agent_id = args.sandbox_complete_work_item
+                result = company.complete_work_item(work_item_id, agent_id, args.result)
+            else:
+                result = company.cancel_work_item(args.sandbox_cancel_work_item, args.reason)
+        _json(result)
         return 0
     except (SimulationError, IntegrityError, OSError, ValueError) as exc:
         print(f"SIMULATION ERROR: {exc}")

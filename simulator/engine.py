@@ -303,6 +303,23 @@ class SimulationEngine:
             self.store.save_snapshot(event.sequence, self.state, event.event_hash)
         return event
 
+    def record_domain_event(
+        self,
+        event_type: str,
+        payload: dict[str, Any],
+        occurred_at: datetime | str | None = None,
+    ) -> StoredEvent:
+        self._ensure_running()
+        if not isinstance(event_type, str) or not re.fullmatch(
+            r"company\.[a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*)*", event_type
+        ):
+            raise SimulationError("Only namespaced company-domain event types are accepted.")
+        if event_type in _RESERVED_EVENT_TYPES:
+            raise SimulationError("Reserved simulation event type.")
+        if not isinstance(payload, dict):
+            raise SimulationError("Domain event payload must be an object.")
+        return self._record(event_type, payload, occurred_at)
+
     def _ensure_running(self) -> None:
         if self.sandbox:
             return

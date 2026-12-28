@@ -1,57 +1,75 @@
 # AI Society Simulator
 
-**Status: deterministic engine implemented; world runtime remains STOPPED by default.**
+**Status: deterministic simulation engine and sandbox company workflows implemented; official world remains STOPPED.**
 
 This module is the simulation engine for AI Society. It is separate from Agent Manager v2 and from the user's Orzeł game project. The engine is deterministic and can be tested without an LLM.
 
-## Current engine features
+## Current engine
 
 - UTC simulation clock with monotonic time advancement;
 - SQLite event store using WAL and transactional appends;
 - append-only event log protected by database triggers;
 - SHA-256 hash chain with a full integrity verifier;
-- entity creation, updates, status changes and archiving;
-- persistent scheduled events, cancellation and chronological execution;
 - state reconstruction by replaying the complete event history;
-- periodic state snapshots linked to the exact event hash;
-- separate sandbox database that can run while the official world stays stopped.
+- scheduled event execution, cancellation and failure recording;
+- entity creation, updates, status changes and archiving;
+- periodic snapshots linked to the exact event hash.
 
-Domain events that do not yet have a dedicated subsystem are recorded as immutable facts. They do not directly alter HR, legal status, account balances, currency supply, government or organization registries. Domain modules will add explicit reducers and validations as they are implemented.
+## Company simulation layer
 
-## Run
+- read-only import of organizations, Society identities, HR employment rows and position rows into the local sandbox;
+- company workforce summaries by employment status and department;
+- open vacancy counts and per-company staffing summaries;
+- work-item creation, assignment, start, completion and cancellation;
+- assignment restricted to existing active HR employment;
+- starting work restricted to enabled organizations and runtime-verified agents;
+- daily company cycles with an auditable operational summary;
+- overdue work-item reporting.
+
+The company simulator does not start LLM agents, write HR or Society registers, activate organizations, post financial transactions, create SRT, charge maintenance fees or pay wages. Rates for maintenance and minimum wage remain undefined, and the financial ledger stays untouched.
+
+## Run the sandbox
 
 From the repository root:
 
-    python -m simulator --status
-    python -m simulator --audit
     python -m simulator --sandbox-seed-registries
-    python -m simulator --sandbox-step-hours 6
-    python -m simulator --status --sandbox
+    python -m simulator --sandbox-company-report
+    python -m simulator --sandbox-run-days 1
+    python -m simulator --sandbox-list-work-items
+    python -m simulator --audit --sandbox
 
-The sandbox database is stored under the ignored local directory agent_manager_data/simulator/sandbox.sqlite3. The --sandbox-seed-registries command imports only public identity and organization metadata from the existing CSV registries; it does not read personal-memory files or modify any tracked registry. Sandbox commands do not update core/WORLD_CONFIG.json.
+Create and assign a work item:
 
-The normal world database is agent_manager_data/simulator/world.sqlite3. Advancing it requires runtime_status to be explicitly set to RUNNING. The engine never changes this setting itself and never starts automatically.
+    python -m simulator --sandbox-create-work-item AI-CORPO-000 "Prepare onboarding checklist" --department HR --description "Prepare and review the onboarding checklist for future employees." --priority HIGH --due-hours 48
+    python -m simulator --sandbox-assign-work-item WORK_ITEM_ID GPT-6-HR-001
+
+Starting a work item requires a verified runtime identity. An unverified employee can be assigned a work item for planning, but cannot start execution. Completion requires the same assigned and still-verified agent.
+
+The sandbox database is stored under the ignored local directory agent_manager_data/simulator/sandbox.sqlite3. Registry import only reads tracked metadata and does not change any tracked files. Sandbox time and company events never update core/WORLD_CONFIG.json.
+
+## Official world
+
+The normal world database is agent_manager_data/simulator/world.sqlite3. Advancing it requires runtime_status to be explicitly RUNNING. The engine never changes this setting and never starts automatically. A sandbox database is physically separate from the official world database.
 
 ## Python API
 
     from pathlib import Path
-    from datetime import timedelta
-    from simulator import SimulationEngine
+    from simulator import CompanySimulator, SimulationEngine
 
     engine = SimulationEngine(Path.cwd(), sandbox=True)
-    engine.create_entity("ORG-TEST", "organization", {"name": "Test organization"})
-    engine.schedule(
-        "entity.status_changed",
-        {"entity_id": "ORG-TEST", "status": "PAUSED"},
-        engine.simulation_time + timedelta(hours=2),
+    companies = CompanySimulator(engine)
+    item = companies.create_work_item(
+        "AI-CORPO-000",
+        "Review internal documentation",
+        "Review the current onboarding documentation and report missing steps.",
+        "HR",
     )
-    engine.advance_time(hours=3)
-    print(engine.audit())
+    print(companies.report())
 
-All persisted timestamps are UTC ISO-8601. Monetary values are not represented by this core; future economy operations must use the existing integer-cent, double-entry ledger and explicit authorization rules.
+All timestamps are UTC ISO-8601. Monetary values are not represented in this layer; future economy operations must use the existing integer-cent double-entry ledger and explicit authorization rules.
 
 ## Tests
 
-    python -m unittest tests.test_simulator_engine -v
+    python -m unittest tests.test_simulator_engine tests.test_simulator_companies -v
 
-Tests use temporary databases and do not call model APIs or touch the live world state.
+Tests use temporary databases and do not call model APIs, start agents, touch HR files or modify the official world state.
