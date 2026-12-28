@@ -18,7 +18,7 @@ MAX_CHANGE_BYTES = 250000
 PROTECTED_PREFIXES = (
     "personal_memory/", "agent_manager_data/", "agent_manager_v2/",
     "society/", "core/", "shared/", "government/", "economy/",
-    "banking/", "politics/", "communication/", ".github/workflows/",
+    "banking/", "politics/", "communication/", "simulator_development/", ".github/workflows/",
 )
 PROTECTED_EXACT = {
     "organizations/registry.csv",
