@@ -13,6 +13,9 @@ from .write_api import PlannedFileChange, WritePlan
 OPERATION_LEDGER_PATH = "audit/DOMAIN_OPERATIONS.jsonl"
 AUDIT_LOG_PATH = "audit/DOMAIN_EVENTS.jsonl"
 
+MAX_FILE_BYTES = 250_000
+MAX_TOTAL_BYTES = 1_000_000
+
 _DOMAIN_PATHS = {
     "CREATE_APPLICATION": {"society/applications/APPLICATIONS.csv"},
     "UPDATE_APPLICATION_STATUS": {"society/applications/APPLICATIONS.csv"},
@@ -106,6 +109,11 @@ class GitHubDataAdapter:
         files = dict(changes)
         files[OPERATION_LEDGER_PATH] = operation_ledger
         files[AUDIT_LOG_PATH] = audit_log
+        sizes = {path: len(content.encode("utf-8")) for path, content in files.items()}
+        if any(size > MAX_FILE_BYTES for size in sizes.values()):
+            raise ValueError("A domain write file exceeds the configured size limit.")
+        if sum(sizes.values()) > MAX_TOTAL_BYTES:
+            raise ValueError("The complete domain commit exceeds the configured size limit.")
 
         prefix = f"/repos/{self._owner}/{self._repo}"
         encoded_branch = urllib.parse.quote(self._branch, safe="")
