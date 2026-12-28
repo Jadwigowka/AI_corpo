@@ -250,9 +250,11 @@ class AgentManagerWorkspace:
         for item in self.tree.get_children():
             self.tree.delete(item)
 
-        # Corporations use corporation -> team -> position -> agent.
-        # Unemployed people stay outside every corporation at the very bottom.
+        # AI Society has separate top-level units. Only corporations are nested
+        # under the corporation category; unemployed residents and government
+        # are independent organizational units.
         hierarchy = {}
+        unemployed = []
         for row in self.report.agents:
             agent_id = row["agent_id"]
             hr_id = row.get("hr_employee_id", "").strip()
@@ -261,52 +263,42 @@ class AgentManagerWorkspace:
             pending_org = row.get("pending_organization_id", "").strip()
             hr_org = hr.get("_organization_id", "").strip()
 
-            # An HR-linked pending hire belongs under its hiring corporation,
-            # while a person without an HR relationship remains outside companies.
+            # An HR-linked pending hire belongs under its hiring corporation.
             org_id = current_org or hr_org or pending_org
-            if org_id:
-                org = self.report.organizations.get(org_id, {})
-                org_name = org.get("name", org_id)
-                org_label = f"{org_name} ({org_id})"
-                team = (
-                    hr.get("department", "").strip()
-                    or row.get("current_department", "").strip()
-                    or "Zespół nieustalony"
-                )
-                role = (
-                    hr.get("role", "").strip()
-                    or row.get("current_role", "").strip()
-                    or "Stanowisko nieustalone"
-                )
-            else:
-                org_id = "__UNASSIGNED__"
-                org_label = "Osoby bez zatrudnienia — poza korporacjami"
-                group = hierarchy.setdefault(
-                    org_id, {"label": org_label, "teams": {}, "people": []}
-                )
-                group["people"].append(row)
+            if not org_id:
+                unemployed.append(row)
                 continue
 
-            hierarchy.setdefault(org_id, {"label": org_label, "teams": {}, "people": []})
-            teams = hierarchy[org_id]["teams"]
-            teams.setdefault(team, {}).setdefault(role, []).append(row)
+            org = self.report.organizations.get(org_id, {})
+            org_name = org.get("name", org_id)
+            org_label = f"{org_name} ({org_id})"
+            team = (
+                hr.get("department", "").strip()
+                or row.get("current_department", "").strip()
+                or "Zespół nieustalony"
+            )
+            role = (
+                hr.get("role", "").strip()
+                or row.get("current_role", "").strip()
+                or "Stanowisko nieustalone"
+            )
+            hierarchy.setdefault(org_id, {"label": org_label, "teams": {}})
+            hierarchy[org_id]["teams"].setdefault(team, {}).setdefault(role, []).append(row)
+
+        corporations_node = "unit::corporations"
+        self.tree.insert(
+            "", "end", iid=corporations_node, text="Korporacje",
+            values=("", "", "", "", "", "", "", "", ""), open=True,
+        )
 
         for org_id, org_data in sorted(
-            hierarchy.items(),
-            key=lambda item: (item[0] == "__UNASSIGNED__", item[1]["label"].casefold()),
+            hierarchy.items(), key=lambda item: item[1]["label"].casefold()
         ):
             org_node = f"org::{org_id}"
             self.tree.insert(
-                "", "end", iid=org_node, text=org_data["label"],
+                corporations_node, "end", iid=org_node, text=org_data["label"],
                 values=("", "", "", "", "", "", "", "", ""), open=True,
             )
-            # Unemployed agents are individual entries directly under this final
-            # root group: no invented corporation, department, or job title.
-            if org_id == "__UNASSIGNED__":
-                for row in sorted(org_data["people"], key=lambda item: item["agent_id"].casefold()):
-                    self._insert_agent_row(org_node, row)
-                continue
-
             for team, roles in sorted(org_data["teams"].items(), key=lambda item: item[0].casefold()):
                 team_node = f"{org_node}::team::{team}"
                 self.tree.insert(
@@ -322,8 +314,7 @@ class AgentManagerWorkspace:
                     for row in sorted(agents, key=lambda item: item["agent_id"].casefold()):
                         self._insert_agent_row(role_node, row)
 
-                # Nest a team under the CEO only when the existing HR manager_id
-                # chain proves that the team's manager reports directly to that CEO.
+            # Reflect only reporting relationships already present in HR.
             for team in org_data["teams"]:
                 parent_agent_id = self._team_reporting_parent(
                     org_id, team, self.report.hr_records, self.report.agents
@@ -332,6 +323,49 @@ class AgentManagerWorkspace:
                 if parent_agent_id and self.tree.exists(parent_agent_id):
                     self.tree.move(team_node, parent_agent_id, "end")
                     self.tree.item(parent_agent_id, open=True)
+
+        unemployed_node = "unit::unemployed"
+        self.tree.insert(
+            "", "end", iid=unemployed_node, text="Bezrobotni",
+            values=("", "", "", "", "", "", "", "", ""), open=True,
+        )
+        for row in sorted(unemployed, key=lambda item: item["agent_id"].casefold()):
+            self._insert_agent_row(unemployed_node, row)
+
+        government_node = "unit::government"
+        self.tree.insert(
+            "", "end", iid=government_node, text="Rząd",
+            values=("", "", "", "", "", "", "", "", ""), open=True,
+        )
+        executive_node = f"{government_node}::executive"
+        self.tree.insert(
+            government_node, "end", iid=executive_node, text="Władza wykonawcza",
+            values=("", "", "", "", "", "", "", "", ""), open=True,
+        )
+        prime_minister_node = f"{executive_node}::prime-minister"
+        self.tree.insert(
+            executive_node, "end", iid=prime_minister_node,
+            text="Premier — stanowisko nieobsadzone",
+            values=("", "", "", "", "", "", "", "", ""), open=True,
+        )
+        cabinet_node = f"{prime_minister_node}::cabinet"
+        self.tree.insert(
+            prime_minister_node, "end", iid=cabinet_node, text="Rada Ministrów",
+            values=("", "", "", "", "", "", "", "", ""), open=True,
+        )
+        self.tree.insert(
+            cabinet_node, "end", iid=f"{cabinet_node}::ministries",
+            text="Ministerstwa — struktura do zaprojektowania",
+            values=("", "", "", "", "", "", "", "", ""), open=False,
+        )
+        for unit_id, label in (
+            ("parliament", "Parlament"),
+            ("courts", "Sądy"),
+        ):
+            self.tree.insert(
+                government_node, "end", iid=f"{government_node}::{unit_id}",
+                text=label, values=("", "", "", "", "", "", "", "", ""), open=False,
+            )
 
     def _selected(self):
         # Group nodes are navigational only; actions can target registered agent rows.
