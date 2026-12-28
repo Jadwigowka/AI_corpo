@@ -42,6 +42,10 @@ The legacy root-level `agent_manager.py` remains disabled. Use the v2 package an
 
 Candidate creation/removal remains disabled. HR and Society registry writes are not part of this manager.
 
+## Domain write API
+
+The proposed write boundary and its safety requirements are documented in [WRITE_API_DESIGN.md](WRITE_API_DESIGN.md). This is a design document only: current domain registries remain read-only, and no HR, Society, recruitment or finance writes are enabled.
+
 ## Run
 
 From the repository root:
