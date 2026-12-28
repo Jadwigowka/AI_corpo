@@ -74,6 +74,20 @@ class SocietyOrganizationAuditTests(unittest.TestCase):
             root=Path(tmp); data=self.make_root(root); data[1]["ORG-001"]["profile_path"]="../outside.md"
             result=self.audit(root,data); self.assertTrue(any("profile_path is unsafe" in x for x in result.errors))
 
+    def test_unsafe_organization_id_fails(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp); data=self.make_root(root)
+            data[1]["../../OUTSIDE"] = data[1].pop("ORG-001")
+            result=self.audit(root,data)
+            self.assertTrue(any("unsafe organization ID" in x for x in result.errors))
+
+    def test_unregistered_hr_organization_fails(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp); data=self.make_root(root)
+            data[2]["EMP-001"]["_organization_id"]="MISSING-ORG"
+            result=self.audit(root,data)
+            self.assertTrue(any("unregistered organization" in x for x in result.errors))
+
     def test_provisional_occupant_is_warning_not_error(self):
         with tempfile.TemporaryDirectory() as tmp:
             root=Path(tmp); data=self.make_root(root)
