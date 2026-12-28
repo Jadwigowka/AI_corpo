@@ -60,7 +60,10 @@ class ManualChatStore:
             return []
         try:
             data = json.loads(path.read_text(encoding="utf-8"))
-            if data.get("agent_id") != agent_id or data.get("chat_id") != chat_id:
+            # v1 manual-chat files used employee_id; accept that legacy field
+            # while all newly saved v2 files use agent_id.
+            stored_agent_id = data.get("agent_id", data.get("employee_id"))
+            if stored_agent_id != agent_id or data.get("chat_id") != chat_id:
                 raise SessionError("Chat identity mismatch.")
             messages = data.get("messages", [])
             return [
