@@ -11,8 +11,10 @@ This is a new implementation. The legacy root-level \`agent_manager.py\` remains
 - CLI modes: \`--audit\`, \`--list\`, \`--dry-run\`.
 - Local append-only messaging service with DIRECT, INTERNAL, OFFICIAL and PUBLIC message types.
 - Inbox and sent-message retrieval, recipient validation, organization-boundary checks, reply threading and default-off communication.
-- Identity-bound AgentMailbox facade so an integrated runtime can bind the sender ID outside model-generated text.
-- Unit tests for registry validation and messaging behavior.
+- Identity-bound AgentMailbox facade; runtime mailbox binding now requires `runtime_status=verified`.
+- Read-only `AgentRuntimeGateway` that assembles one verified agent's profile, personal-memory context and inbox without executing a model.
+- Administrator desktop message center (Tkinter) for inbox review and controlled message dispatch.
+- Unit tests for registry validation, messaging behavior and runtime identity gates.
 
 ## Run locally
 
@@ -44,7 +46,10 @@ python -m agent_manager_v2 --send --enable-communication \
   --subject "Question" --body "Can you review this proposal?"
 
 # Read one recipient's inbox
-python -m agent_manager_v2 --inbox AGENT-002
+python -m agent_manager_v2 --inbox AGENT-002 --enable-communication
+
+# Open the desktop message center
+python -m agent_manager_v2 --gui --enable-communication
 \`\`\`
 
 Message types:
@@ -53,9 +58,9 @@ Message types:
 - OFFICIAL — explicitly addressed cross-organization correspondence.
 - PUBLIC — broadcast to all IDs in the global Society registry.
 
-Messages are append-only. Current implementation records SENT when the local message is persisted. It does not claim DELIVERED or READ, and it does not yet implement read receipts, attachments, message editing, deletion or a GUI.
+Messages are append-only. Current implementation records SENT when the local message is persisted. It does not claim DELIVERED or READ, and it does not yet implement read receipts, attachments, message editing or deletion. The Tkinter GUI is an administrator-operated message center, not an agent chat interface.
 
-Communication is disabled unless explicitly enabled for the command/service. The service is a local foundation; it is not yet integrated into an active model runtime. The sender ID must be supplied by a trusted manager context when integrated with agents; never trust an LLM-generated sender ID.
+Communication is disabled unless explicitly enabled for the command/service. `AgentRuntimeGateway` is a read-only integration boundary: it only builds a context for an agent whose identity is marked `verified`; it does not call a model or launch a process. `AgentMailbox` enforces the same verification requirement. The administrator CLI/GUI can still dispatch a message on behalf of a selected registered ID; this is an administrative action, not proof that the agent itself sent it.
 
 ## Privacy and security limits
 
@@ -65,12 +70,14 @@ Communication is disabled unless explicitly enabled for the command/service. The
 - The current service rejects SECRET/CONFIDENTIAL classifications and obvious credential patterns.
 - GitHub remains the versioned source for public project data, not a private messaging database.
 - No agent is launched by this implementation. No model API is called.
+- The current desktop window is for agent-to-agent messaging only; AI-powered manual chats still require the provider router and are not implemented.
 - The world configuration remains authoritative: STOPPED runtime, no autostart, inactive finance and currency issuance.
 
 ## Not implemented yet
 
 - Model-provider router and model API calls.
-- Agent execution, scheduler, global STOP coordination and GUI.
+- Model-provider router and model API calls.
+- Agent execution, scheduler and global STOP coordination.
 - Persistent manual-chat UI and per-agent provider configuration.
 - Cryptographic identity, OS-level mailbox isolation and encrypted storage.
 - Delivery/read receipts and attachment support.
