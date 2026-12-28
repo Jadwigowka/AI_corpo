@@ -7,6 +7,7 @@ from typing import Mapping
 
 from .authorization import AuthenticatedActor, AuthorizationPolicy
 from .domain_validation import validate_application_registries
+from .employment_validation import validate_hired_employment_consistency
 from .github_data_adapter import (
     AUDIT_LOG_PATH,
     OPERATION_LEDGER_PATH,
@@ -83,7 +84,8 @@ class DomainWriteService:
         plan = self._planner.build_plan(command, snapshot, proposed_files)
         complete_files = dict(snapshot.files)
         complete_files.update(proposed_files)
-        validate_application_registries(complete_files)
+        validate_application_registries(complete_files, allow_hired=True)
+        validate_hired_employment_consistency(complete_files)
         return plan
 
     def execute(
