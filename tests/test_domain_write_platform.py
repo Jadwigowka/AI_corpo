@@ -26,6 +26,7 @@ from agent_manager_v2.github_data_adapter import (
     AUDIT_LOG_PATH,
     OPERATION_LEDGER_PATH,
     GitHubDataAdapter,
+    GitHubWriteConflict,
 )
 from agent_manager_v2.operation_ledger import (
     OperationLedger,
@@ -71,11 +72,12 @@ class FakeTransport:
     def __init__(self):
         self.calls = []
         self.tree_entries = None
+        self.branch_sha = HEAD
 
     def request(self, method, path, payload=None):
         self.calls.append((method, path, payload))
         if method == "GET" and "/git/ref/" in path:
-            return {"object": {"sha": HEAD}}
+            return {"object": {"sha": self.branch_sha}}
         if method == "GET" and "/git/commits/" in path:
             return {"tree": {"sha": "b" * 40}}
         if method == "POST" and path.endswith("/git/blobs"):
@@ -204,6 +206,19 @@ class GitHubDataAdapterTests(unittest.TestCase):
         )
         self.assertEqual(transport.calls[-1][0], "PATCH")
         self.assertIs(transport.calls[-1][2]["force"], False)
+
+    def test_rejects_stale_branch_head_before_creating_blobs(self):
+        transport = FakeTransport()
+        transport.branch_sha = "f" * 40
+        adapter = GitHubDataAdapter(transport, "Jadwigowka/AI_corpo", "main")
+        plan = DomainWritePlanner().build_plan(
+            make_command(),
+            DomainSnapshot(HEAD, {APPLICATIONS_PATH: APP_HEADER}, {}),
+            {APPLICATIONS_PATH: APP_HEADER + "APP-1,AGENT-1,AI-CORPO-000,,POS-1,Engineer,,DRAFT,,,,,,,\\n"},
+        )
+        with self.assertRaises(GitHubWriteConflict):
+            adapter.commit(plan, operation_ledger="", audit_log="")
+        self.assertEqual(len(transport.calls), 1)
 
     def test_rejects_unauthorized_path_before_network_calls(self):
         transport = FakeTransport()
