@@ -54,7 +54,19 @@ class AgentManagerWorkspace:
     def _build(self):
         outer = ttk.Frame(self.root, padding=10)
         outer.pack(fill="both", expand=True)
-        ttk.Label(outer, text="AI SOCIETY — AGENT MANAGER v2", font=("TkDefaultFont", 17, "bold")).pack(anchor="w")
+        header = ttk.Frame(outer)
+        header.pack(fill="x")
+        ttk.Label(
+            header,
+            text="AI SOCIETY — AGENT MANAGER v2",
+            font=("TkDefaultFont", 17, "bold"),
+        ).pack(side="left")
+        self.mail_button = ttk.Button(
+            header,
+            text="Otwórz pocztę agentów",
+            command=self._open_mail,
+        )
+        self.mail_button.pack(side="right", padx=(8, 0))
         linked_hr_ids = {row.get("hr_employee_id", "").strip() for row in self.report.agents if row.get("hr_employee_id", "").strip()}
         unlinked_hr_count = len(set(self.report.hr_records) - linked_hr_ids)
         ttk.Label(
@@ -74,7 +86,6 @@ class AgentManagerWorkspace:
         tabs.add(self.control_tab, text="Control Center")
         tabs.add(self.domain_tab, text="Rejestry i operacje")
         tabs.add(self.development_tab, text="Rozwój symulatora")
-        ttk.Button(outer, text="Otwórz pocztę agentów", command=self._open_mail).pack(anchor="e", pady=(6, 0))
         self._build_control()
         self._build_domain_tab()
         self._build_development_tab()
