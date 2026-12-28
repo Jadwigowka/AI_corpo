@@ -309,3 +309,207 @@ def build_hire_command(
         },
     )
     return command, proposed
+
+
+
+@dataclass(frozen=True, slots=True)
+class StartEmploymentInput:
+    agent_id: str
+    organization_id: str
+    effective_date: str
+    confirmed_by: str
+    confirmation_reference: str
+    notes: str = ""
+
+
+def create_employment_start_proposal(
+    files: Mapping[str, str],
+    item: StartEmploymentInput,
+) -> dict[str, str]:
+    """Prepare a pending-start confirmation. It does not activate the agent runtime."""
+    if not _ID.fullmatch(item.agent_id):
+        raise EmploymentCommandError("A valid agent_id is required.")
+    if not _ORG_ID.fullmatch(item.organization_id):
+        raise EmploymentCommandError("A valid organization_id is required.")
+    effective_date = _required_date(item.effective_date, "effective_date")
+    if not item.confirmed_by.strip() or not item.confirmation_reference.strip():
+        raise EmploymentCommandError("Start confirmation requires an approver and a reference.")
+
+    employees_path = f"organizations/corporations/{item.organization_id}/HR/pracownicy.csv"
+    positions_path = f"organizations/corporations/{item.organization_id}/HR/stanowiska.csv"
+    required_paths = (
+        SOCIETY_REGISTRY_PATH,
+        ORGANIZATIONS_REGISTRY_PATH,
+        employees_path,
+        positions_path,
+    )
+    missing = [path for path in required_paths if path not in files]
+    if missing:
+        raise EmploymentCommandError("Snapshot is missing required files: " + ", ".join(missing))
+
+    agents = _read_csv(SOCIETY_REGISTRY_PATH, files[SOCIETY_REGISTRY_PATH], SOCIETY_FIELDS)
+    organizations = _read_csv(
+        ORGANIZATIONS_REGISTRY_PATH,
+        files[ORGANIZATIONS_REGISTRY_PATH],
+        ORGANIZATION_FIELDS,
+    )
+    employees = _read_csv(employees_path, files[employees_path], HR_EMPLOYEE_FIELDS)
+    positions = _read_csv(positions_path, files[positions_path], HR_POSITION_FIELDS)
+
+    agent = next((row for row in agents if row["agent_id"] == item.agent_id), None)
+    if agent is None:
+        raise EmploymentCommandError("Agent does not exist in Society.")
+    if (
+        agent["social_status"] != "resident"
+        or agent["employment_status"] != "accepted_pending_start"
+        or agent["current_organization_id"]
+        or agent["pending_organization_id"] != item.organization_id
+    ):
+        raise EmploymentCommandError("Agent is not in the accepted-pending-start state for this organization.")
+    employee_id = agent["hr_employee_id"].strip()
+    if not employee_id:
+        raise EmploymentCommandError("Society record has no HR employee link.")
+    employee = next((row for row in employees if row["employee_id"] == employee_id), None)
+    if employee is None:
+        raise EmploymentCommandError("Linked HR employee does not exist.")
+    if employee["employment_status"] != "accepted_pending_start":
+        raise EmploymentCommandError("HR employee is not in accepted_pending_start state.")
+    if employee["verification_status"] not in {"accepted", "employment_pending_start"}:
+        raise EmploymentCommandError("HR employee lacks an accepted pending-start verification.")
+    start_date = _required_date(employee["start_date"], "HR start_date")
+    if start_date > effective_date:
+        raise EmploymentCommandError("The scheduled start date has not arrived.")
+    if any(
+        marker in employee["notes"]
+        for marker in ("start_confirmed_on=", "start_confirmation_reference=", "start_confirmed_by=")
+    ):
+        raise EmploymentCommandError("This HR employee already contains start-confirmation metadata.")
+
+    organization = next(
+        (row for row in organizations if row["organization_id"] == item.organization_id),
+        None,
+    )
+    if organization is None or organization["type"] != "CORPORATION" or organization["status"] not in {"EXISTING", "ACTIVE"}:
+        raise EmploymentCommandError("Target organization must be a registered operational corporation.")
+
+    manager_id = employee["manager_id"]
+    if not manager_id or manager_id == employee_id:
+        raise EmploymentCommandError("A valid manager must already be assigned before start confirmation.")
+    if manager_id != "BOARD":
+        manager = next((row for row in employees if row["employee_id"] == manager_id), None)
+        if manager is None or manager["employment_status"] not in {
+            "active_working_assignment", "role_recorded_launch_unverified"
+        }:
+            raise EmploymentCommandError("Assigned manager does not have an active HR assignment.")
+
+    matching_positions = [
+        row for row in positions
+        if row["role"] == employee["role"] and row["department"] == employee["department"]
+        and row["occupancy_status"] == f"obsadzone_wstepnie:{employee_id}"
+    ]
+    if len(matching_positions) != 1:
+        raise EmploymentCommandError("A single provisional position matching this employee must exist.")
+    position = matching_positions[0]
+    if position["verification_status"] not in {"do_potwierdzenia", "employment_pending_start"}:
+        raise EmploymentCommandError("Position does not have a recognized pending-start verification state.")
+
+    employee["employment_status"] = "active_working_assignment"
+    employee["verification_status"] = "employment_confirmed"
+    confirmation_markers = (
+        f"start_confirmed_on={item.effective_date}",
+        f"start_confirmation_reference={item.confirmation_reference.strip()}",
+        f"start_confirmed_by={item.confirmed_by.strip()}",
+    )
+    employee["notes"] = ";".join(
+        part for part in (employee["notes"].strip(), *confirmation_markers, item.notes.strip()) if part
+    )
+
+    agent.update({
+        "employment_status": "active_working_assignment",
+        "current_organization_id": item.organization_id,
+        "pending_organization_id": "",
+        "current_department": employee["department"],
+        "current_role": employee["role"],
+        "manager_id": employee["manager_id"],
+        "source_reference": (
+            agent["source_reference"].strip()
+            + f"; employment start confirmed:{item.confirmation_reference.strip()}"
+        ).strip("; "),
+    })
+
+    position["occupancy_status"] = f"occupied:{employee_id}"
+    position["verification_status"] = "employment_confirmed"
+    position["notes"] = (
+        position["notes"].strip()
+        + f" Start confirmed {item.effective_date}; reference {item.confirmation_reference.strip()}."
+    ).strip()
+
+    proposed = {
+        SOCIETY_REGISTRY_PATH: _write_csv(agents, SOCIETY_FIELDS),
+        employees_path: _write_csv(employees, HR_EMPLOYEE_FIELDS),
+        positions_path: _write_csv(positions, HR_POSITION_FIELDS),
+    }
+    complete = dict(files)
+    complete.update(proposed)
+    validate_hired_employment_consistency(complete)
+    return proposed
+
+
+def build_employment_start_command(
+    snapshot: DomainSnapshot,
+    item: StartEmploymentInput,
+    actor: AuthenticatedActor,
+    *,
+    operation_id: str,
+    reason: str,
+) -> tuple[DomainCommand, dict[str, str]]:
+    """Bind the employment-start confirmation to one snapshot and actor."""
+    if actor.organization_id != item.organization_id:
+        raise EmploymentCommandError("Authenticated actor must belong to the employing organization.")
+    if actor.actor_id != item.confirmed_by:
+        raise EmploymentCommandError("Start approver must match the authenticated actor.")
+
+    proposed = create_employment_start_proposal(snapshot.files, item)
+    agent = next(
+        row for row in _read_csv(
+            SOCIETY_REGISTRY_PATH, snapshot.files[SOCIETY_REGISTRY_PATH], SOCIETY_FIELDS
+        )
+        if row["agent_id"] == item.agent_id
+    )
+    employee_id = agent["hr_employee_id"]
+    employees_path = f"organizations/corporations/{item.organization_id}/HR/pracownicy.csv"
+    positions_path = f"organizations/corporations/{item.organization_id}/HR/stanowiska.csv"
+    employee = next(
+        row for row in _read_csv(employees_path, snapshot.files[employees_path], HR_EMPLOYEE_FIELDS)
+        if row["employee_id"] == employee_id
+    )
+    positions = _read_csv(positions_path, snapshot.files[positions_path], HR_POSITION_FIELDS)
+    position = next(
+        row for row in positions
+        if row["role"] == employee["role"]
+        and row["department"] == employee["department"]
+        and row["occupancy_status"] == f"obsadzone_wstepnie:{employee_id}"
+    )
+    expected_keys = (
+        f"agent:{item.agent_id}",
+        f"employee:{item.organization_id}:{employee_id}",
+        f"position:{item.organization_id}:{position['position_id']}",
+    )
+    missing = [key for key in expected_keys if key not in snapshot.record_versions]
+    if missing:
+        raise EmploymentCommandError(
+            "Snapshot is missing employment concurrency versions: " + ", ".join(missing)
+        )
+
+    command = DomainCommand(
+        operation_id=operation_id,
+        command_type=DomainCommandType.CONFIRM_EMPLOYMENT_START,
+        actor_id=actor.actor_id,
+        actor_organization=actor.organization_id,
+        reason=reason,
+        expected_head_sha=snapshot.commit_sha,
+        expected_record_versions={
+            key: snapshot.record_versions[key] for key in expected_keys
+        },
+    )
+    return command, proposed
