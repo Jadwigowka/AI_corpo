@@ -4,6 +4,16 @@
 
 AI Society to projekt wielopodmiotowej symulacji obejmującej państwo, gospodarkę, społeczeństwo, politykę i niezależne organizacje zarządzane przez agentów AI.
 
+## Uruchamianie Agent Managera
+
+Z głównego katalogu repozytorium:
+
+```bash
+python3 uruchom_manager.py
+```
+
+Domyślnie otwiera lokalny panel komunikacji administratora. Aby uruchomić inny tryb CLI, przekaż argumenty, np. `python3 uruchom_manager.py --audit` albo `python3 uruchom_manager.py --dry-run`. Wymagany jest Python 3.10 lub nowszy. Skrypt nie uruchamia agentów ani modeli.
+
 ## Dokumentacja
 - [Mapa architektury](architecture/ARCHITECTURE_MAP.md)
 - [Przegląd systemu](architecture/SYSTEM_OVERVIEW.md)
