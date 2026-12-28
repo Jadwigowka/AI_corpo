@@ -1018,7 +1018,8 @@ class AgentManagerWorkspace:
                 or "Stanowisko nieustalone"
             )
             hierarchy.setdefault(org_id, {"label": org_label, "teams": {}})
-            hierarchy[org_id]["teams"].setdefault(team, {}).setdefault(role, []).append(row)
+            role_group = (role, hr.get("manager_id", "").strip())
+            hierarchy[org_id]["teams"].setdefault(team, {}).setdefault(role_group, []).append(row)
 
         corporations_node = "unit::corporations"
         self.tree.insert(
@@ -1040,8 +1041,11 @@ class AgentManagerWorkspace:
                     org_node, "end", iid=team_node, text=f"Dział: {team}",
                     values=("", "", "", "", "", "", "", "", ""), open=True,
                 )
-                for role, agents in sorted(roles.items(), key=lambda item: self._position_sort_key(item[0])):
-                    role_node = f"{team_node}::role::{role}"
+                for (role, manager_hr_id), agents in sorted(
+                    roles.items(),
+                    key=lambda item: (self._position_sort_key(item[0][0]), item[0][1].casefold()),
+                ):
+                    role_node = f"{team_node}::role::{role}::manager::{manager_hr_id or 'unassigned'}"
                     self.tree.insert(
                         team_node, "end", iid=role_node, text=f"Stanowisko: {role}",
                         values=("", "", "", "", "", "", "", "", ""), open=True,
@@ -1062,11 +1066,11 @@ class AgentManagerWorkspace:
 
                 # If every employee in a position group reports to the same manager
                 # in this department, nest that position directly under the manager.
-                for role, role_agents in roles.items():
+                for (role, manager_hr_id), role_agents in roles.items():
                     manager_agent_id = self._role_reporting_parent(
                         org_id, team, role_agents, self.report.hr_records, self.report.agents
                     )
-                    role_node = f"{team_node}::role::{role}"
+                    role_node = f"{team_node}::role::{role}::manager::{manager_hr_id or 'unassigned'}"
                     if manager_agent_id and self.tree.exists(manager_agent_id):
                         self.tree.move(role_node, manager_agent_id, "end")
                         self.tree.item(manager_agent_id, open=True)
