@@ -1,6 +1,6 @@
 # Domain Write API — projekt v1
 
-**Status: DESIGN_ONLY / NIEZAIMPLEMENTOWANE.** Dokument określa wymagania dla przyszłej warstwy zapisu. Nie odblokowuje zapisów HR, Society, rekrutacji, finansów ani pamięci agentów.
+**Status: IMPLEMENTED FOUNDATION / WRITES DISABLED BY DEFAULT.** Dokument opisuje wymagania i granice warstwy zapisu. Kod obsługuje ograniczone operacje rekrutacyjne, ale nie odblokowuje HR, zatrudnienia, finansów, emisji SRT ani pamięci agentów.
 
 ## 1. Cel
 
@@ -113,3 +113,31 @@ Testy muszą używać tymczasowego repozytorium/gałęzi albo atrap transportu. 
 8. Dopiero po osobnej akceptacji: operacje HR i zatrudnienie.
 
 **Warunek końcowy:** dopóki etapy 1–6 nie przejdą testów, rejestry domenowe pozostają tylko do odczytu. Dokument nie stanowi zgody na aktywację ani na operacje finansowe.
+
+
+## 11. Stan implementacji
+
+W gałęzi `feature/domain-write-platform-v1` wdrożono:
+- niezmienne modele komend i planów oraz hash planu obejmujący ścieżki i treści zmian;
+- fail-closed authorization oparte na uwierzytelnionym kontekście i jawnych grantach;
+- walidację pełnych rejestrów aplikacji i naborów;
+- append-only operation ledger oraz dziennik audytowy;
+- odczyt spójnego snapshotu z jednego commita Git;
+- adapter Git Data API: blobs → tree → commit → non-force ref update;
+- obsługę konfliktu przez odrzucenie zapisu, bez last-write-wins;
+- kopię zapasową z SHA-256 i odtworzenie wyłącznie do pustego katalogu;
+- orkiestrację usługi z idempotentnym rozpoznawaniem ponowienia po timeout.
+
+### Granice wdrożenia
+
+1. Usługa zapisująca ma `writes_enabled=False` jako wartość domyślną. Domyślna ścieżka nie zapisuje danych.
+2. Adapter dopuszcza wyłącznie `APPLICATIONS.csv`, `RECRUITMENT_OPENINGS.csv` oraz dwa pliki audytu systemowego.
+3. Nie ma ścieżki zapisu do HR, Society employment, profili, prywatnych pamięci, konfiguracji świata ani finansów.
+4. Uwierzytelniony aktor i granty muszą pochodzić z zaufanej konfiguracji/runtime; nie wolno przyjmować roli podanej przez agenta jako dowodu uprawnień.
+5. GitHub non-force ref update odrzuca commit oparty na nieaktualnym rodzicu, gdy gałąź została przesunięta. Operacja konfliktowa wymaga ponownego odczytu i ponownej walidacji.
+6. GitHub commit jest punktem atomowego opublikowania danych domenowych, operation ledger i audit event. Samo przygotowanie blobów/tree nie zmienia gałęzi.
+7. Timeout po publikacji należy rozstrzygać przez ponowny odczyt operation ledger. Nie wolno generować nowego operation_id dla tej samej próby.
+8. Backup jest narzędziem lokalnym; automatyczne harmonogramy, kopia poza repo i test przywracania w osobnym środowisku wymagają konfiguracji operacyjnej.
+9. Nie przeprowadzono rzeczywistego testu zapisu na GitHub. Testy adaptera używają transportu zastępczego.
+
+**Ważne:** implementacja tej warstwy nie jest zgodą na uruchomienie zapisów. Przed aktywacją wymagane są zielone CI, przegląd kodu, test odtworzenia i osobna decyzja właściciela symulacji.
