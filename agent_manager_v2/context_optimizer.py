@@ -48,7 +48,7 @@ _POLICY_RE = re.compile(
     r"security|limit|owner|authority|zakaz|nie wolno|wymaga|zgoda|uprawnien)\b",
     re.IGNORECASE,
 )
-_ALLOWED_SHARED_SUFFIXES = {".md", ".txt", ".rst", ".json", ".csv", ".toml"}
+_ALLOWED_SHARED_SUFFIXES = {".md", ".txt", ".rst"}
 MAX_SHARED_DOCUMENTS = 60
 MAX_SHARED_DOCUMENT_BYTES = 1_000_000
 
@@ -212,6 +212,8 @@ def load_shared_document_sources(
                     if item.is_file() and item.suffix.lower() in _ALLOWED_SHARED_SUFFIXES
                 )
             elif resolved.is_file():
+                if resolved.suffix and resolved.suffix.lower() not in _ALLOWED_SHARED_SUFFIXES:
+                    continue
                 files = [resolved]
             else:
                 continue
