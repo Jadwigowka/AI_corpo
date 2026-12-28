@@ -82,7 +82,9 @@ class AgentManagerWorkspace:
         frame = ttk.LabelFrame(self.control_tab, text="Registered agents — select one or more", padding=6)
         frame.pack(fill="both", expand=True, pady=8)
         columns = ("agent_id", "hr_id", "role", "department", "employment", "runtime", "organization", "model", "activity")
-        self.tree = ttk.Treeview(frame, columns=columns, show="headings", selectmode="extended")
+        self.tree = ttk.Treeview(frame, columns=columns, show="tree headings", selectmode="extended")
+        self.tree.heading("#0", text="Korporacja / zespół / stanowisko / agent")
+        self.tree.column("#0", width=390, minwidth=260, anchor="w")
         specs = {
             "agent_id": ("Agent ID", 155), "hr_id": ("HR employee ID", 125),
             "role": ("Role", 190), "department": ("Department", 115),
@@ -157,29 +159,122 @@ class AgentManagerWorkspace:
             self.assignments.clear_employee(agent_id)
         self._refresh()
 
+    @staticmethod
+    def _position_sort_key(role: str):
+        value = role.casefold()
+        if "chief executive" in value or value == "ceo":
+            rank = 0
+        elif "chair" in value or "board director" in value:
+            rank = 1
+        elif "vice president" in value or "director" in value:
+            rank = 2
+        elif "manager" in value or "head of" in value:
+            rank = 3
+        elif "high level executive" in value or "hr manager" in value:
+            rank = 4
+        elif "mid level executive" in value:
+            rank = 5
+        elif "assistant" in value:
+            rank = 6
+        elif "low level executive" in value:
+            rank = 7
+        elif "worker" in value or "programmer" in value:
+            rank = 8
+        else:
+            rank = 9
+        return rank, value
+
     def _refresh(self):
         for item in self.tree.get_children():
             self.tree.delete(item)
+
+        # Build a real hierarchy: corporation -> team/department -> position -> agent.
+        hierarchy = {}
         for row in self.report.agents:
             agent_id = row["agent_id"]
-            hr = self.report.hr_records.get(row.get("hr_employee_id", ""), {})
-            try:
-                cfg = self.assignments.resolve(agent_id, hr.get("department", ""))
-                model = f'{cfg["provider"]} / {cfg["model"]}'
-            except ProviderError as exc:
-                model = str(exc)
+            hr_id = row.get("hr_employee_id", "").strip()
+            hr = self.report.hr_records.get(hr_id, {})
             current_org = row.get("current_organization_id", "").strip()
             pending_org = row.get("pending_organization_id", "").strip()
-            organization_label = current_org or (f"PENDING: {pending_org}" if pending_org else "")
-            self.tree.insert("", "end", iid=agent_id, values=(
-                agent_id, row.get("hr_employee_id", ""), hr.get("role", ""),
-                hr.get("department", ""), row.get("employment_status", ""),
-                row.get("runtime_status", ""), organization_label, model,
-                self.activity.get(agent_id, "IDLE"),
-            ))
+            hr_org = hr.get("_organization_id", "").strip()
+
+            # An HR-linked pending hire belongs under its hiring corporation,
+            # while a person without an HR relationship remains outside companies.
+            org_id = current_org or hr_org or pending_org
+            if org_id:
+                org = self.report.organizations.get(org_id, {})
+                org_name = org.get("name", org_id)
+                org_label = f"{org_name} ({org_id})"
+                team = (
+                    hr.get("department", "").strip()
+                    or row.get("current_department", "").strip()
+                    or "Zespół nieustalony"
+                )
+                role = (
+                    hr.get("role", "").strip()
+                    or row.get("current_role", "").strip()
+                    or "Stanowisko nieustalone"
+                )
+            else:
+                org_id = "__UNASSIGNED__"
+                org_label = "Poza korporacjami — bez zatrudnienia"
+                team = (
+                    row.get("career_interest_department", "").strip()
+                    or "Bez preferowanego zespołu"
+                )
+                role = (
+                    row.get("career_interest_role", "").strip()
+                    or "Bez określonego stanowiska"
+                )
+
+            hierarchy.setdefault(org_id, {"label": org_label, "teams": {}})
+            teams = hierarchy[org_id]["teams"]
+            teams.setdefault(team, {}).setdefault(role, []).append(row)
+
+        for org_id, org_data in sorted(
+            hierarchy.items(),
+            key=lambda item: (item[0] == "__UNASSIGNED__", item[1]["label"].casefold()),
+        ):
+            org_node = f"org::{org_id}"
+            self.tree.insert(
+                "", "end", iid=org_node, text=org_data["label"],
+                values=("", "", "", "", "", "", "", "", ""), open=True,
+            )
+            for team, roles in sorted(org_data["teams"].items(), key=lambda item: item[0].casefold()):
+                team_node = f"{org_node}::team::{team}"
+                self.tree.insert(
+                    org_node, "end", iid=team_node, text=f"Zespół: {team}",
+                    values=("", "", "", "", "", "", "", "", ""), open=True,
+                )
+                for role, agents in sorted(roles.items(), key=lambda item: self._position_sort_key(item[0])):
+                    role_node = f"{team_node}::role::{role}"
+                    self.tree.insert(
+                        team_node, "end", iid=role_node, text=f"Stanowisko: {role}",
+                        values=("", "", "", "", "", "", "", "", ""), open=False,
+                    )
+                    for row in sorted(agents, key=lambda item: item["agent_id"].casefold()):
+                        agent_id = row["agent_id"]
+                        hr = self.report.hr_records.get(row.get("hr_employee_id", "").strip(), {})
+                        try:
+                            cfg = self.assignments.resolve(agent_id, hr.get("department", ""))
+                            model = f'{cfg["provider"]} / {cfg["model"]}'
+                        except ProviderError as exc:
+                            model = str(exc)
+                        organization_label = (
+                            row.get("current_organization_id", "").strip()
+                            or row.get("pending_organization_id", "").strip()
+                            or hr.get("_organization_id", "").strip()
+                        )
+                        self.tree.insert(role_node, "end", iid=agent_id, text="Agent", values=(
+                            agent_id, row.get("hr_employee_id", ""), hr.get("role", ""),
+                            hr.get("department", ""), row.get("employment_status", ""),
+                            row.get("runtime_status", ""), organization_label, model,
+                            self.activity.get(agent_id, "IDLE"),
+                        ))
 
     def _selected(self):
-        return list(self.tree.selection())
+        # Group nodes are navigational only; actions can target registered agent rows.
+        return [item for item in self.tree.selection() if item in self.agents]
 
     def _department_ids(self):
         department = self.department.get()
