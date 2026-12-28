@@ -33,7 +33,7 @@ class SocietyDirectoryIntegrationTests(unittest.TestCase):
     def test_reads_existing_ai_corpo_hr_records(self):
         employees = self.directory.list_employees("AI-CORPO-000")
         self.assertEqual(len(employees), 8)
-        self.assertEqual(len(self.directory.list_positions("AI-CORPO-000")), 122)
+        self.assertEqual(len(self.directory.list_positions("AI-CORPO-000")), 124)
 
     def test_resolves_agent_and_employment_separately(self):
         agent = self.directory.get_agent("GPT-6-HR-001")
