@@ -316,11 +316,36 @@ class AgentManagerWorkspace:
                 role = agent.get("current_role") or employee.get("role") or ""
                 hr_status_value = (employee.get("employment_status") or "").strip()
                 start_date = employee.get("start_date", "")
-                if hr_status_value == society_status:
-                    hr_status = "ZGODNY"
-                else:
-                    hr_status = f"NIEZGODNY: {hr_status_value}"
+                reasons = []
+                if hr_status_value != society_status:
+                    reasons.append(f"status HR={hr_status_value}")
+                society_organization = (
+                    agent.get("current_organization_id")
+                    or agent.get("pending_organization_id")
+                    or ""
+                )
+                if society_organization != organization_id:
+                    reasons.append("organizacja")
+                if society_status == "active_working_assignment":
+                    if (
+                        agent.get("current_role") != employee.get("role")
+                        or agent.get("current_department") != employee.get("department")
+                        or agent.get("manager_id") != employee.get("manager_id")
+                    ):
+                        reasons.append("stanowisko/dział/przełożony")
+                elif society_status == "accepted_pending_start":
+                    if (
+                        agent.get("current_organization_id")
+                        or agent.get("current_role")
+                        or agent.get("current_department")
+                        or agent.get("manager_id")
+                    ):
+                        reasons.append("pola aktywnego zatrudnienia przed startem")
+                if reasons:
+                    hr_status = "NIEZGODNY: " + ", ".join(reasons)
                     mismatches += 1
+                else:
+                    hr_status = "ZGODNY"
             counts[society_status] = counts.get(society_status, 0) + 1
             displayed += 1
             self.employment_tree.insert(
@@ -352,8 +377,6 @@ class AgentManagerWorkspace:
             validate_application_registries(snapshot.files, allow_hired=True)
             validate_hired_employment_consistency(snapshot.files)
             self._render_employment_snapshot(snapshot.files)
-            import csv
-            import io
             application_count = sum(1 for _ in csv.DictReader(
                 io.StringIO(snapshot.files["society/applications/APPLICATIONS.csv"])
             ))
