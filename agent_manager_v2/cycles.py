@@ -116,6 +116,55 @@ class CycleRunner:
         self.stop_event.set()
 
 
+    def start_mixed(self, employee_ids: list[str], candidate_ids: list[str], interval_minutes: int = 60) -> None:
+        """Run one explicitly selected mix: recurring employee cycles and one candidate round."""
+        if self.running:
+            raise CycleError("A cycle runner is already active.")
+        if not employee_ids and not candidate_ids:
+            raise CycleError("No agents were selected.")
+        if not 1 <= interval_minutes <= 1440:
+            raise CycleError("Cycle interval must be between 1 and 1440 minutes.")
+
+        employee_targets = self.validate_targets(employee_ids) if employee_ids else []
+        candidate_targets = []
+        if candidate_ids:
+            if not self.report.ok:
+                raise CycleError("Registry audit must pass before candidate job search.")
+            world = self._world_config()
+            if world.get("agent_autostart_enabled") is not False:
+                raise CycleError("Autostart must remain explicitly disabled.")
+            if not self.gateway.communication.enabled:
+                raise CycleError("Communication is disabled; candidate applications cannot be delivered.")
+            agents = {row.get("agent_id"): row for row in self.report.agents}
+            unknown = sorted(set(candidate_ids) - set(agents))
+            if unknown:
+                raise CycleError("Unknown agent IDs: " + ", ".join(unknown))
+            blocked = sorted(
+                agent_id for agent_id in set(candidate_ids)
+                if agents[agent_id].get("employment_status", "").strip() != "unemployed"
+            )
+            if blocked:
+                raise CycleError("Only unemployed agents can be selected as candidates: " + ", ".join(blocked))
+            candidate_targets = [agents[agent_id] for agent_id in candidate_ids]
+
+        self.interval_minutes = interval_minutes
+        self.stop_event.clear()
+        self.worker = threading.Thread(
+            target=self._run_mixed,
+            args=(employee_targets, candidate_targets),
+            daemon=True,
+        )
+        self.worker.start()
+
+    def _run_mixed(self, employee_targets, candidate_targets) -> None:
+        if candidate_targets and not self.stop_event.is_set():
+            self.on_event("cycle", "", f"Starting recruitment for {len(candidate_targets)} selected candidate(s).")
+            self._run_candidates(candidate_targets)
+        if employee_targets and not self.stop_event.is_set():
+            self._run(employee_targets, once=False)
+        elif not employee_targets:
+            self.on_event("stopped", "", "Selected candidate round finished.")
+
     def start_candidates(self, agent_ids: list[str]) -> None:
         """Run one isolated job-search round for explicitly selected unemployed agents."""
         if self.running:
