@@ -798,6 +798,49 @@ class AgentManagerWorkspace:
             None,
         )
 
+    @staticmethod
+    def _role_reporting_parent(org_id, team, role_agents, hr_records, agents):
+        """Return a verified in-organization manager for a homogeneous role group.
+
+        The group is nested only when every listed employee has the same manager,
+        that manager belongs to the same organization and department, and the
+        manager is a different employee from all members of the group.
+        """
+        employee_hr_ids = set()
+        manager_ids = set()
+        for row in role_agents:
+            employee_id = row.get("hr_employee_id", "").strip()
+            employee = hr_records.get(employee_id)
+            if not employee_id or employee is None:
+                return None
+            employee_hr_ids.add(employee_id)
+            manager_id = employee.get("manager_id", "").strip()
+            if not manager_id:
+                return None
+            manager_ids.add(manager_id)
+
+        if len(manager_ids) != 1:
+            return None
+        manager_hr_id = next(iter(manager_ids))
+        if manager_hr_id in employee_hr_ids:
+            return None
+        manager = hr_records.get(manager_hr_id)
+        if not manager:
+            return None
+        if manager.get("_organization_id") != org_id:
+            return None
+        if manager.get("department", "").strip() != team:
+            return None
+
+        return next(
+            (
+                row.get("agent_id")
+                for row in agents
+                if row.get("hr_employee_id", "").strip() == manager_hr_id
+            ),
+            None,
+        )
+
     def _insert_agent_row(self, parent_id, row):
         agent_id = row["agent_id"]
         hr = self.report.hr_records.get(row.get("hr_employee_id", "").strip(), {})
@@ -881,13 +924,14 @@ class AgentManagerWorkspace:
                     role_node = f"{team_node}::role::{role}"
                     self.tree.insert(
                         team_node, "end", iid=role_node, text=f"Stanowisko: {role}",
-                        values=("", "", "", "", "", "", "", "", ""), open=False,
+                        values=("", "", "", "", "", "", "", "", ""), open=True,
                     )
                     for row in sorted(agents, key=lambda item: item["agent_id"].casefold()):
                         self._insert_agent_row(role_node, row)
 
             # Reflect only reporting relationships already present in HR.
-            for team in org_data["teams"]:
+            # Department nodes are placed under their manager (for example CEO).
+            for team, roles in org_data["teams"].items():
                 parent_agent_id = self._team_reporting_parent(
                     org_id, team, self.report.hr_records, self.report.agents
                 )
@@ -895,6 +939,17 @@ class AgentManagerWorkspace:
                 if parent_agent_id and self.tree.exists(parent_agent_id):
                     self.tree.move(team_node, parent_agent_id, "end")
                     self.tree.item(parent_agent_id, open=True)
+
+                # If every employee in a position group reports to the same manager
+                # in this department, nest that position directly under the manager.
+                for role, role_agents in roles.items():
+                    manager_agent_id = self._role_reporting_parent(
+                        org_id, team, role_agents, self.report.hr_records, self.report.agents
+                    )
+                    role_node = f"{team_node}::role::{role}"
+                    if manager_agent_id and self.tree.exists(manager_agent_id):
+                        self.tree.move(role_node, manager_agent_id, "end")
+                        self.tree.item(manager_agent_id, open=True)
 
         unemployed_node = "unit::unemployed"
         self.tree.insert(
