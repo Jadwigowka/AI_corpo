@@ -1,60 +1,81 @@
-# Agent Manager v2 — specyfikacja
+# Agent Manager v2
 
-**Status: SPECIFICATION / NOT IMPLEMENTED.** Nie uruchamia agentów. `agent_manager.py` pozostaje wersją legacy.
+**Status: PARTIALLY IMPLEMENTED — registry audit and local messaging foundation exist. Runtime remains STOPPED.**
 
-## Cel i źródła danych
-Manager obsługuje globalną populację agentów i wiele organizacji. Źródła: `society/registry/agents.csv` (tożsamość/status), `organizations/REGISTRY.csv` (organizacje), HR każdej organizacji (formalne zatrudnienie), `personal_memory/<AGENT_ID>/` (kontekst osobisty), `core/WORLD_CONFIG.json` i `shared/MODULE_REGISTRY.json` (status świata).
+This is a new implementation. The legacy root-level \`agent_manager.py\` remains disabled and must not be used.
 
-## Moduły
-- Registry Loader — walidacja CSV/JSON, unikalności ID i relacji.
-- Organization Resolver — blokada pracy dla organizacji INACTIVE.
-- Career Service — preferencje i aplikacje jako oddzielne zdarzenia.
-- Memory Service — odczyt po stabilnym ID; brak dostępu do pamięci innych agentów.
-- Provider Router — OpenRouter, Alibaba, Groq, Gemini, DeepSeek; konfiguracja globalna, per organizacja, dział i agent.
-- Conversation Service — ręczne czaty oddzielone od cykli automatycznych.
-- Scheduler — kolejki, limity, pauza, anulowanie, brak autostartu.
-- GitHub Adapter — atomowe commity, kontrola konfliktów i audyt.
-- Audit Logger — rejestr uruchomień, decyzji, błędów i zmian statusów.
+## Implemented
+- Read-only registry loader for the global Society CSV, organization registry, all corporation HR registers, personal-memory folders and world configuration.
+- Validation of unique agent IDs, memory paths, required memory files, profile identity, live HR references and organization references.
+- Historical HR IDs retained by unemployed agents are treated as historical metadata, not current employment.
+- CLI modes: \`--audit\`, \`--list\`, \`--dry-run\`.
+- Local append-only messaging service with DIRECT, INTERNAL, OFFICIAL and PUBLIC message types.
+- Inbox and sent-message retrieval, recipient validation, organization-boundary checks and default-off communication.
+- Unit tests for registry validation and messaging behavior.
 
-## Reguły uruchamiania
-- Domyślnie `runtime_status=STOPPED` i `agent_autostart_enabled=false`.
-- AUDIT/DRY-RUN nie wysyła zapytań do modeli i nie zmienia danych.
-- Bezrobotni agenci są widoczni i mogą prowadzić rozmowy indywidualne; nie są pracownikami korporacji.
-- Autonomiczny cykl wymaga aktywnej organizacji, wpisu HR, zatwierdzonego stanowiska i osobnej zgody właściciela.
-- CORP-001 i CORP-002 w statusie INACTIVE nie mogą otrzymywać pracowników ani cykli.
-- Pierwszy pilotaż bez finansów, emisji SRT i skutków prawnych.
+## Run locally
 
-## Blokery bezpieczeństwa
-- GitHub nie zapewnia ACL per agent; wspólny token widzi całe repozytorium.
-- Pamięci osobiste wymagają dodatkowej izolacji albo ograniczenia pilotażu do danych jawnych/testowych.
-- Każdy zapis wymaga walidacji schematu i kontroli konfliktu gałęzi.
-- Tokeny API wyłącznie w lokalnym `.env`/menedżerze sekretów.
-- Limity kosztów, liczby agentów, częstotliwości i globalny STOP.
-- Agenci nie modyfikują HR, rejestru Society, profili innych osób, konfiguracji managera ani prawa.
+From the repository root:
 
-## Etapy
-1. Loader i walidator rejestrów — bez API modeli.
-2. Testy jednostkowe i dry-run na 239 agentach.
-3. GUI do przeglądania populacji i ręcznych czatów — najpierw jeden agent.
-4. Pilotaż 1–3 agentów bez zapisów HR i bez finansów.
-5. Dopiero po audycie: harmonogramy i komunikacja agent-agent.
+\`\`\`bash
+python -m agent_manager_v2 --audit
+python -m agent_manager_v2 --list
+python -m agent_manager_v2 --dry-run
+python -m unittest discover -s tests -v
+\`\`\`
 
-## Kryteria akceptacji
-- 239 unikalnych agentów, każdy z istniejącą pamięcią.
-- 231 agentów ma status `unemployed` i nie figuruje w HR.
-- 8 rekordów niekandydackich pozostaje w HR AI-CORPO-000 i jest mapowanych do globalnych ID.
-- Manager rozróżnia bezrobotnego, ofertę oczekującą, aktywne przypisanie i niezweryfikowaną rolę.
-- Organizacja INACTIVE nie może uruchomić agenta.
-- Dry-run nie wykonuje API ani zapisów.
-- Testy STOP, limitów, błędów API, konfliktów GitHub i ochrony pamięci przechodzą.
+The audit is read-only. DRY-RUN never calls a model API and never launches agents.
 
-Kod v2 i testy runtime nie zostały jeszcze wykonane. Eksperyment wieloagentowy pozostaje zablokowany do czasu implementacji i audytu bezpieczeństwa.
+## Agent communication
 
+Messages are stored in the local, ignored runtime directory:
 
-## Interpretacja starszych pamięci
+\`\`\`text
+agent_manager_data/communication/messages.jsonl
+\`\`\`
 
-Wczytywanie statusu ma pierwszeństwo: globalny rejestr Society → rejestr HR właściwej organizacji → `profil.json` → `index.md` → pozostała pamięć. Jeżeli starsze `pamiec.md` lub `osobowosc.md` nazywają agenta kandydatem, jest to wyłącznie historyczny kontekst poprzedniej rekrutacji. Nie wolno na tej podstawie przypisywać mu pracodawcy, aplikacji ani statusu kandydata. Dla 231 osób aktualny status to `unemployed`, a preferencje organizacji są puste, dopóki agent sam ich nie określi.
+Examples:
 
-## Testy
+\`\`\`bash
+# Send a private direct message (administrator-operated CLI)
+python -m agent_manager_v2 --send --enable-communication \
+  --from-agent AGENT-001 --to AGENT-002 \
+  --subject "Question" --body "Can you review this proposal?"
 
-Plan testów akceptacyjnych: [TEST_PLAN.md](TEST_PLAN.md).
+# Read one recipient's inbox
+python -m agent_manager_v2 --inbox AGENT-002
+\`\`\`
+
+Message types:
+- DIRECT — private message to one or more specified agents.
+- INTERNAL — message to agents with the same current organization. Pending offers do not count as current employment.
+- OFFICIAL — explicitly addressed cross-organization correspondence.
+- PUBLIC — broadcast to all IDs in the global Society registry.
+
+Messages are append-only. Current implementation records SENT when the local message is persisted. It does not claim DELIVERED or READ, and it does not yet implement read receipts, attachments, message editing, deletion or a GUI.
+
+Communication is disabled unless explicitly enabled for the command/service. The service is a local foundation; it is not yet integrated into an active model runtime. The sender ID must be supplied by a trusted manager context when integrated with agents; never trust an LLM-generated sender ID.
+
+## Privacy and security limits
+
+- Messages are stored outside GitHub, not in the repository.
+- This is logical mailbox filtering, not OS-level access control or encryption. The computer administrator and processes running under the same OS account can read the local message file.
+- Do not send secrets, credentials, sensitive personal data or confidential business information.
+- The current service rejects SECRET/CONFIDENTIAL classifications and obvious credential patterns.
+- GitHub remains the versioned source for public project data, not a private messaging database.
+- No agent is launched by this implementation. No model API is called.
+- The world configuration remains authoritative: STOPPED runtime, no autostart, inactive finance and currency issuance.
+
+## Not implemented yet
+
+- Model-provider router and model API calls.
+- Agent execution, scheduler, global STOP coordination and GUI.
+- Persistent manual-chat UI and per-agent provider configuration.
+- Cryptographic identity, OS-level mailbox isolation and encrypted storage.
+- Delivery/read receipts and attachment support.
+- GitHub write adapter and concurrent commit management.
+- Career applications and HR workflows.
+
+## Activation policy
+
+All agents remain stopped. No organization is activated. No HR record, Society registry, personal memory, law, finance, currency or SRT issuance is changed by the runtime. Any future agent launch requires a separate owner decision and successful tests.
