@@ -4,6 +4,7 @@ import base64
 import csv
 import hashlib
 import io
+import re
 import urllib.parse
 from typing import Mapping
 
@@ -14,9 +15,15 @@ from .write_api import DomainSnapshot
 SNAPSHOT_PATHS = (
     "society/applications/APPLICATIONS.csv",
     "society/applications/RECRUITMENT_OPENINGS.csv",
+    "society/registry/agents.csv",
+    "organizations/REGISTRY.csv",
+    "economy/ledger/ACCOUNTS.csv",
+    "economy/ledger/TRANSACTIONS.csv",
+    "economy/ledger/JOURNAL.csv",
     "audit/DOMAIN_OPERATIONS.jsonl",
     "audit/DOMAIN_EVENTS.jsonl",
 )
+_ORG_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{1,63}$")
 
 
 class SnapshotReadError(RuntimeError):
@@ -53,8 +60,40 @@ class GitHubSnapshotReader:
             if item.get("type") == "blob"
         }
 
+        organization_item = entries.get("organizations/REGISTRY.csv")
+        if organization_item is None:
+            raise SnapshotReadError("Required domain file is missing: organizations/REGISTRY.csv")
+        organizations_blob = self._transport.request(
+            "GET", f"{prefix}/git/blobs/{organization_item['sha']}"
+        )
+        try:
+            organizations_text = base64.b64decode(
+                "".join(organizations_blob["content"].split()), validate=True
+            ).decode("utf-8")
+            organization_rows = list(csv.DictReader(io.StringIO(organizations_text)))
+        except (KeyError, ValueError, UnicodeDecodeError, csv.Error) as exc:
+            raise SnapshotReadError("Cannot decode organizations registry.") from exc
+
+        required_paths = set(SNAPSHOT_PATHS)
+        organization_ids = set()
+        for row in organization_rows:
+            if row.get("type", "").strip() != "CORPORATION":
+                continue
+            organization_id = (row.get("organization_id") or "").strip()
+            if not _ORG_ID.fullmatch(organization_id):
+                raise SnapshotReadError("Organizations registry contains an unsafe organization ID.")
+            if organization_id in organization_ids:
+                raise SnapshotReadError(f"Duplicate corporation ID in organizations registry: {organization_id}")
+            organization_ids.add(organization_id)
+            required_paths.add(
+                f"organizations/corporations/{organization_id}/HR/pracownicy.csv"
+            )
+            required_paths.add(
+                f"organizations/corporations/{organization_id}/HR/stanowiska.csv"
+            )
+
         files: dict[str, str] = {}
-        for path in SNAPSHOT_PATHS:
+        for path in sorted(required_paths):
             item = entries.get(path)
             if item is None:
                 if path.startswith("audit/"):
@@ -80,13 +119,38 @@ class GitHubSnapshotReader:
         schemas = {
             "society/applications/APPLICATIONS.csv": ("application_id", "application"),
             "society/applications/RECRUITMENT_OPENINGS.csv": ("opening_id", "opening"),
+            "society/registry/agents.csv": ("agent_id", "agent"),
         }
-        for path, (id_field, prefix) in schemas.items():
+        for path, (id_field, record_prefix) in schemas.items():
             reader = csv.DictReader(io.StringIO(files[path]))
             for row in reader:
                 record_id = (row.get(id_field) or "").strip()
                 if not record_id:
                     raise SnapshotReadError(f"{path}: record without {id_field}.")
                 canonical = "\x1f".join((row.get(key) or "") for key in (reader.fieldnames or ()))
-                versions[f"{prefix}:{record_id}"] = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+                versions[f"{record_prefix}:{record_id}"] = hashlib.sha256(
+                    canonical.encode("utf-8")
+                ).hexdigest()
+
+        for path, content in files.items():
+            if not path.startswith("organizations/corporations/") or "/HR/" not in path:
+                continue
+            organization_id = path.split("/")[2]
+            if path.endswith("/HR/pracownicy.csv"):
+                id_field, record_prefix = "employee_id", "employee"
+            elif path.endswith("/HR/stanowiska.csv"):
+                header = next(csv.reader(io.StringIO(content)), [])
+                id_field = "position_id" if "position_id" in header else "role_id"
+                record_prefix = "position"
+            else:
+                continue
+            reader = csv.DictReader(io.StringIO(content))
+            for row in reader:
+                record_id = (row.get(id_field) or "").strip()
+                if not record_id:
+                    raise SnapshotReadError(f"{path}: record without {id_field}.")
+                canonical = "\x1f".join((row.get(key) or "") for key in (reader.fieldnames or ()))
+                versions[f"{record_prefix}:{organization_id}:{record_id}"] = hashlib.sha256(
+                    canonical.encode("utf-8")
+                ).hexdigest()
         return versions

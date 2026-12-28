@@ -11,6 +11,12 @@ from .providers import ChatCompletionClient, ProviderError
 from .github_adapter import CHANGE_MARKER, GitHubAdapter, GitHubAdapterError
 from .registry import AuditReport
 from .runtime import AgentRuntimeGateway, RuntimeGateError
+from .development import DevelopmentProposalError, DevelopmentProposalStore
+from .usage import is_peak_utc
+from .context_optimizer import (
+    CORE_SYSTEM_PROMPT, CYCLE_POLICY_PROMPT, LocalDocumentCache,
+    bounded_text, compact_history, load_shared_document_sources,
+)
 
 MAX_CYCLE_HISTORY = 24
 
@@ -39,6 +45,8 @@ class CycleRunner:
         self.gateway = gateway
         self.client = client
         self.github = GitHubAdapter(root)
+        self.development_proposals = DevelopmentProposalStore(root)
+        self.context_cache = LocalDocumentCache(root)
         self.on_event = on_event or (lambda _kind, _agent, _message: None)
         self.stop_event = threading.Event()
         self.worker: threading.Thread | None = None
@@ -102,60 +110,80 @@ class CycleRunner:
                     # Re-read world configuration and re-check the full allowlist before every API call.
                     self.validate_targets([agent_id])
                     context = self.gateway.build_context(agent_id)
-                    shared = self._shared_context(agent)
                     repository_head_sha = None
                     try:
                         repository_context, repository_head_sha = self.github.read_context()
                     except GitHubAdapterError as exc:
                         repository_context = "GitHub context unavailable: " + str(exc)
                     board = self._board_read()
-                    system = (
-                        "You are one distinct employee in a simulated organization. "
-                        "Do not invent completed work, authority, communications or external actions. "
-                        "Do not expose private memories or secrets. Do not change HR, personal memory, "
-                        "world configuration, laws, financial records or currency. "
-                        "Report useful work, blockers, and proposals honestly.\n\n"
-                        f"AGENT ID: {agent_id}\nPROFILE: {json.dumps(context.profile, ensure_ascii=False)}\n"
-                        f"PERSONALITY:\n{context.memory['osobowosc.md']}\n"
-                        f"PERSONAL MEMORY:\n{context.memory['pamiec.md']}\n"
-                        f"SHARED CONTEXT:\n{shared}\n"
-                        f"INBOX:\n{json.dumps(list(context.inbox), ensure_ascii=False)}\n"
-                        "GITHUB WORK RULES: You may edit only files included in repository context. "
-                        "Never change HR, personal_memory, agent_manager_data, manager code, laws, economy, "
-                        "world config, organization registries, secrets or workflows. Never invent file contents. "
-                        "If you have a concrete justified change, append GITHUB_CHANGES_JSON: followed by valid JSON "
-                        '{"files":[{"path":"relative/path","content":"complete file content"}]}. '
-                        "Maximum 5 files and 250 KB total. A commit is complete only after manager confirmation.\n"
-                        f"BOARD:\n{board}\nREPOSITORY CONTEXT:\n{repository_context}"
-                    )
                     hr = self.report.hr_records.get(agent.get("hr_employee_id", ""), {})
+                    assignment = self.client.assignments.resolve(agent_id, hr.get("department"))
+                    if assignment["provider"] == "deepseek" and is_peak_utc():
+                        self.on_event(
+                            "warning", agent_id,
+                            "DeepSeek działa teraz w godzinach peak; stawki input i output są 2x wyższe niż off-peak."
+                        )
                     history = self._load_history(agent_id)
                     task = {
                         "role": "user",
                         "content": "Perform one work cycle appropriate to your role. If no actionable work is available, state that clearly. Do not claim repository changes unless they are actually committed by an available tool.",
                     }
+                    shared_query = "\n".join([
+                        str(agent.get("agent_id", "")),
+                        str(hr.get("role", "")),
+                        str(hr.get("department", "")),
+                        json.dumps(list(context.inbox[-8:]), ensure_ascii=False),
+                        board[-1800:],
+                        task["content"],
+                    ])
+                    shared = self._shared_context(agent, shared_query)
+                    repository_prompt = bounded_text(repository_context, 22000, "repository context")
+                    agent_prompt = (
+                        f"AGENT ID: {agent_id}\n"
+                        f"PROFILE:\n{bounded_text(json.dumps(context.profile, ensure_ascii=False), 3000, 'profile')}\n"
+                        f"PERSONALITY:\n{bounded_text(context.memory['osobowosc.md'], 2500, 'personality')}\n"
+                        f"PERSONAL MEMORY:\n{bounded_text(context.memory['pamiec.md'], 3000, 'personal memory')}\n"
+                        f"INBOX:\n{bounded_text(json.dumps(list(context.inbox[-8:]), ensure_ascii=False), 2500, 'inbox')}"
+                    )
+                    messages = [
+                        {"role": "system", "content": CORE_SYSTEM_PROMPT},
+                        {"role": "system", "content": CYCLE_POLICY_PROMPT},
+                        {"role": "system", "content": "REPOSITORY CONTEXT:\n" + repository_prompt},
+                        {"role": "system", "content": "SHARED ORGANIZATION CONTEXT:\n" + bounded_text(shared, 16000, "shared context")},
+                        {"role": "system", "content": agent_prompt},
+                        {"role": "system", "content": "RECENT ORGANIZATION BOARD:\n" + bounded_text(board, 5000, "cycle board")},
+                        *compact_history(history, keep_last=8, max_summary_chars=1800),
+                        task,
+                    ]
                     answer, model = self.client.complete(
-                        [{"role": "system", "content": system}, *history[-MAX_CYCLE_HISTORY:], task],
+                        messages,
                         employee_id=agent_id,
                         department=hr.get("department"),
                     )
                     status_text = answer
                     if CHANGE_MARKER in answer:
                         try:
-                            commit = self.github.commit_agent_changes(answer, agent_id, repository_head_sha)
-                            if commit:
-                                sha, paths = commit
-                                status_text = answer.split(CHANGE_MARKER, 1)[0].rstrip()
-                                status_text += f"\\n\\n[GitHub commit {sha[:12]} confirmed. Files: {paths}]"
-                        except GitHubAdapterError as exc:
+                            proposal = self.development_proposals.submit_from_answer(
+                                answer, agent_id, repository_head_sha
+                            )
                             status_text = answer.split(CHANGE_MARKER, 1)[0].rstrip()
-                            status_text += f"\\n\\n[GitHub update rejected or failed: {exc}]"
+                            status_text += (
+                                f"\\n\\n[Simulator proposal {proposal.proposal_id} queued for owner review. "
+                                "No repository changes were made.]"
+                            )
+                            self.on_event(
+                                "proposal", agent_id,
+                                f"Simulator proposal {proposal.proposal_id} awaits owner approval."
+                            )
+                        except DevelopmentProposalError as exc:
+                            status_text = answer.split(CHANGE_MARKER, 1)[0].rstrip()
+                            status_text += f"\\n\\n[Simulator proposal rejected: {exc}]"
                     history.extend([task, {"role": "assistant", "content": status_text}])
                     self._save_history(agent_id, history)
                     self._write_report(agent_id, status_text, model)
                     self._board_append(agent_id, hr.get("role", ""), status_text)
                     self.on_event("agent", agent_id, f"Cycle complete ({model}).")
-                except (CycleError, RuntimeGateError, ProviderError, GitHubAdapterError, OSError, ValueError) as exc:
+                except (CycleError, RuntimeGateError, ProviderError, GitHubAdapterError, DevelopmentProposalError, OSError, ValueError) as exc:
                     self.on_event("error", agent_id, str(exc))
             if once or self.stop_event.is_set():
                 break
@@ -164,21 +192,16 @@ class CycleRunner:
                 break
         self.on_event("stopped", "", "Runner stopped.")
 
-    def _shared_context(self, agent: dict[str, str]) -> str:
+    def _shared_context(self, agent: dict[str, str], query: str) -> str:
         organization_id = agent.get("current_organization_id", "").strip()
         org = self.report.organizations.get(organization_id, {})
-        paths = [
-            self.root / "organizations/corporations/AI-CORPO-000/Structure",
-            self.root / "organizations/corporations/AI-CORPO-000/Regulations.md",
-            self.root / "organizations/corporations/AI-CORPO-000/Procedures.md",
-        ]
-        if org.get("profile_path"):
-            paths.append(self.root / org.get("profile_path", ""))
-        parts = []
-        for path in paths:
-            if path.is_file() and self.root in path.resolve().parents:
-                parts.append(path.read_text(encoding="utf-8")[:12000])
-        return "\n\n".join(parts)
+        sources = load_shared_document_sources(self.root, org.get("profile_path"))
+        return self.context_cache.retrieve_relevant_documents(
+            [("organization:" + path, content) for path, content in sources],
+            query,
+            max_chars=6000,
+            max_chunks=8,
+        )
 
     def _board_path(self) -> Path:
         return self.root / "agent_manager_data" / "cycle_board.md"
@@ -187,15 +210,15 @@ class CycleRunner:
         path = self._board_path()
         if not path.is_file():
             return "(No previous cycle reports.)"
-        return path.read_text(encoding="utf-8")[-50000:]
+        return bounded_text(path.read_text(encoding="utf-8")[-6000:], 6000, "cycle board")
 
     def _board_append(self, agent_id: str, role: str, report: str) -> None:
         path = self._board_path()
         path.parent.mkdir(parents=True, exist_ok=True)
         old = path.read_text(encoding="utf-8") if path.is_file() else ""
         entry = (
-            f"\\n\\n## {datetime.now(timezone.utc).isoformat(timespec='minutes')} — "
-            f"{agent_id} / {role}\\n\\n{report.strip()}\\n"
+            f"\n\n## {datetime.now(timezone.utc).isoformat(timespec='minutes')} — "
+            f"{agent_id} / {role}\n\n{report.strip()}\n"
         )
         path.write_text((old + entry)[-200000:], encoding="utf-8")
 

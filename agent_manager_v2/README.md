@@ -10,6 +10,8 @@ The legacy root-level `agent_manager.py` remains disabled. Use the v2 package an
 - Local messaging: DIRECT, INTERNAL, OFFICIAL, PUBLIC and DEV; inbox/sent, search, type filtering, multi-recipient messages and reply threading.
 - Identity-bound AgentMailbox and read-only AgentRuntimeGateway.
 - Provider router for OpenRouter, Alibaba Qwen, Groq, Google Gemini and DeepSeek using OpenAI-compatible chat-completions endpoints.
+- Prompt/context cost optimization: stable system-prefix ordering for DeepSeek automatic caching, SHA-256-indexed shared-document passages, local BM25 retrieval for each task/chat, exact duplicate-passage suppression, compressed old history, bounded inbox/board/repository context, and GitHub context reuse during a process. Only selected shared-document text reaches the model; personal memories never enter the shared index.
+- Local API usage telemetry and optional DeepSeek daily/monthly USD preflight budget guards.
 - Local model assignment hierarchy: individual agent overrides department; department overrides default.
 - API keys loaded only from local environment or `.env`; keys are not written to model assignment JSON or GitHub.
 - Persistent manual chats per agent, with separate chat IDs and conversation histories.
@@ -17,7 +19,7 @@ The legacy root-level `agent_manager.py` remains disabled. Use the v2 package an
 - Cycle runner with explicit START, selected agents, department and all currently eligible agents, configurable interval, and STOP.
 - Before every cycle API call, the runner re-checks world state, registry eligibility and runtime identity.
 - Cycle reports and a rolling local cycle board stored under ignored `agent_manager_data/`.
-- Restricted GitHub repository context and multi-file commits, with path restrictions, file-count and size limits, and non-force branch updates.
+- Read-only GitHub repository context for work cycles. Simulator source changes are converted into local proposals; they are never committed by the agent cycle itself.
 - Tkinter Control Center with agent registry, provider/model assignments, persistent manual chats, cycle controls, technical log and a separate agent-mail window.
 - Hierarchical Control Center registry with three distinct Society units: `Korporacje` (corporation → team/department → position → agent), `Bezrobotni` (unemployed residents as individual entries, without invented roles or employer), and `Rząd` (a separate government hierarchy, not a corporation). The government outline shows the executive branch with an unfilled Prime Minister position at its top, then the Council of Ministers and a placeholder for ministries; Parliament and Courts are represented as separate branches. These are structural placeholders only: no government employees, HR records, appointments or active government operations are created. Reporting relationships inside corporations are reflected only when supported by existing HR `manager_id` records. All tree changes are presentation-only and do not alter employment or HR data.
 
@@ -37,30 +39,48 @@ The legacy root-level `agent_manager.py` remains disabled. Use the v2 package an
 | Cycle interval | Control Center |
 | Cycle history and reports | `cycle_history.json`, `cycle_reports/` |
 | Shared cycle board | `cycle_board.md` |
-| GitHub repository context and agent commits | `github_adapter.py` |
+| GitHub repository context and simulator proposals | `github_adapter.py`, `development.py` and the owner-approval tab |
 | Agent communication | Communication tab/window, including DEV |
 
 Candidate creation/removal remains disabled. HR and Society registry writes are not part of this manager.
 
+## Simulator development with owner approval
+
+Agents can work on the separate AI Society Simulator under `simulator/`. Each code proposal is queued locally for review. The Control Center has a **Rozwój symulatora** tab where the owner can inspect the complete proposal, reject it or explicitly approve a single commit to a dedicated non-main branch. The approval audit is appended in the same commit. A model cycle never commits simulator code by itself.
+
+See `simulator_development/DEVELOPMENT_POLICY.md` and `simulator_development/REWARD_POLICY.md`. A feature earns an SRT reward only after the owner accepts the completed functionality; the amount and funded budget must be agreed before work begins. Reward payments are design-only while finance writes remain disabled.
+
+The current model default for DeepSeek is `deepseek-flash`; `deepseek-v4-pro` is available by entering its model ID. Cost assumptions and hourly estimates are in `simulator_development/DEEPSEEK_COST_ESTIMATE.md`.
+
+## Platform architecture
+
+The complete cross-domain contracts, sources of truth, transaction rules, safety invariants and implementation stages are documented in [`PLATFORM_ARCHITECTURE.md`](PLATFORM_ARCHITECTURE.md). The document is an architecture specification, not evidence that every domain is implemented or active.
+
 ## Domain write API
 
-The domain write platform is implemented as a gated foundation. It supports planning, trusted-identity authorization, full recruitment CSV validation, an append-only operation ledger, audit events, a GitHub Git Data API adapter, consistent snapshot reads and verified backup/restore. The Control Center exposes a read-only domain tab for loading and validating the GitHub snapshot. Its only domain-write targets are the two recruitment CSV registries.
+The domain write platform is implemented as a gated foundation. It supports planning, trusted-identity authorization, full recruitment CSV validation, an append-only operation ledger, audit events, a GitHub Git Data API adapter, consistent snapshot reads and verified backup/restore. The Control Center exposes a read-only domain tab for loading and validating the GitHub snapshot. Recruitment commands target their canonical CSV registry. The separate `HIRE_AGENT` command has a strict four-file allowlist: application, Society identity, the target corporation HR employee register and its positions register. All four register changes, the operation ledger and the audit event are committed together in one Git Data API commit.
 
 ### Domain write platform
 
-- `write_api.py`: immutable command/snapshot/plan models and strict command-to-path allowlists.
-- `authorization.py`: fail-closed permission checks; grants must be supplied by trusted local manager configuration and actor identity must be authenticated outside the command payload.
-- `domain_validation.py`: validates both canonical recruitment registries, status values, unique IDs, opening approval metadata, duplicate open positions and application-to-opening consistency.
+- `write_api.py`: immutable command/snapshot/plan models and strict command-to-path allowlists, including an exact four-register `HIRE_AGENT` transaction.
+- `authorization.py`: fail-closed permission checks with HMAC-backed local actor proofs; grants must be supplied by trusted local manager configuration. A bare `authenticated=True` flag is not accepted. The GUI currently supplies no grants or authenticator, so it cannot authorize writes.
+- `domain_validation.py`: validates both canonical recruitment registries, including DRAFT openings, status values, unique IDs, opening approval metadata, duplicate open positions and application-to-opening consistency.
+- `domain_commands.py`: pure proposal builders for application creation, recruitment creation, and allowed status transitions. They return proposed CSV text only; every proposal must still pass authorization, planning and full-snapshot validation before a future write.
 - `operation_ledger.py`: append-only operation records with deterministic hashes and duplicate-operation protection.
-- `github_snapshot.py`: reads one commit tree and derives record versions from canonical CSV rows.
+- `github_snapshot.py`: reads one immutable commit tree, including Society and every corporation's HR employee/position registers, and derives per-record versions.
 - `github_data_adapter.py`: writes domain data, operation ledger and audit event in one Git Data API commit; branch updates are non-force, conflicts fail closed, and file/commit payloads have size limits.
+- `employment.py` and `employment_validation.py`: prepare and cross-validate formal hiring and a later manager-confirmed start. Hiring updates the accepted application, Society, HR and position in one operation; confirming a pending start updates Society, HR and position in one operation. The service validates the before/after transition independently of the proposal builder.
 - `domain_write_service.py`: coordinates authorization, planning, validation, idempotency and the single-commit adapter.
 - `backup_restore.py`: builds checksummed text snapshots and restores only into an empty destination.
-- `tests/test_domain_write_platform.py`: tests these safety boundaries with temporary directories and a fake GitHub transport.
+- `tests/test_domain_write_platform.py` and `tests/test_atomic_employment.py`: test planner, authorization, GitHub adapter, atomic hiring, manager-confirmed employment start, cross-register consistency and disabled-by-default writes with fake transports.
+- `economy_ledger.py`: read-only double-entry SRT ledger validator; it enforces balanced transactions, chronological non-negative balances, linked exact reversals, closed-account rules, `DEVELOPMENT_REWARD` transfers from funded budgets and no ordinary SRT issuance.
+- `simulator_development/REWARD_POLICY.md`: reward contracts for owner-accepted simulator features. Rewards must be agreed before work starts and paid from an existing funded SRT budget; no live payout workflow is enabled.
+- `platform_audit.py`: read-only cross-domain audit of module states, registry counts, required policy files, economy ledger structure and global safety invariants.
+- `tests/test_platform_audit.py`, `tests/test_domain_commands.py` and `tests/test_economy_ledger.py`: test platform safety checks, recruitment proposal transitions, double-entry ledger invariants and funded simulator reward transfers.
 
-The Tkinter Control Center now includes a **Rejestry i operacje** tab. It constructs the snapshot reader, GitHub adapter and `DomainWriteService` using the local runtime token, then offers a read-only snapshot fetch and full-registry validation. The GUI displays the commit SHA, application/opening counts and validation result. It does not expose a write action. The service is always created with `writes_enabled=False` and an empty trusted-grant set; a successful read does not authorize or perform a write.
+The Tkinter Control Center now includes a **Rejestry i operacje** tab with a cross-domain module dashboard, registry counters, safety-invariant audit, optional GitHub snapshot validation and a read-only employment overview comparing Society and HR status, organization, role and planned start date. The CLI also supports `python -m agent_manager_v2 --platform-audit`. `platform_audit.py` is read-only and reports Core, Organizations, Society/HR, Recruitment, Government, Economy, Banking, Politics, Communication, Shared Memory and Audit. It fails the audit if required global safety invariants are changed. The GUI does not expose a write action; the employment overview is informational and does not confirm a start date. The service is always created with `writes_enabled=False` and an empty trusted-grant set; a successful read does not authorize or perform a write.
 
-**Writes remain disabled by default** (`writes_enabled=False`). The implementation does not enable HR or Society employment writes, agent execution, organization activation, government operations, banking, finance or SRT issuance. No live GitHub write has been performed by this service. A caller must explicitly supply authenticated identity, trusted grants, a runtime token and an enabled service; the repository configuration remains STOPPED.
+**Writes remain disabled by default** (`writes_enabled=False`). The implementation includes an atomic hire plan and fake-transport-tested single-commit adapter path, but actual HR/Society writes, including pending-start confirmation, remain disabled. It does not enable agent execution, organization activation, government operations, banking, finance or SRT issuance. No live GitHub write has been performed by this service. A caller must explicitly supply authenticated identity, trusted grants, a runtime token and an enabled service; the repository configuration remains STOPPED.
 
 ## Run
 
@@ -75,7 +95,9 @@ Or:
 ```bash
 python -m agent_manager_v2 --gui --enable-communication
 python -m agent_manager_v2 --audit
+python -m agent_manager_v2 --platform-audit
 python -m agent_manager_v2 --dry-run
+python -m agent_manager_v2 --usage-report
 python -m unittest discover -s tests -v
 ```
 
@@ -94,6 +116,11 @@ DEEPSEEK_API_KEY=
 GITHUB_TOKEN=
 GITHUB_REPOSITORY=Jadwigowka/AI_corpo
 GITHUB_BRANCH=main
+AI_MAX_OUTPUT_TOKENS=1800
+AI_DAILY_BUDGET_USD=0
+AI_MONTHLY_BUDGET_USD=0
+# Optional future domain-write authentication secret (never commit this value)
+# DOMAIN_AUTH_SECRET=
 ```
 
 The provider/model assignments are saved locally in:
@@ -102,7 +129,7 @@ The provider/model assignments are saved locally in:
 agent_manager_data/model_assignments.json
 ```
 
-The provider key is selected from the environment at request time. The manager does not display or write API keys into configuration files. GitHub integration requires a token with the repository contents permissions needed for the configured operations. Do not place the token in any tracked file.
+The provider key is selected from the environment at request time. Optional DeepSeek daily/monthly spending guards can be set with AI_DAILY_BUDGET_USD and AI_MONTHLY_BUDGET_USD; 0 disables the guard. AI_MAX_OUTPUT_TOKENS defaults to 1800. Use --usage-report to inspect locally recorded token counts, cache hits/misses and estimated DeepSeek cost. See CONTEXT_OPTIMIZATION.md for the full behaviour and limitations. The manager does not display or write API keys into configuration files. GitHub integration requires a token with the repository contents permissions needed for the configured operations. Do not place the token in any tracked file.
 
 ## Runtime safety gates
 

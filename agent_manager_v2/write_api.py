@@ -14,6 +14,8 @@ class DomainCommandType(str, Enum):
     UPDATE_APPLICATION_STATUS = "UPDATE_APPLICATION_STATUS"
     CREATE_RECRUITMENT_OPENING = "CREATE_RECRUITMENT_OPENING"
     UPDATE_RECRUITMENT_STATUS = "UPDATE_RECRUITMENT_STATUS"
+    HIRE_AGENT = "HIRE_AGENT"
+    CONFIRM_EMPLOYMENT_START = "CONFIRM_EMPLOYMENT_START"
 
 
 class PlanStatus(str, Enum):
@@ -102,6 +104,29 @@ _ALLOWED_PATHS = {
 _OPERATION_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{7,127}$")
 _SHA = re.compile(r"^[0-9a-f]{40}$")
 
+_ORGANIZATION_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{1,63}$")
+
+
+def allowed_paths_for_command(command: DomainCommand) -> set[str]:
+    if command.command_type in {
+        DomainCommandType.HIRE_AGENT,
+        DomainCommandType.CONFIRM_EMPLOYMENT_START,
+    }:
+        organization_id = command.actor_organization
+        if not _ORGANIZATION_ID.fullmatch(organization_id):
+            raise PlanValidationError("Employment command requires a safe corporation organization ID.")
+        paths = {
+            "society/registry/agents.csv",
+            f"organizations/corporations/{organization_id}/HR/pracownicy.csv",
+            f"organizations/corporations/{organization_id}/HR/stanowiska.csv",
+        }
+        if command.command_type == DomainCommandType.HIRE_AGENT:
+            paths.add("society/applications/APPLICATIONS.csv")
+        return paths
+    return set(_ALLOWED_PATHS[command.command_type])
+
+
+
 
 def _sha256(value: str) -> str:
     return hashlib.sha256(value.encode("utf-8")).hexdigest()
@@ -157,7 +182,12 @@ class DomainWritePlanner:
         if command.expected_head_sha != snapshot.commit_sha:
             raise PlanConflictError("Repository head differs from the command's expected SHA.")
 
-        allowed = _ALLOWED_PATHS[command.command_type]
+        allowed = allowed_paths_for_command(command)
+        if command.command_type in {
+            DomainCommandType.HIRE_AGENT,
+            DomainCommandType.CONFIRM_EMPLOYMENT_START,
+        } and set(proposed_files) != allowed:
+            raise PlanValidationError("Employment commands must update every required Society/HR register in one operation.")
         if not proposed_files:
             raise PlanValidationError("A write plan must contain at least one file change.")
         if set(proposed_files) - allowed:

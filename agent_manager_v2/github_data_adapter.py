@@ -8,7 +8,7 @@ import urllib.request
 from dataclasses import dataclass
 from typing import Any, Mapping, Protocol
 
-from .write_api import PlannedFileChange, WritePlan
+from .write_api import DomainCommandType, PlannedFileChange, WritePlan, allowed_paths_for_command
 
 
 OPERATION_LEDGER_PATH = "audit/DOMAIN_OPERATIONS.jsonl"
@@ -16,13 +16,6 @@ AUDIT_LOG_PATH = "audit/DOMAIN_EVENTS.jsonl"
 
 MAX_FILE_BYTES = 250_000
 MAX_TOTAL_BYTES = 1_000_000
-
-_DOMAIN_PATHS = {
-    "CREATE_APPLICATION": {"society/applications/APPLICATIONS.csv"},
-    "UPDATE_APPLICATION_STATUS": {"society/applications/APPLICATIONS.csv"},
-    "CREATE_RECRUITMENT_OPENING": {"society/applications/RECRUITMENT_OPENINGS.csv"},
-    "UPDATE_RECRUITMENT_STATUS": {"society/applications/RECRUITMENT_OPENINGS.csv"},
-}
 
 
 class GitHubTransport(Protocol):
@@ -98,9 +91,10 @@ class GitHubDataAdapter:
         operation_ledger: str,
         audit_log: str,
     ) -> GitCommitResult:
-        allowed = _DOMAIN_PATHS.get(plan.command_type.value)
-        if allowed is None:
-            raise ValueError("Unsupported domain command.")
+        try:
+            allowed = allowed_paths_for_command(plan)
+        except (KeyError, ValueError) as exc:
+            raise ValueError("Unsupported domain command or unsafe organization path.") from exc
         changes = {change.path: change.content for change in plan.changes}
         if len(changes) != len(plan.changes):
             raise ValueError("Write plan contains duplicate paths.")
@@ -110,6 +104,11 @@ class GitHubDataAdapter:
                 raise ValueError(f"Content hash mismatch for {change.path}.")
         if not changes or set(changes) - allowed:
             raise ValueError("Write plan contains a path outside the command allowlist.")
+        if plan.command_type in {
+            DomainCommandType.HIRE_AGENT,
+            DomainCommandType.CONFIRM_EMPLOYMENT_START,
+        } and set(changes) != allowed:
+            raise ValueError("Employment operation must commit all required Society/HR registers together.")
         if OPERATION_LEDGER_PATH in changes or AUDIT_LOG_PATH in changes:
             raise ValueError("System ledger paths cannot be supplied as domain changes.")
 

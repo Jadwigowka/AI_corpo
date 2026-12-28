@@ -5,6 +5,7 @@ import unittest
 from pathlib import Path
 
 from agent_manager_v2.authorization import (
+    ActorAuthenticator,
     AuthenticatedActor,
     AuthorizationError,
     AuthorizationPolicy,
@@ -135,17 +136,27 @@ class OperationLedgerTests(unittest.TestCase):
 
 
 class AuthorizationTests(unittest.TestCase):
-    def test_requires_trusted_explicit_grant_and_matching_identity(self):
+    def test_requires_valid_local_proof_trusted_grant_and_matching_identity(self):
+        authenticator = ActorAuthenticator("test-secret-that-is-at-least-32-bytes-long")
         policy = AuthorizationPolicy({
             ("AI-CORPO-000", "recruitment_write"): frozenset({"HR-001"})
-        })
+        }, authenticator)
         command = make_command()
-        actor = AuthenticatedActor("HR-001", "AI-CORPO-000", True)
+        actor = authenticator.authenticate("HR-001", "AI-CORPO-000")
         policy.authorize(actor, command)
         with self.assertRaises(AuthorizationError):
-            policy.authorize(AuthenticatedActor("HR-002", "AI-CORPO-000", True), command)
+            policy.authorize(authenticator.authenticate("HR-002", "AI-CORPO-000"), command)
         with self.assertRaises(AuthorizationError):
-            policy.authorize(AuthenticatedActor("HR-001", "AI-CORPO-000", False), command)
+            policy.authorize(AuthenticatedActor("HR-001", "AI-CORPO-000", "0" * 64), command)
+        with self.assertRaises(AuthorizationError):
+            policy.authorize(
+                authenticator.authenticate("HR-001", "OTHER-ORG"),
+                command,
+            )
+
+    def test_authenticator_rejects_short_secret(self):
+        with self.assertRaises(ValueError):
+            ActorAuthenticator("too-short")
 
 
 class DomainValidationTests(unittest.TestCase):
@@ -153,6 +164,13 @@ class DomainValidationTests(unittest.TestCase):
         validate_application_registries({
             APPLICATIONS_PATH: APP_HEADER,
             OPENINGS_PATH: OPEN_HEADER,
+        })
+
+    def test_draft_opening_is_valid_without_approval_metadata(self):
+        row = "OPEN-1,AI-CORPO-000,POS-1,Engineer,DRAFT,,,,,5,\n"
+        validate_application_registries({
+            APPLICATIONS_PATH: APP_HEADER,
+            OPENINGS_PATH: OPEN_HEADER + row,
         })
 
     def test_opening_requires_approval_metadata(self):
@@ -238,10 +256,11 @@ class GitHubDataAdapterTests(unittest.TestCase):
 
 class DomainWriteServiceTests(unittest.TestCase):
     def test_prepare_is_allowed_but_execution_is_disabled_by_default(self):
-        actor = AuthenticatedActor("HR-001", "AI-CORPO-000", True)
+        authenticator = ActorAuthenticator("test-secret-that-is-at-least-32-bytes-long")
+        actor = authenticator.authenticate("HR-001", "AI-CORPO-000")
         policy = AuthorizationPolicy({
             ("AI-CORPO-000", "recruitment_write"): frozenset({"HR-001"})
-        })
+        }, authenticator)
         transport = FakeTransport()
         service = DomainWriteService(
             planner=DomainWritePlanner(),

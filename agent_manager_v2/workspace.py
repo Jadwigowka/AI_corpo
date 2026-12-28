@@ -1,6 +1,9 @@
 from __future__ import annotations
 
+import csv
+import io
 import os
+from datetime import datetime, timezone
 import queue
 import tkinter as tk
 from tkinter import messagebox, ttk
@@ -13,11 +16,17 @@ from .registry import AuditReport
 from .runtime import AgentRuntimeGateway
 from .sessions import ManualChatService, ManualChatStore, SessionError
 from .domain_validation import validate_application_registries
+from .employment_validation import validate_hired_employment_consistency
+from .economy_ledger import validate_economy_ledger
 from .github_data_adapter import GitHubDataAdapter, UrllibGitHubTransport
 from .github_snapshot import GitHubSnapshotReader
 from .authorization import AuthorizationPolicy
 from .domain_write_service import DomainWriteService
 from .write_api import DomainWritePlanner
+from .platform_audit import PlatformAuditor
+from .development import DevelopmentProposalError, DevelopmentProposalStore
+from .github_adapter import GitHubAdapter, GitHubAdapterError
+from .usage import is_peak_utc
 
 
 class AgentManagerWorkspace:
@@ -29,6 +38,8 @@ class AgentManagerWorkspace:
         self.chats = ManualChatService(self.gateway, self.client, self.assignments, ManualChatStore(root_path))
         self.events: queue.Queue = queue.Queue()
         self.runner = CycleRunner(root_path, report, self.gateway, self.client, self._event)
+        self.development_proposals = DevelopmentProposalStore(root_path)
+        self.development_github = GitHubAdapter(root_path)
         self.agents = {row["agent_id"]: row for row in report.agents}
         self.activity: dict[str, str] = {}
         self.departments = sorted({row.get("department", "").strip() for row in report.hr_records.values() if row.get("department", "").strip()})
@@ -59,11 +70,14 @@ class AgentManagerWorkspace:
         tabs.pack(fill="both", expand=True)
         self.control_tab = ttk.Frame(tabs, padding=8)
         self.domain_tab = ttk.Frame(tabs, padding=8)
+        self.development_tab = ttk.Frame(tabs, padding=8)
         tabs.add(self.control_tab, text="Control Center")
         tabs.add(self.domain_tab, text="Rejestry i operacje")
+        tabs.add(self.development_tab, text="Rozwój symulatora")
         ttk.Button(outer, text="Otwórz pocztę agentów", command=self._open_mail).pack(anchor="e", pady=(6, 0))
         self._build_control()
         self._build_domain_tab()
+        self._build_development_tab()
 
     def _build_control(self):
         config = ttk.LabelFrame(self.control_tab, text="Dostawca API i przypisania modeli", padding=8)
@@ -126,37 +140,128 @@ class AgentManagerWorkspace:
         self.log.pack(fill="x")
 
     def _build_domain_tab(self):
-        """Read-only GUI integration for the gated domain-write service."""
-        status = ttk.LabelFrame(self.domain_tab, text="Platforma zapisu domenowego", padding=10)
-        status.pack(fill="x")
-        ttk.Label(
-            status,
-            text="Panel połączony z GitHub Snapshot Reader i DomainWriteService. "
-                 "Odczyt i walidacja są dostępne; zapisy pozostają wyłączone.",
-            wraplength=1000,
-        ).pack(anchor="w")
-        self.domain_status = tk.StringVar(value="Status: nie sprawdzono połączenia")
-        ttk.Label(status, textvariable=self.domain_status).pack(anchor="w", pady=(8, 2))
-        controls = ttk.Frame(status)
-        controls.pack(fill="x", pady=(8, 0))
+        """Cross-domain Control Center. All world-changing controls remain gated."""
+        audit_frame = ttk.LabelFrame(self.domain_tab, text="AI Society — przegląd systemu", padding=8)
+        audit_frame.pack(fill="x")
+        toolbar = ttk.Frame(audit_frame)
+        toolbar.pack(fill="x")
+        ttk.Button(toolbar, text="Uruchom pełny audyt platformy", command=self._run_platform_audit).pack(side="left")
+        self.platform_status = tk.StringVar(value="Audyt platformy: nie wykonano")
+        ttk.Label(toolbar, textvariable=self.platform_status).pack(side="left", padx=12)
+
+        columns = ("module", "status", "detail")
+        self.platform_tree = ttk.Treeview(audit_frame, columns=columns, show="headings", height=11)
+        self.platform_tree.heading("module", text="Moduł")
+        self.platform_tree.heading("status", text="Status")
+        self.platform_tree.heading("detail", text="Opis / ograniczenia")
+        self.platform_tree.column("module", width=210, minwidth=150)
+        self.platform_tree.column("status", width=190, minwidth=130)
+        self.platform_tree.column("detail", width=760, minwidth=300)
+        self.platform_tree.pack(fill="both", expand=True, pady=(8, 6))
+
+        self.platform_counts = tk.StringVar(value="Liczby rejestrów pojawią się po audycie.")
+        ttk.Label(audit_frame, textvariable=self.platform_counts, wraplength=1100).pack(anchor="w")
+        self.platform_errors = tk.Text(audit_frame, height=5, wrap="word", state="disabled")
+        self.platform_errors.pack(fill="x", pady=(6, 0))
+
+        github_frame = ttk.LabelFrame(self.domain_tab, text="Snapshot rejestrów na GitHub", padding=8)
+        github_frame.pack(fill="x", pady=(8, 0))
         ttk.Button(
-            controls,
-            text="Odczytaj i zweryfikuj rejestry",
+            github_frame,
+            text="Odczytaj i zweryfikuj rejestry GitHub",
             command=self._load_domain_snapshot,
         ).pack(side="left")
-        ttk.Label(controls, text="Zapisy: WYŁĄCZONE", foreground="#a33").pack(side="left", padx=14)
-
-        details = ttk.LabelFrame(self.domain_tab, text="Snapshot GitHub", padding=10)
-        details.pack(fill="both", expand=True, pady=10)
-        self.domain_snapshot_text = tk.Text(details, height=18, wrap="word", state="disabled")
-        self.domain_snapshot_text.pack(fill="both", expand=True)
+        self.domain_status = tk.StringVar(value="GitHub: nie sprawdzono")
+        ttk.Label(github_frame, textvariable=self.domain_status).pack(side="left", padx=12)
+        self.domain_snapshot_text = tk.Text(github_frame, height=6, wrap="word", state="disabled")
+        self.domain_snapshot_text.pack(fill="x", pady=(6, 0))
         ttk.Label(
             self.domain_tab,
-            text="Panel nie uruchamia agentów, nie zmienia HR/Society, nie otwiera naborów "
-                 "i nie wykonuje operacji finansowych. Włączenie zapisów wymaga osobnej decyzji "
-                 "oraz zaufanej konfiguracji uprawnień.",
-            wraplength=1000,
-        ).pack(anchor="w")
+            text="Panel jest na razie kontrolno-audytowy. Nie zapisuje aplikacji ani HR, "
+                 "nie zmienia zatrudnienia, nie aktywuje organizacji lub rządu, nie wykonuje "
+                 "transakcji i nie uruchamia agentów. Emisja SRT pozostaje zablokowana.",
+            wraplength=1100,
+        ).pack(anchor="w", pady=(6, 0))
+
+        employment_frame = ttk.LabelFrame(
+            self.domain_tab,
+            text="Pracownicy — HR i Society (podgląd tylko do odczytu)",
+            padding=8,
+        )
+        employment_frame.pack(fill="both", expand=True, pady=(8, 0))
+        employment_columns = (
+            "agent_id", "organization", "department", "role",
+            "society_status", "hr_status", "start_date", "runtime",
+        )
+        self.employment_tree = ttk.Treeview(
+            employment_frame,
+            columns=employment_columns,
+            show="headings",
+            height=9,
+        )
+        employment_specs = {
+            "agent_id": ("Agent ID", 145),
+            "organization": ("Organizacja", 180),
+            "department": ("Dział", 130),
+            "role": ("Stanowisko", 210),
+            "society_status": ("Status Society", 175),
+            "hr_status": ("Status HR / zgodność", 190),
+            "start_date": ("Data startu", 110),
+            "runtime": ("Runtime", 110),
+        }
+        for column, (heading, width) in employment_specs.items():
+            self.employment_tree.heading(column, text=heading)
+            self.employment_tree.column(column, width=width, minwidth=90, anchor="w")
+        employment_scroll = ttk.Scrollbar(
+            employment_frame, orient="vertical", command=self.employment_tree.yview
+        )
+        self.employment_tree.configure(yscrollcommand=employment_scroll.set)
+        self.employment_tree.pack(side="left", fill="both", expand=True)
+        employment_scroll.pack(side="right", fill="y")
+        self.employment_summary = tk.StringVar(value="Dane pracowników pojawią się po odczycie snapshotu.")
+        ttk.Label(self.domain_tab, textvariable=self.employment_summary).pack(anchor="w", pady=(4, 0))
+
+    def _run_platform_audit(self):
+        report = PlatformAuditor(self.root_path).run()
+        for item in self.platform_tree.get_children():
+            self.platform_tree.delete(item)
+        for module in report.modules:
+            self.platform_tree.insert(
+                "",
+                "end",
+                values=(module.label, module.status, module.detail),
+            )
+        counts = report.counts
+        self.platform_counts.set(
+            " | ".join(
+                f"{label}: {counts.get(key, 0)}"
+                for key, label in (
+                    ("agents", "Agenci"),
+                    ("organizations", "Organizacje"),
+                    ("hr_records", "HR"),
+                    ("applications", "Aplikacje"),
+                    ("recruitment_openings", "Nabory"),
+                    ("economy_accounts", "Konta SRT"),
+                    ("economy_transactions", "Transakcje"),
+                    ("economy_journal_entries", "Wpisy księgi"),
+                )
+            )
+        )
+        self.platform_status.set(
+            "AUDYT OK — bez błędów" if report.ok
+            else f"AUDYT BŁĘDY — {len(report.errors)}"
+        )
+        messages = []
+        if report.errors:
+            messages.append("BŁĘDY:\n" + "\n".join("- " + item for item in report.errors))
+        if report.warnings:
+            messages.append("OSTRZEŻENIA:\n" + "\n".join("- " + item for item in report.warnings))
+        if not messages:
+            messages.append("Nie wykryto naruszeń sprawdzanych niezmienników.")
+        self.platform_errors.configure(state="normal")
+        self.platform_errors.delete("1.0", tk.END)
+        self.platform_errors.insert("1.0", "\n\n".join(messages))
+        self.platform_errors.configure(state="disabled")
 
     def _domain_components(self):
         load_env_file(self.root_path)
@@ -177,13 +282,368 @@ class AgentManagerWorkspace:
         )
         return reader
 
+    def _build_development_tab(self):
+        frame = ttk.LabelFrame(
+            self.development_tab,
+            text="AI Society Simulator — propozycje zmian",
+            padding=8,
+        )
+        frame.pack(fill="both", expand=True)
+        ttk.Label(
+            frame,
+            text=(
+                "Agenci mogą przygotowywać propozycje rozwoju symulatora. "
+                "Żaden kod nie jest zapisywany do GitHub bez Twojego zatwierdzenia. "
+                "Zgoda dotyczy tylko jednej propozycji i pokazanych plików."
+            ),
+            wraplength=1100,
+        ).pack(anchor="w", pady=(0, 8))
+
+        toolbar = ttk.Frame(frame)
+        toolbar.pack(fill="x")
+        ttk.Button(
+            toolbar,
+            text="Odśwież kolejkę",
+            command=self._refresh_development_queue,
+        ).pack(side="left")
+        ttk.Button(
+            toolbar,
+            text="Odrzuć propozycję",
+            command=self._reject_development_proposal,
+        ).pack(side="left", padx=4)
+        ttk.Button(
+            toolbar,
+            text="Zatwierdź i zapisz na gałęzi symulatora",
+            command=self._approve_development_proposal,
+        ).pack(side="left", padx=4)
+        branch = os.getenv("SIMULATOR_DEVELOPMENT_BRANCH", "").strip()
+        self.development_branch_status = tk.StringVar(
+            value=f"Gałąź zapisu: {branch}" if branch else
+            "Gałąź zapisu: nie skonfigurowano — zatwierdzanie commitów jest zablokowane."
+        )
+        ttk.Label(toolbar, textvariable=self.development_branch_status).pack(side="right")
+
+        columns = ("agent", "title", "status", "files", "base")
+        self.development_tree = ttk.Treeview(
+            frame, columns=columns, show="headings", height=9, selectmode="browse"
+        )
+        specs = {
+            "agent": ("Agent", 135),
+            "title": ("Propozycja", 360),
+            "status": ("Status", 190),
+            "files": ("Pliki", 65),
+            "base": ("Bazowy commit", 160),
+        }
+        for column, (heading, width) in specs.items():
+            self.development_tree.heading(column, text=heading)
+            self.development_tree.column(column, width=width, minwidth=80, anchor="w")
+        self.development_tree.pack(fill="both", expand=True, pady=(8, 6))
+        self.development_tree.bind(
+            "<<TreeviewSelect>>", lambda _event: self._show_development_proposal()
+        )
+
+        ttk.Label(frame, text="Szczegóły i pełna treść proponowanych plików:").pack(anchor="w")
+        self.development_details = tk.Text(frame, height=16, wrap="none", state="disabled")
+        details_scroll = ttk.Scrollbar(
+            frame, orient="vertical", command=self.development_details.yview
+        )
+        self.development_details.configure(yscrollcommand=details_scroll.set)
+        self.development_details.pack(side="left", fill="both", expand=True)
+        details_scroll.pack(side="right", fill="y")
+        self._refresh_development_queue()
+
+    def _refresh_development_queue(self):
+        for item in self.development_tree.get_children():
+            self.development_tree.delete(item)
+        for proposal in self.development_proposals.list():
+            self.development_tree.insert(
+                "",
+                "end",
+                iid=proposal.proposal_id,
+                values=(
+                    proposal.agent_id,
+                    proposal.title,
+                    proposal.status,
+                    len(proposal.files),
+                    proposal.base_sha[:12],
+                ),
+            )
+        branch = os.getenv("SIMULATOR_DEVELOPMENT_BRANCH", "").strip()
+        self.development_branch_status.set(
+            f"Gałąź zapisu: {branch}" if branch else
+            "Gałąź zapisu: nie skonfigurowano — zatwierdzanie commitów jest zablokowane."
+        )
+        self._show_development_proposal()
+
+    def _selected_development_id(self):
+        selection = self.development_tree.selection()
+        return selection[0] if selection else None
+
+    def _show_development_proposal(self):
+        proposal_id = self._selected_development_id()
+        if not proposal_id:
+            detail = "Wybierz propozycję z kolejki."
+        else:
+            try:
+                payload = self.development_proposals.get(proposal_id)
+                lines = [
+                    f"PROJEKT: {payload['project_id']}",
+                    f"PROPOSAL ID: {proposal_id}",
+                    f"AGENT: {payload['agent_id']}",
+                    f"STATUS: {payload['status']}",
+                    f"TYTUŁ: {payload['title']}",
+                    "",
+                    "OPIS:",
+                    payload["summary"],
+                    "",
+                    f"BAZOWY COMMIT: {payload['base_sha']}",
+                    f"HASH PROPOZYCJI: {payload['proposal_sha256']}",
+                    "",
+                ]
+                approval = payload.get("approval")
+                if approval:
+                    lines.extend(["APPROVAL:", json.dumps(approval, ensure_ascii=False, indent=2), ""])
+                for item in payload["files"]:
+                    lines.extend([
+                        "=" * 72,
+                        f"FILE: {item['path']}",
+                        "=" * 72,
+                        item["content"],
+                        "",
+                    ])
+                if payload.get("status_note"):
+                    lines.extend(["STATUS NOTE:", payload["status_note"]])
+                if payload.get("commit_sha"):
+                    lines.extend(["COMMIT:", payload["commit_sha"]])
+                detail = "\n".join(lines)
+            except (DevelopmentProposalError, OSError, ValueError) as exc:
+                detail = f"Nie można odczytać propozycji: {exc}"
+
+        self.development_details.configure(state="normal")
+        self.development_details.delete("1.0", tk.END)
+        self.development_details.insert("1.0", detail)
+        self.development_details.configure(state="disabled")
+
+    def _approve_development_proposal(self):
+        proposal_id = self._selected_development_id()
+        if not proposal_id:
+            messagebox.showwarning(
+                "Brak wyboru", "Najpierw wybierz propozycję.", parent=self.root
+            )
+            return
+        branch = os.getenv("SIMULATOR_DEVELOPMENT_BRANCH", "").strip()
+        if not branch or branch in {"main", "master"}:
+            messagebox.showerror(
+                "Brak bezpiecznej gałęzi",
+                "Ustaw SIMULATOR_DEVELOPMENT_BRANCH na osobną gałąź, inną niż main. "
+                "Do tego czasu żaden commit symulatora nie zostanie wykonany.",
+                parent=self.root,
+            )
+            return
+        try:
+            proposal = self.development_proposals.get(proposal_id)
+            if proposal.get("status") != "PENDING_OWNER_REVIEW":
+                raise DevelopmentProposalError("Ta propozycja nie oczekuje już na decyzję.")
+            paths = [item["path"] for item in proposal["files"]]
+            message = (
+                f"Projekt: {proposal['project_id']}\n"
+                f"Agent: {proposal['agent_id']}\n"
+                f"Propozycja: {proposal['title']}\n"
+                f"Gałąź: {branch}\n"
+                f"Bazowy commit: {proposal['base_sha']}\n\n"
+                "Zostaną zapisane dokładnie te pliki:\n"
+                + "\n".join("- " + path for path in paths)
+                + "\n\nZapis obejmie również wpis w APPROVAL_LOG.jsonl. "
+                "Zmiany trafią do osobnej gałęzi, nie do main. "
+                "Nie nastąpi merge, deployment, uruchomienie symulatora ani dodatkowe wywołanie API.\n\n"
+                "Czy zatwierdzasz TEN konkretny zestaw zmian?"
+            )
+            if not messagebox.askyesno(
+                "Wymagana zgoda właściciela",
+                message,
+                icon="warning",
+                parent=self.root,
+            ):
+                return
+
+            approval = {
+                "proposal_id": proposal_id,
+                "proposal_sha256": proposal["proposal_sha256"],
+                "scope": "EXACT_PROPOSAL_SINGLE_COMMIT",
+                "approved_by": "LOCAL_OWNER_UI_CONFIRMATION",
+                "approved_at": datetime.now(timezone.utc).isoformat(),
+                "branch": branch,
+                "expected_head_sha": proposal["base_sha"],
+                "approved_files": sorted(paths),
+            }
+            self.development_proposals.mark(
+                proposal_id,
+                "APPROVED_FOR_SINGLE_COMMIT",
+                status_note="Owner approved exact proposal from Control Center.",
+                approval=approval,
+            )
+            try:
+                commit_sha, committed_paths = self.development_github.commit_approved_simulator_proposal(
+                    proposal, approval
+                )
+            except Exception as exc:
+                state = "STALE" if "stale" in str(exc).lower() or "moved" in str(exc).lower() else "FAILED"
+                self.development_proposals.mark(
+                    proposal_id, state, status_note=str(exc)
+                )
+                raise
+
+            self.development_proposals.mark(
+                proposal_id,
+                "COMMITTED",
+                status_note=f"Owner-approved commit: {commit_sha}",
+                commit_sha=commit_sha,
+            )
+            messagebox.showinfo(
+                "Propozycja zapisana",
+                f"Commit: {commit_sha}\nPliki: {committed_paths}\n\n"
+                "Zmiany są na gałęzi symulatora. Nie zostały scalone z main.",
+                parent=self.root,
+            )
+        except (DevelopmentProposalError, GitHubAdapterError, OSError, ValueError) as exc:
+            messagebox.showerror("Nie wykonano zapisu", str(exc), parent=self.root)
+        finally:
+            self._refresh_development_queue()
+
+    def _reject_development_proposal(self):
+        proposal_id = self._selected_development_id()
+        if not proposal_id:
+            messagebox.showwarning(
+                "Brak wyboru", "Najpierw wybierz propozycję.", parent=self.root
+            )
+            return
+        try:
+            proposal = self.development_proposals.get(proposal_id)
+            if proposal.get("status") != "PENDING_OWNER_REVIEW":
+                raise DevelopmentProposalError("Ta propozycja nie oczekuje już na decyzję.")
+            if not messagebox.askyesno(
+                "Odrzucić propozycję?",
+                f"Czy odrzucić propozycję {proposal_id}?\n{proposal['title']}",
+                parent=self.root,
+            ):
+                return
+            self.development_proposals.mark(
+                proposal_id, "REJECTED", status_note="Rejected by owner in Control Center."
+            )
+        except (DevelopmentProposalError, OSError, ValueError) as exc:
+            messagebox.showerror("Nie udało się odrzucić", str(exc), parent=self.root)
+        finally:
+            self._refresh_development_queue()
+
+    def _render_employment_snapshot(self, files):
+        for item in self.employment_tree.get_children():
+            self.employment_tree.delete(item)
+
+        organization_names = {}
+        for row in csv.DictReader(io.StringIO(files["organizations/REGISTRY.csv"])):
+            organization_names[row.get("organization_id", "")] = row.get("name", "")
+
+        hr_by_id = {}
+        for path, content in files.items():
+            if not path.startswith("organizations/corporations/") or not path.endswith("/HR/pracownicy.csv"):
+                continue
+            organization_id = path.split("/")[2]
+            for row in csv.DictReader(io.StringIO(content)):
+                employee_id = (row.get("employee_id") or "").strip()
+                if employee_id:
+                    hr_by_id[employee_id] = (organization_id, row)
+
+        statuses = {
+            "active_working_assignment",
+            "accepted_pending_start",
+            "accepted_conditional_pending_start",
+            "role_recorded_launch_unverified",
+        }
+        counts = {}
+        mismatches = 0
+        displayed = 0
+        for agent in csv.DictReader(io.StringIO(files["society/registry/agents.csv"])):
+            society_status = (agent.get("employment_status") or "").strip()
+            if society_status not in statuses:
+                continue
+            agent_id = (agent.get("agent_id") or "").strip()
+            employee_id = (agent.get("hr_employee_id") or "").strip()
+            linked = hr_by_id.get(employee_id)
+            if linked is None:
+                organization_id = agent.get("current_organization_id") or agent.get("pending_organization_id") or ""
+                department = agent.get("current_department") or ""
+                role = agent.get("current_role") or ""
+                hr_status = "BRAK REKORDU HR"
+                start_date = ""
+                mismatches += 1
+            else:
+                organization_id, employee = linked
+                department = agent.get("current_department") or employee.get("department") or ""
+                role = agent.get("current_role") or employee.get("role") or ""
+                hr_status_value = (employee.get("employment_status") or "").strip()
+                start_date = employee.get("start_date", "")
+                reasons = []
+                if hr_status_value != society_status:
+                    reasons.append(f"status HR={hr_status_value}")
+                society_organization = (
+                    agent.get("current_organization_id")
+                    or agent.get("pending_organization_id")
+                    or ""
+                )
+                if society_organization != organization_id:
+                    reasons.append("organizacja")
+                if society_status == "active_working_assignment":
+                    if (
+                        agent.get("current_role") != employee.get("role")
+                        or agent.get("current_department") != employee.get("department")
+                        or agent.get("manager_id") != employee.get("manager_id")
+                    ):
+                        reasons.append("stanowisko/dział/przełożony")
+                elif society_status == "accepted_pending_start":
+                    if (
+                        agent.get("current_organization_id")
+                        or agent.get("current_role")
+                        or agent.get("current_department")
+                        or agent.get("manager_id")
+                    ):
+                        reasons.append("pola aktywnego zatrudnienia przed startem")
+                if reasons:
+                    hr_status = "NIEZGODNY: " + ", ".join(reasons)
+                    mismatches += 1
+                else:
+                    hr_status = "ZGODNY"
+            counts[society_status] = counts.get(society_status, 0) + 1
+            displayed += 1
+            self.employment_tree.insert(
+                "",
+                "end",
+                values=(
+                    agent_id,
+                    organization_names.get(organization_id, organization_id),
+                    department,
+                    role,
+                    society_status,
+                    hr_status,
+                    start_date,
+                    agent.get("runtime_status", ""),
+                ),
+            )
+
+        status_text = ", ".join(f"{key}: {value}" for key, value in sorted(counts.items()))
+        self.employment_summary.set(
+            f"Pracownicy: {displayed} | Rozbieżności Society/HR: {mismatches}"
+            + (f" | {status_text}" if status_text else "")
+            + " | Runtime agentów nie jest uruchamiany."
+        )
+
     def _load_domain_snapshot(self):
         try:
             reader = self._domain_components()
             snapshot = reader.read_snapshot()
-            validate_application_registries(snapshot.files)
-            import csv
-            import io
+            validate_application_registries(snapshot.files, allow_hired=True)
+            validate_hired_employment_consistency(snapshot.files)
+            economy_ledger = validate_economy_ledger(snapshot.files)
+            self._render_employment_snapshot(snapshot.files)
             application_count = sum(1 for _ in csv.DictReader(
                 io.StringIO(snapshot.files["society/applications/APPLICATIONS.csv"])
             ))
@@ -197,7 +657,9 @@ class AgentManagerWorkspace:
                 f"Commit snapshotu: {snapshot.commit_sha}\n"
                 f"Aplikacje: {application_count}\n"
                 f"Nabory: {opening_count}\n"
-                "Walidacja całych rejestrów: OK\n"
+                f"HIRED: {sum(1 for row in csv.DictReader(io.StringIO(snapshot.files['society/applications/APPLICATIONS.csv'])) if row.get('status') == 'HIRED')}\n"
+                f"Konta SRT: {economy_ledger.account_count} | transakcje: {economy_ledger.transaction_count} | wpisy księgi: {economy_ledger.entry_count}\n"
+                "Walidacja rejestrów i księgi: OK\n"
                 "DomainWriteService: skonfigurowany\n"
                 "Granty operacyjne: brak\n"
                 "writes_enabled: False\n"
@@ -477,9 +939,39 @@ class AgentManagerWorkspace:
 
     def _start(self, ids, label):
         try:
-            self.runner.start(ids, int(self.interval.get()))
+            interval_minutes = int(self.interval.get())
+            current_utc = datetime.now(timezone.utc)
+            deepseek_agents = []
+            for agent_id in ids:
+                agent = self.agents.get(agent_id, {})
+                hr = self.report.hr_records.get(agent.get("hr_employee_id", ""), {})
+                assignment = self.assignments.resolve(agent_id, hr.get("department"))
+                if assignment["provider"] == "deepseek":
+                    deepseek_agents.append(agent_id)
+            if deepseek_agents and is_peak_utc(current_utc):
+                local_now = current_utc.astimezone()
+                local_windows = []
+                for start_hour, end_hour in ((1, 4), (6, 10)):
+                    start_utc = current_utc.replace(hour=start_hour, minute=0, second=0, microsecond=0)
+                    end_utc = current_utc.replace(hour=end_hour, minute=0, second=0, microsecond=0)
+                    local_windows.append(
+                        f"{start_utc.astimezone().strftime('%H:%M')}–{end_utc.astimezone().strftime('%H:%M')}"
+                    )
+                warning = (
+                    "Uruchamiasz agentów korzystających z DeepSeek w godzinach szczytu cenowego.\n\n"
+                    f"Wybrani agenci DeepSeek: {len(deepseek_agents)} z {len(ids)}.\n"
+                    f"Aktualna godzina lokalna: {local_now.strftime('%H:%M')}.\n"
+                    f"Okna peak w Twojej strefie: {' oraz '.join(local_windows)}.\n\n"
+                    "W peak ceny tokenów wejściowych (cache hit i miss) oraz wyjściowych są 2 razy wyższe niż poza szczytem.\n"
+                    "DeepSeek wyłącza chińskie święta publiczne z peak; ten komunikat sprawdza tylko dzień tygodnia i godzinę, więc może ostrzec także w takie święto.\n\n"
+                    "Czy mimo to uruchomić cykle?"
+                )
+                if not messagebox.askyesno("DeepSeek — ostrzeżenie o cenach peak", warning, parent=self.root):
+                    self._log("Start anulowany: użytkownik odrzucił uruchomienie w godzinach peak DeepSeek.")
+                    return
+            self.runner.start(ids, interval_minutes)
             self._log(f"Start requested: {label} ({len(ids)} agents).")
-        except (ValueError, CycleError) as exc:
+        except (ValueError, CycleError, ProviderError) as exc:
             messagebox.showerror("Runtime gate", str(exc), parent=self.root)
 
     def _start_selected(self):
@@ -592,6 +1084,8 @@ class AgentManagerWorkspace:
                     state = {"cycle": "WORKING", "working": "WORKING", "agent": "DONE", "error": "ERROR"}.get(kind)
                     if state:
                         self._set_activity(agent_id, state)
+                if kind == "proposal":
+                    self._refresh_development_queue()
                 if kind == "stopped":
                     for current_id in self.activity:
                         if self.activity[current_id] == "WORKING":
