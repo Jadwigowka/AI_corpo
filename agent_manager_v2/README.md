@@ -18,6 +18,7 @@ The legacy root-level `agent_manager.py` remains disabled. Use the v2 package an
 - Separate autonomous cycle history per agent; manual chats do not share or overwrite cycle history.
 - Cycle runner with explicit START, selected agents, department and all currently eligible agents, configurable interval, and STOP.
 - Before every cycle API call, the runner re-checks registry eligibility and runtime identity. Agent work cycles are independent of the world simulation state.
+- Runtime identity may be owner-attested after canonical Society/HR/profile reconciliation. The record distinguishes that identity confirmation from provider connectivity, formal appointment and active employment.
 - Cycle reports and a rolling local cycle board stored under ignored `agent_manager_data/`.
 - Company task integration: an eligible agent cycle picks the agent's highest-priority assigned company task, sends the project/milestone/product/reserved-resource context to the selected model, and submits the result for owner review in the local company simulator. Failed attempts are recorded as FAILED and can be reassigned.
 - Production is managed separately in the company simulator: versioned product recipes, atomic material reservations, production orders and stock updates. Production actions are sandbox operations and do not create sales, revenue or SRT transactions.
