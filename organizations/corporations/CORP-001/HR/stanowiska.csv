@@ -1,0 +1,5 @@
+role_id,title,department,manager_role,status,notes
+CEO,Chief Executive Officer,Executive,Board,vacant,Stanowisko zaprojektowane; nieobsadzone
+HR-MANAGER,HR Manager,HR,CEO,vacant,Dział HR nieaktywny do czasu aktywacji korporacji
+HR-RECRUITER,Recruiter,HR,HR-MANAGER,vacant,Stanowisko projektowe
+HR-ASSISTANT,HR Assistant,HR,HR-MANAGER,vacant,Stanowisko projektowe
