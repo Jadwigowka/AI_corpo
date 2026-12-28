@@ -1,25 +1,57 @@
 # AI Society Simulator
 
-**Project ID:** `AI-SOCIETY-SIMULATOR`  
-**Status:** `ARCHITECTURE_ONLY`  
-**Execution:** disabled until a human owner explicitly approves each implementation proposal.
+**Status: deterministic engine implemented; world runtime remains STOPPED by default.**
 
-This is the simulator for the fictional AI Society world: its clock, locations, organizations, work, institutions, economy, communication, events and persistent world state.
+This module is the simulation engine for AI Society. It is separate from Agent Manager v2 and from the user's Orzeł game project. The engine is deterministic and can be tested without an LLM.
 
-This project is **not** the user's separate game project, Orzeł – The Submarine Simulator. Agents must not edit that repository or infer permission to work on it.
+## Current engine features
 
-## Design principles
+- UTC simulation clock with monotonic time advancement;
+- SQLite event store using WAL and transactional appends;
+- append-only event log protected by database triggers;
+- SHA-256 hash chain with a full integrity verifier;
+- entity creation, updates, status changes and archiving;
+- persistent scheduled events, cancellation and chronological execution;
+- state reconstruction by replaying the complete event history;
+- periodic state snapshots linked to the exact event hash;
+- separate sandbox database that can run while the official world stays stopped.
 
-1. Simulation rules and world state are separate from the Agent Manager that calls language models.
-2. World time, events and domain transitions should be deterministic and replayable.
-3. Every world-changing operation must be validated and auditable.
-4. Economy, employment and institutional changes must use explicit domain transactions.
-5. The simulator must be testable without calling an LLM; AI agents are optional decision-makers, not the simulation engine.
-6. No real-world money, API secrets or private personal memories belong in simulator source or GitHub.
-7. A simulation must remain stopped unless the owner explicitly starts it.
+Domain events that do not yet have a dedicated subsystem are recorded as immutable facts. They do not directly alter HR, legal status, account balances, currency supply, government or organization registries. Domain modules will add explicit reducers and validations as they are implemented.
 
-## Initial implementation boundary
+## Run
 
-Source code for the simulator belongs under this directory. The first implementation milestone is a deterministic core: simulated clock, event queue, entity identifiers, state snapshots and replayable events. Domain systems should be added only after the core contract is tested.
+From the repository root:
 
-Agent Manager code, HR registers, personal memories, world activation, finance, currency issuance and deployment are outside this source tree and cannot be changed through the simulator-development approval workflow.
+    python -m simulator --status
+    python -m simulator --audit
+    python -m simulator --sandbox-seed-registries
+    python -m simulator --sandbox-step-hours 6
+    python -m simulator --status --sandbox
+
+The sandbox database is stored under the ignored local directory agent_manager_data/simulator/sandbox.sqlite3. The --sandbox-seed-registries command imports only public identity and organization metadata from the existing CSV registries; it does not read personal-memory files or modify any tracked registry. Sandbox commands do not update core/WORLD_CONFIG.json.
+
+The normal world database is agent_manager_data/simulator/world.sqlite3. Advancing it requires runtime_status to be explicitly set to RUNNING. The engine never changes this setting itself and never starts automatically.
+
+## Python API
+
+    from pathlib import Path
+    from datetime import timedelta
+    from simulator import SimulationEngine
+
+    engine = SimulationEngine(Path.cwd(), sandbox=True)
+    engine.create_entity("ORG-TEST", "organization", {"name": "Test organization"})
+    engine.schedule(
+        "entity.status_changed",
+        {"entity_id": "ORG-TEST", "status": "PAUSED"},
+        engine.simulation_time + timedelta(hours=2),
+    )
+    engine.advance_time(hours=3)
+    print(engine.audit())
+
+All persisted timestamps are UTC ISO-8601. Monetary values are not represented by this core; future economy operations must use the existing integer-cent, double-entry ledger and explicit authorization rules.
+
+## Tests
+
+    python -m unittest tests.test_simulator_engine -v
+
+Tests use temporary databases and do not call model APIs or touch the live world state.
