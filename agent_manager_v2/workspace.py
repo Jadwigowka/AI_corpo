@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 import queue
 import tkinter as tk
 from tkinter import messagebox, ttk
@@ -23,6 +24,7 @@ class AgentManagerWorkspace:
         self.events: queue.Queue = queue.Queue()
         self.runner = CycleRunner(root_path, report, self.gateway, self.client, self._event)
         self.agents = {row["agent_id"]: row for row in report.agents}
+        self.activity: dict[str, str] = {}
         self.departments = sorted({row.get("department", "").strip() for row in report.hr_records.values() if row.get("department", "").strip()})
         self.root.title("AI Society — Agent Manager v2")
         self.root.geometry("1450x850")
@@ -69,12 +71,13 @@ class AgentManagerWorkspace:
 
         frame = ttk.LabelFrame(self.control_tab, text="Registered agents — select one or more", padding=6)
         frame.pack(fill="both", expand=True, pady=8)
-        columns = ("role", "department", "employment", "runtime", "organization", "model")
+        columns = ("role", "department", "employment", "runtime", "organization", "model", "activity")
         self.tree = ttk.Treeview(frame, columns=columns, show="headings", selectmode="extended")
         specs = {
             "role": ("Role", 190), "department": ("Department", 130),
             "employment": ("HR status", 180), "runtime": ("Runtime", 100),
             "organization": ("Organization", 150), "model": ("Provider / model", 280),
+            "activity": ("Activity", 100),
         }
         for col, (label, width) in specs.items():
             self.tree.heading(col, text=label)
@@ -84,7 +87,10 @@ class AgentManagerWorkspace:
         controls = ttk.LabelFrame(self.control_tab, text="Autonomous cycles — explicit start only", padding=8)
         controls.pack(fill="x")
         ttk.Label(controls, text="Interval (minutes)").pack(side="left")
-        self.interval = tk.StringVar(value="60")
+        default_interval = os.getenv("AGENT_CYCLE_INTERVAL_MINUTES", "60")
+        if not default_interval.isdigit() or not 1 <= int(default_interval) <= 1440:
+            default_interval = "60"
+        self.interval = tk.StringVar(value=default_interval)
         ttk.Entry(controls, textvariable=self.interval, width=6).pack(side="left", padx=5)
         ttk.Button(controls, text="START selected", command=self._start_selected).pack(side="left", padx=3)
         ttk.Button(controls, text="START department", command=self._start_department).pack(side="left", padx=3)
@@ -154,6 +160,7 @@ class AgentManagerWorkspace:
             self.tree.insert("", "end", iid=agent_id, values=(
                 hr.get("role", ""), hr.get("department", ""), row.get("employment_status", ""),
                 row.get("runtime_status", ""), row.get("current_organization_id", ""), model,
+                self.activity.get(agent_id, "IDLE"),
             ))
 
     def _selected(self):
@@ -277,11 +284,27 @@ class AgentManagerWorkspace:
         try:
             while True:
                 kind, agent_id, message = self.events.get_nowait()
+                if agent_id:
+                    state = {"cycle": "WORKING", "agent": "DONE", "error": "ERROR"}.get(kind)
+                    if state:
+                        self._set_activity(agent_id, state)
+                if kind == "stopped":
+                    for current_id in self.activity:
+                        if self.activity[current_id] == "WORKING":
+                            self._set_activity(current_id, "STOPPED")
                 self._log(f"{agent_id}: {message}" if agent_id else message)
         except queue.Empty:
             pass
         if self.root.winfo_exists():
             self.root.after(150, self._poll)
+
+    def _set_activity(self, agent_id, state):
+        self.activity[agent_id] = state
+        if self.tree.exists(agent_id):
+            values = list(self.tree.item(agent_id, "values"))
+            if len(values) >= 7:
+                values[6] = state
+                self.tree.item(agent_id, values=values)
 
     def _log(self, message):
         self.log.configure(state="normal")
