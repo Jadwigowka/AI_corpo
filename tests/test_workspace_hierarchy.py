@@ -108,6 +108,10 @@ class FakeTree:
     def __init__(self):
         self.nodes = {}
         self.roots = []
+        self.selected = []
+
+    def selection(self):
+        return list(self.selected)
 
     def get_children(self, parent=""):
         if not parent:
@@ -379,7 +383,9 @@ class UnemployedPlacementTests(unittest.TestCase):
         self.assertEqual(workspace.tree.get_children(unemployed_group), [department_node])
         self.assertEqual(workspace.tree.get_children(department_node), [role_node])
         self.assertEqual(workspace.tree.get_children(role_node), ["UNEMPLOYED-001"])
-        self.assertEqual(workspace._selected_candidates() if not hasattr(workspace.tree, "selection") else [], [])
+        workspace.agents = {"UNEMPLOYED-001": {"employment_status": "unemployed"}}
+        workspace.tree.selected = [role_node]
+        self.assertEqual(workspace._selected_candidates(), ["UNEMPLOYED-001"])
         self.assertEqual(workspace.tree.nodes[unemployed_group]["text"], "Bezrobotni")
         self.assertEqual(
             workspace.tree.nodes["unit::government"]["text"],
