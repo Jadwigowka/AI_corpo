@@ -18,7 +18,8 @@ from pathlib import Path
 from typing import Any
 
 ROOT = Path(__file__).resolve().parent
-MEMORY_ROOT = ROOT / "pamiec"
+CORP_ROOT = ROOT / "organizations" / "corporations" / "AI-CORPO-EXPERIMENT"
+MEMORY_ROOT = CORP_ROOT / "pamiec"
 DATA_ROOT = ROOT / "agent_manager_data"
 ENV_FILE = ROOT / ".env"
 API_URL = "https://openrouter.ai/api/v1/chat/completions"
@@ -82,7 +83,7 @@ class Employee:
 
 
 def load_registry() -> dict[str, dict[str, str]]:
-    path = ROOT / "HR" / "pracownicy.csv"
+    path = CORP_ROOT / "HR" / "pracownicy.csv"
     if not path.exists():
         return {}
     with path.open(encoding="utf-8-sig", newline="") as file:
@@ -139,7 +140,7 @@ def load_employees() -> list[Employee]:
 def load_shared_context() -> str:
     parts = []
     for relative in ("Structure", "Regulations.md", "Procedures.md"):
-        content = read_text(ROOT / relative)
+        content = read_text(CORP_ROOT / relative)
         if content:
             parts.append(f"### {relative}\n{content}")
     return "\n\n".join(parts)
@@ -182,7 +183,7 @@ GITHUB — OFICJALNE MIEJSCE PRACY I DOKUMENTACJI
 - Konsola i dziennik Agent Manager służą wyłącznie do technicznych informacji o uruchomieniu, zatrzymaniu, statusie, błędach API, błędach programu i potwierdzeniu operacji. Nie umieszczaj tam treści raportów, poufnych danych ani sekretów.
 - GitHub Issues można traktować jako system zadań wyłącznie wtedy, gdy otrzymasz rzeczywisty dostęp do ich odczytu lub zapisu. W tej wersji Agent Manager nie udostępnia agentom bezpośredniego tworzenia, komentowania ani zamykania Issues. Nie twierdź, że wykonałeś takie operacje.
 - Nie zamykaj, nie usuwaj ani nie oznaczaj zadania jako ukończonego bez sprawdzenia jego kryteriów i potwierdzenia rzeczywistego wykonania.
-- Nie modyfikuj HR/, pamiec/, agent_manager_data/, sekretów, plików konfiguracyjnych ani dokumentów zastrzeżonych przez reguły Agent Manager. Nie próbuj obchodzić ograniczeń przez zmianę nazwy lub ścieżki.
+- Nie modyfikuj organizations/corporations/AI-CORPO-EXPERIMENT/HR/, organizations/corporations/AI-CORPO-EXPERIMENT/pamiec/, agent_manager_data/, sekretów, plików konfiguracyjnych ani dokumentów zastrzeżonych przez reguły Agent Manager. Nie próbuj obchodzić ograniczeń przez zmianę nazwy lub ścieżki.
 - Nie umieszczaj kluczy API, tokenów, haseł, danych osobowych ani prywatnych treści pracowników w repozytorium. Nie odczytuj ani nie ujawniaj cudzych prywatnych pamięci.
 - Przed zmianą sprawdź przekazany aktualny stan pliku. Zachowuj istniejącą treść, historię i ustalenia; wprowadzaj najmniejszą potrzebną zmianę. Nie nadpisuj cudzej pracy nieaktualną kopią.
 - Jeśli zadanie wykracza poza Twoje uprawnienia, wymaga niedostępnego narzędzia albo nie da się go bezpiecznie wykonać, opisz blokadę krótko i skieruj ją do właściwego przełożonego. Nie wymyślaj dostępu ani wyników.
@@ -609,12 +610,12 @@ def github_registry_rows() -> list[dict[str, str]]:
     _, repository, _ = github_config()
     result = github_request(
         "GET",
-        f"/repos/{repository}/contents/HR/pracownicy.csv?ref="
+        f"/repos/{repository}/contents/organizations/corporations/AI-CORPO-EXPERIMENT/HR/pracownicy.csv?ref="
         f"{urllib.parse.quote(os.getenv('GITHUB_BRANCH', 'main').strip(), safe='')}",
     )
     encoded = result.get("content", "")
     if not encoded:
-        raise RuntimeError("GitHub nie zwrócił zawartości HR/pracownicy.csv.")
+        raise RuntimeError("GitHub nie zwrócił zawartości organizations/corporations/AI-CORPO-EXPERIMENT/HR/pracownicy.csv.")
     decoded = base64.b64decode(encoded).decode("utf-8-sig")
     return list(csv.DictReader(decoded.splitlines()))
 
@@ -667,7 +668,7 @@ def github_sync_candidate_add(employee_id: str, role: str, department: str, mana
         "source_reference": "Agent Manager — GitHub integration",
         "notes": "Kandydat dodany przez Agent Manager. Oczekuje na decyzję HR; nie jest uruchamiany.",
     }]
-    folder = f"pamiec/pracownik-{employee_id}"
+    folder = f"organizations/corporations/AI-CORPO-EXPERIMENT/pamiec/pracownik-{employee_id}"
     memory = (
         f"# Pamięć kandydata {employee_id}\n\n"
         f"- Identyfikator: {employee_id}\n- Stanowisko: {role}\n"
@@ -692,7 +693,7 @@ def github_sync_candidate_add(employee_id: str, role: str, department: str, mana
     sha = github_commit_files({
         f"{folder}/pamiec.md": memory,
         f"{folder}/osobowosc.md": personality,
-        "HR/pracownicy.csv": csv_buffer.getvalue(),
+        "organizations/corporations/AI-CORPO-EXPERIMENT/HR/pracownicy.csv": csv_buffer.getvalue(),
     }, f"HR: add candidate {employee_id}")
     return sha
 
@@ -711,23 +712,23 @@ def github_sync_candidate_remove(employee_id: str, rows: list[dict[str, str]]) -
     writer = csv.DictWriter(csv_buffer, fieldnames=fields, extrasaction="ignore")
     writer.writeheader()
     writer.writerows(new_rows)
-    folder = f"pamiec/pracownik-{employee_id}"
-    changes: dict[str, str | None] = {"HR/pracownicy.csv": csv_buffer.getvalue()}
+    folder = f"organizations/corporations/AI-CORPO-EXPERIMENT/pamiec/pracownik-{employee_id}"
+    changes: dict[str, str | None] = {"organizations/corporations/AI-CORPO-EXPERIMENT/HR/pracownicy.csv": csv_buffer.getvalue()}
     for name in ("pamiec.md", "osobowosc.md"):
         changes[f"{folder}/{name}"] = None
     return github_commit_files(changes, f"HR: remove candidate {employee_id}")
 
 
 def candidate_rows() -> list[dict[str, str]]:
-    path = ROOT / "HR" / "pracownicy.csv"
+    path = CORP_ROOT / "HR" / "pracownicy.csv"
     if not path.exists():
-        raise RuntimeError("Nie znaleziono HR/pracownicy.csv.")
+        raise RuntimeError("Nie znaleziono organizations/corporations/AI-CORPO-EXPERIMENT/HR/pracownicy.csv.")
     with path.open(encoding="utf-8-sig", newline="") as file:
         return list(csv.DictReader(file))
 
 
 def write_registry(rows: list[dict[str, str]]) -> None:
-    path = ROOT / "HR" / "pracownicy.csv"
+    path = CORP_ROOT / "HR" / "pracownicy.csv"
     fields = [
         "employee_id", "role", "department", "manager_id",
         "employment_status", "start_date", "verification_status",
@@ -972,10 +973,10 @@ def agent_edit_path_ok(path: str) -> bool:
     lower = path.lower()
     if not path or path.startswith("/") or "\\" in path or ".." in path.split("/"):
         return False
-    if lower.startswith(("pamiec/", "hr/", "agent_manager_data/", ".github/workflows/")):
+    if lower.startswith(("organizations/corporations/ai-corpo-experiment/pamiec/", "organizations/corporations/ai-corpo-experiment/hr/", "agent_manager_data/", ".github/workflows/")):
         return False
     if lower.startswith(".env") or lower in {
-        "structure", "regulations.md", "procedures.md",
+        "organizations/corporations/ai-corpo-experiment/structure", "organizations/corporations/ai-corpo-experiment/regulations.md", "organizations/corporations/ai-corpo-experiment/procedures.md",
         "agent_manager.py", "agent_manager.md", ".gitignore",
     }:
         return False
@@ -1061,7 +1062,7 @@ Możesz odczytywać pliki przekazane w kontekście i edytować repozytorium.
 Aby zapisać zmiany, na końcu odpowiedzi dodaj GITHUB_CHANGES_JSON: i poprawny JSON:
 {"files":[{"path":"relative/file.py","content":"pełna nowa zawartość"}]}
 Po markerze zwróć sam JSON, bez bloku kodu. Maksymalnie 5 plików na cykl; nie możesz usuwać plików.
-Nie zmieniaj HR/, pamiec/, agent_manager_data/, .env*, plików zasad, agent_manager.py, AGENT_MANAGER.md ani .gitignore.
+Nie zmieniaj organizations/corporations/AI-CORPO-EXPERIMENT/HR/, organizations/corporations/AI-CORPO-EXPERIMENT/pamiec/, agent_manager_data/, .env*, plików zasad, agent_manager.py, AGENT_MANAGER.md ani .gitignore.
 Nie umieszczaj sekretów ani danych wrażliwych. Nie twierdź, że commit się udał, zanim system to potwierdzi.
 """
     task = f"""Wykonaj samodzielny cykl pracy.

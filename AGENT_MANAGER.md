@@ -16,7 +16,7 @@ Lokalny panel sterowania uruchamiający osobne sesje AI dla pracowników z rejes
 
 ## Co robi Control Center
 
-- Odczytuje pracowników z `HR/pracownicy.csv`, ich indywidualne pliki `osobowosc.md` i `pamiec.md`, oraz wspólne dokumenty organizacji.
+- Odczytuje pracowników z `organizations/corporations/AI-CORPO-EXPERIMENT/HR/pracownicy.csv`, ich indywidualne pliki `osobowosc.md` i `pamiec.md`, oraz wspólne dokumenty organizacji.
 - Uruchamia osobną historię rozmowy dla każdego pracownika.
 - Pracownicy wybierają zadania odpowiednie do stanowiska i przygotowują raporty/rezultaty.
 - Pracownicy są obsługiwani kolejno. Raport poprzednika trafia na wspólną tablicę korporacyjną, którą widzą następni pracownicy w cyklu.
@@ -42,7 +42,7 @@ Ta wersja wykonuje autonomiczne cykle planowania i przygotowywania rezultatów t
 - Raporty i tablica korporacyjna są zapisywane lokalnie, nie w repozytorium GitHub. Zmiany plików projektu wygenerowane przez pracownika są commitowane do GitHuba.
 - Wiadomości między pracownikami są przekazywane jako raporty na wspólnej tablicy, a nie jako prywatny kanał e-mail.
 - Program nie zapisuje automatycznie raportów do prywatnych plików `pamiec.md` ani `osobowosc.md`.
-- Zablokowane ścieżki obejmują `HR/`, `pamiec/`, `agent_manager_data/`, `.env*`, `Structure`, `Regulations.md`, `Procedures.md`, `agent_manager.py`, `AGENT_MANAGER.md`, `.gitignore` i `.github/workflows/`. Pracownicy nie mogą usuwać plików. Dozwolone są wybrane typy plików tekstowych i źródłowych.
+- Zablokowane ścieżki obejmują `organizations/corporations/AI-CORPO-EXPERIMENT/HR/`, `organizations/corporations/AI-CORPO-EXPERIMENT/pamiec/`, `agent_manager_data/`, `.env*`, `organizations/corporations/AI-CORPO-EXPERIMENT/Structure`, `organizations/corporations/AI-CORPO-EXPERIMENT/Regulations.md`, `organizations/corporations/AI-CORPO-EXPERIMENT/Procedures.md`, `agent_manager.py`, `AGENT_MANAGER.md`, `.gitignore` i `.github/workflows/`. Pracownicy nie mogą usuwać plików. Dozwolone są wybrane typy plików tekstowych i źródłowych.
 - Limit pojedynczego pliku wynosi 100 KB, limit zestawu zmian 250 KB, maksymalnie 5 plików na cykl.
 - Nie deklaruj, że agent wykonał operację zewnętrzną, jeśli program nie ma odpowiedniego narzędzia.
 
