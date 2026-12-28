@@ -9,7 +9,7 @@ from pathlib import Path
 
 from simulator.bootstrap import seed_registry_snapshot
 from simulator.engine import SimulationEngine, SimulationError
-from simulator.store import EventStore, IntegrityError
+from simulator.store import ZERO_HASH, EventStore, IntegrityError, StoreError
 
 
 class SimulationEngineTests(unittest.TestCase):
@@ -233,6 +233,23 @@ class SimulationEngineTests(unittest.TestCase):
         self.assertIn("ORG-001", replayed["entities"])
         self.assertIn("ORG-002", replayed["entities"])
         self.assertEqual(fresh.store.count(), 3)
+
+
+    def test_event_store_rejects_repeated_initialization_using_stale_empty_head(self):
+        store = EventStore(self.database)
+        with self.assertRaisesRegex(StoreError, "Concurrent simulation update"):
+            store.append(
+                "AI-SOCIETY-TEST",
+                "2026-01-01T00:00:00Z",
+                "world.created",
+                {
+                    "world_id": "AI-SOCIETY-TEST",
+                    "simulation_time": "2026-01-01T00:00:00.000000Z",
+                },
+                expected_previous_hash=ZERO_HASH,
+            )
+        self.assertEqual(store.count(), 1)
+        self.assertTrue(store.verify()["ok"])
 
     def test_snapshot_matches_event_hash(self):
         self.engine.create_entity("ORG-001", "organization", {})

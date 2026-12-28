@@ -249,13 +249,16 @@ class SimulationEngine:
         if self.store.count() == 0:
             start_value = self.config.get("simulation_time")
             start = parse_datetime(start_value) if start_value else datetime.now(timezone.utc)
-            event = self.store.append(
-                self.world_id,
-                start,
-                "world.created",
-                {"world_id": self.world_id, "simulation_time": utc_iso(start)},
-                expected_previous_hash=ZERO_HASH,
-            )
+            try:
+                event = self.store.append(
+                    self.world_id,
+                    start,
+                    "world.created",
+                    {"world_id": self.world_id, "simulation_time": utc_iso(start)},
+                    expected_previous_hash=ZERO_HASH,
+                )
+            except StoreError as exc:
+                raise SimulationError(str(exc)) from exc
             state = _empty_state(self.world_id)
             _apply_event(state, event)
         self.state = self.replay()
