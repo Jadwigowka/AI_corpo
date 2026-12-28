@@ -17,13 +17,6 @@ AUDIT_LOG_PATH = "audit/DOMAIN_EVENTS.jsonl"
 MAX_FILE_BYTES = 250_000
 MAX_TOTAL_BYTES = 1_000_000
 
-_DOMAIN_PATHS = {
-    "CREATE_APPLICATION": {"society/applications/APPLICATIONS.csv"},
-    "UPDATE_APPLICATION_STATUS": {"society/applications/APPLICATIONS.csv"},
-    "CREATE_RECRUITMENT_OPENING": {"society/applications/RECRUITMENT_OPENINGS.csv"},
-    "UPDATE_RECRUITMENT_STATUS": {"society/applications/RECRUITMENT_OPENINGS.csv"},
-}
-
 
 class GitHubTransport(Protocol):
     def request(self, method: str, path: str, payload: Mapping[str, Any] | None = None) -> dict[str, Any]:
