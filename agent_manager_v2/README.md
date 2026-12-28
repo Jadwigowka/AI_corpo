@@ -19,6 +19,7 @@ The legacy root-level `agent_manager.py` remains disabled. Use the v2 package an
 - Cycle reports and a rolling local cycle board stored under ignored `agent_manager_data/`.
 - Restricted GitHub repository context and multi-file commits, with path restrictions, file-count and size limits, and non-force branch updates.
 - Tkinter Control Center with agent registry, provider/model assignments, persistent manual chats, cycle controls, technical log and a separate agent-mail window.
+- Hierarchical Control Center registry: corporation → team/department → position (seniority order) → individual agent. Reporting relationships are reflected when supported by existing HR `manager_id` records: in AI-CORPO-000, the already-established Technical team is nested directly under the CEO agent because its team manager's HR record reports to `CEO-001`. This is a display-only hierarchy; it does not change employment or HR data. Pending hires with an HR record are shown under their hiring corporation; unemployed residents remain in a separate group outside corporations.
 
 ## Legacy features carried forward
 
