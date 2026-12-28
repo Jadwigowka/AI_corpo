@@ -508,6 +508,16 @@ class CompanySimulatorTests(unittest.TestCase):
             "COMPLETED",
         )
         self.assertEqual(restored._get_resource(sheet["resource_id"])["quantity"], 44)
+        report = restored.report()
+        company_report = next(
+            row for row in report["organizations"]
+            if row["organization_id"] == "ACME-001"
+        )
+        self.assertEqual(company_report["production_orders_total"], 1)
+        self.assertEqual(company_report["production_orders_by_status"], {"COMPLETED": 1})
+        self.assertEqual(company_report["production_units_ordered"], 3)
+        self.assertEqual(company_report["production_units_completed"], 3)
+        self.assertEqual(report["totals"]["production_orders"], 1)
         self.assertTrue(replayed.audit()["ok"])
 
     def test_production_order_is_atomic_when_one_component_is_insufficient(self):
