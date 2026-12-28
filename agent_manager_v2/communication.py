@@ -106,6 +106,8 @@ class CommunicationService:
                     agent_id for agent_id, agent in self.agents.items()
                     if self._organization(agent) == organization and agent_id != sender_id
                 )
+            if not recipients:
+                raise CommunicationError("There are no other agents in this organization to receive the message.")
             recipient_organization = organization
             classification = "ORGANIZATION"
         else:
@@ -178,3 +180,41 @@ class CommunicationService:
                 if message.get("sender_id") == agent_id:
                     result.append(message)
         return result
+
+
+
+class AgentMailbox:
+    """Identity-bound facade for a single agent runtime context.
+
+    The caller constructs this object with the authenticated agent ID. Model
+    output must never be allowed to choose or override that ID.
+    """
+
+    def __init__(self, service: CommunicationService, authenticated_agent_id: str):
+        if authenticated_agent_id not in service.agents:
+            raise CommunicationError("Unknown authenticated agent ID.")
+        self.service = service
+        self.agent_id = authenticated_agent_id
+
+    def send(
+        self,
+        recipient_ids: list[str] | None,
+        subject: str,
+        body: str,
+        message_type: str = "DIRECT",
+        reply_to: str | None = None,
+    ) -> dict[str, Any]:
+        return self.service.send(
+            sender_id=self.agent_id,
+            recipient_ids=recipient_ids,
+            subject=subject,
+            body=body,
+            message_type=message_type,
+            reply_to=reply_to,
+        )
+
+    def inbox(self) -> list[dict[str, Any]]:
+        return self.service.inbox(self.agent_id)
+
+    def sent(self) -> list[dict[str, Any]]:
+        return self.service.sent(self.agent_id)
