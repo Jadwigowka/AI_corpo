@@ -136,7 +136,9 @@ class GitHubSnapshotReader:
             if path.endswith("/HR/pracownicy.csv"):
                 id_field, record_prefix = "employee_id", "employee"
             elif path.endswith("/HR/stanowiska.csv"):
-                id_field, record_prefix = "position_id", "position"
+                header = next(csv.reader(io.StringIO(content)), [])
+                id_field = "position_id" if "position_id" in header else "role_id"
+                record_prefix = "position"
             else:
                 continue
             reader = csv.DictReader(io.StringIO(content))
