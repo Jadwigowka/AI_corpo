@@ -158,6 +158,7 @@ class ManualChatService:
             answer, model = self.client.complete(
                 [{"role": "system", "content": system_prompt}, *history[-MAX_HISTORY_MESSAGES:]],
                 employee_id=agent_id,
+                department=hr.get("department"),
             )
         except ProviderError as exc:
             history.pop()
