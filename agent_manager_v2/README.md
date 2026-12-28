@@ -19,8 +19,9 @@ The legacy root-level `agent_manager.py` remains disabled. Use the v2 package an
 - Cycle runner with explicit START, selected agents, department and all currently eligible agents, configurable interval, and STOP.
 - Before every cycle API call, the runner re-checks registry eligibility and runtime identity. Agent work cycles are independent of the world simulation state.
 - Cycle reports and a rolling local cycle board stored under ignored `agent_manager_data/`.
+- Company task integration: an eligible agent cycle picks the agent's highest-priority assigned company task, sends the project/milestone/product/reserved-resource context to the selected model, and submits the result for owner review in the local company simulator. Failed attempts are recorded as FAILED and can be reassigned.
 - Read-only GitHub repository context for work cycles. Simulator source changes are converted into local proposals; they are never committed by the agent cycle itself.
-- Tkinter Control Center with agent registry, provider/model assignments, persistent manual chats, cycle controls, technical log and a separate agent-mail window.
+- Tkinter Control Center with agent registry, provider/model assignments, persistent manual chats, cycle controls, technical log, a separate agent-mail window and a Symulator firm window for company tasks, projects, resources and products.
 - Hierarchical Control Center registry with three distinct Society units: `Korporacje` (corporation → team/department → position → agent), `Bezrobotni` (unemployed residents as individual entries, without invented roles or employer), and `Rząd` (a separate government hierarchy, not a corporation). The government outline shows the executive branch with an unfilled Prime Minister position at its top, then the Council of Ministers and a placeholder for ministries; Parliament and Courts are represented as separate branches. These are structural placeholders only: no government employees, HR records, appointments or active government operations are created. Reporting relationships inside corporations are reflected only when supported by existing HR `manager_id` records. All tree changes are presentation-only and do not alter employment or HR data.
 
 ## Legacy features carried forward
@@ -42,7 +43,7 @@ The legacy root-level `agent_manager.py` remains disabled. Use the v2 package an
 | GitHub repository context and simulator proposals | `github_adapter.py`, `development.py` and the owner-approval tab |
 | Agent communication | Communication tab/window, including DEV |
 
-Candidate creation/removal remains disabled. HR and Society registry writes are not part of this manager.
+Candidate creation/removal remains disabled. HR and Society registry writes are not part of this manager. Company simulation data is kept in a local sandbox database; task completion never writes HR or financial registers.
 
 ## Simulator development with owner approval
 

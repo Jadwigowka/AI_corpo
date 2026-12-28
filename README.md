@@ -45,8 +45,8 @@ Domyślnie otwiera Control Center Agent Managera v2: listę agentów, konfigurac
 | Shared | \`shared/\` | Wspólne rejestry i identyfikatory techniczne |
 | Shared Memory | \`shared_memory/\` | Wspólna, jawna pamięć świata |
 | Personal Memory | \`personal_memory/<AGENT_ID>/\` | Indywidualna pamięć i historia kariery osoby |
-| Agent Runtime | \`agent_manager_v2/\` | Nowy manager: audyt rejestrów i lokalna komunikacja; runtime agentów jeszcze nieaktywny |
-| Simulation Engine | simulator/ | Zegar świata, zdarzenia, historia SQLite, sandbox przedsiębiorstw i kolejka zadań |
+| Agent Runtime | agent_manager_v2/ | Manager, audyt, komunikacja, przypisywanie modeli i jawnie uruchamiane cykle agentów |
+| Simulation Engine | simulator/ | Zegar świata, zdarzenia, historia SQLite, sandbox firm, projekty, zadania, zasoby i produkty |
 
 ## Zasady niezmienne
 1. Obecne AI_corpo pozostaje istniejącą organizacją i nie jest automatycznie przebudowywane.
@@ -59,6 +59,7 @@ Domyślnie otwiera Control Center Agent Managera v2: listę agentów, konfigurac
 8. GitHub jest głównym repozytorium dokumentacji i wersjonowanych danych, ale nie jest bazą transakcyjną ani systemem ACL per agent.
 9. Agent Manager v2 nie uruchamia agentów automatycznie.
 10. Sandbox symulacji jest odseparowany od oficjalnego świata, HR i księgi SRT.
+11. Cykle agentów mogą realizować zadania sandboxa, ale wymagają aktywnego przydziału HR i potwierdzonej tożsamości runtime.
 
 ## Uwaga o stanie
 Pliki opisują projekt i częściowo zaimplementowane narzędzia. Implementacja audytu i lokalnej komunikacji nie oznacza uruchomienia symulacji. Każda kolejna funkcja wymaga testów i jawnego przejścia statusu.

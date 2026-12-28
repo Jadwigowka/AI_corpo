@@ -57,9 +57,12 @@ Nie rozpoczynać równolegle wielu etapów. Najpierw zakończyć i zweryfikować
 - [x] Izolowany sandbox importujący kopię rejestrów Society, HR i stanowisk.
 - [x] Raporty zatrudnienia, struktur działów i wakatów dla firm.
 - [x] Cykl dnia firmy i kolejka zadań z walidacją statusów pracowników.
-- [ ] Panel firmowy w Agent Managerze.
-- [ ] Projekty, produkty, zasoby i łańcuchy dostaw w sandboxie.
-- [ ] Integracja decyzji agentów z kolejką zadań po potwierdzeniu tożsamości runtime.
+- [x] Panel Symulator firm z widokami firm, zatrudnienia, zadań, projektów, zasobów i produktów.
+- [x] Projekty, kamienie milowe i zadania powiązane z etapami.
+- [x] Akceptacja wyników, prośba o poprawę i ponawianie zadań po błędzie.
+- [x] Katalog produktów i usług z warunkiem wydania.
+- [x] Ewidencja ilościowa zasobów, rezerwacje, zużycie i zwolnienia.
+- [x] Integracja cykli agentów z przypisanymi zadaniami i kontekstem projektu/zasobów; bramka verified pozostaje wymagana.
 - [ ] Osobna, bezpieczna implementacja gospodarki; bez uruchamiania SRT na tym etapie.
 
 Sandbox nie aktywuje istniejących korporacji, nie uruchamia agentów i nie wykonuje transakcji.

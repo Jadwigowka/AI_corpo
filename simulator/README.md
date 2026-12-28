@@ -1,76 +1,93 @@
 # AI Society Simulator
 
-**Status: deterministic simulation engine and sandbox company workflows implemented; official world remains STOPPED.**
+**Status: deterministyczny silnik oraz firmowy sandbox operacyjny zaimplementowane i testowane; oficjalny świat pozostaje STOPPED.**
 
-This module is the simulation engine for AI Society. It is separate from Agent Manager v2 and from the user's Orzeł game project. The engine is deterministic and can be tested without an LLM.
+Silnik symuluje świat AI Society i działa niezależnie od Agent Managera. Jest odseparowany od gry Orzeł – The Submarine Simulator. Rdzeń nie wymaga modelu AI; modele są opcjonalnymi wykonawcami zadań.
 
-## Current engine
+## Silnik świata
 
-- UTC simulation clock with monotonic time advancement;
-- SQLite event store using WAL and transactional appends;
-- append-only event log protected by database triggers;
-- SHA-256 hash chain with a full integrity verifier;
-- state reconstruction by replaying the complete event history;
-- scheduled event execution, cancellation and failure recording;
-- entity creation, updates, status changes and archiving;
-- periodic snapshots linked to the exact event hash.
+- zegar symulacji UTC z monotonicznym przesuwaniem czasu;
+- harmonogram zdarzeń, anulowanie, obsługa błędów i wykonanie według czasu;
+- baza SQLite z WAL i transakcyjnym dopisywaniem zdarzeń;
+- dziennik append-only chroniony triggerami;
+- łańcuch SHA-256, pełny audyt integralności i odtwarzanie stanu;
+- snapshoty powiązane z hashem zdarzenia;
+- odrębna baza sandbox i normalnej symulacji.
 
-## Company simulation layer
+## Sandbox przedsiębiorstw
 
-- read-only import of organizations, Society identities, HR employment rows and position rows into the local sandbox;
-- company workforce summaries by employment status and department;
-- open vacancy counts and per-company staffing summaries;
-- work-item creation, assignment, start, completion and cancellation;
-- assignment restricted to existing active HR employment;
-- starting work restricted to enabled organizations and runtime-verified agents;
-- daily company cycles with an auditable operational summary;
-- overdue work-item reporting.
+Sandbox importuje kopię publicznych metadanych z istniejących rejestrów Society, Organizations i HR. Import jest tylko do odczytu względem plików źródłowych; zmiany są zapisywane jako zdarzenia wyłącznie w lokalnej bazie sandbox.
 
-The company simulator does not start LLM agents, write HR or Society registers, activate organizations, post financial transactions, create SRT, charge maintenance fees or pay wages. Rates for maintenance and minimum wage remain undefined, and the financial ledger stays untouched.
+Dostępne funkcje:
 
-## Run the sandbox
+- raport firm, zatrudnienia, działów, stanowisk i wakatów;
+- synchronizacja zmian statusów Society/HR do lokalnego sandboxa;
+- projekty z kontrolowanymi statusami, terminami i historią;
+- kamienie milowe powiązane z zadaniami;
+- zadania firmowe: tworzenie, przydział, wykonanie, zgłoszenie wyniku, akceptacja, poprawki, błąd i ponowne przydzielenie;
+- automatyczne zamknięcie kamienia milowego po zaakceptowaniu wszystkich powiązanych zadań;
+- katalog produktów i usług z cyklem od pomysłu do prototypu i wydania;
+- rejestr zasobów rzeczowych, rezerwacje, częściowe zużycie i zwolnienie;
+- raporty ilości dostępnych i zarezerwowanych zasobów oraz poziomów uzupełnienia;
+- dzienne cykle firmowe i raporty operacyjne.
 
-From the repository root. Agent Manager also has a Symulator firm button that opens the same local sandbox window:
+## Połączenie z Agent Managerem
 
+W Control Center dostępny jest przycisk **Symulator firm**. Przebieg zadania:
+
+1. Utwórz projekt i przeprowadź go do statusu PLANNING lub ACTIVE.
+2. Dodaj kamień milowy.
+3. Utwórz zadanie i powiąż je z projektem oraz etapem.
+4. Przydziel zadanie pracownikowi z aktywnym wpisem HR.
+5. Uruchom zwykły, jawny cykl tego agenta w Agent Managerze.
+6. Agent pobierze przypisane zadanie, otrzyma kontekst projektu, etapu, produktów i zarezerwowanych zasobów, a wynik prześle do akceptacji.
+7. W oknie Symulator firm zaakceptuj wynik albo poproś o poprawę.
+
+Zadanie może zostać przydzielone pracownikowi, którego tożsamość runtime nie jest jeszcze zweryfikowana, ale jego wykonanie jest blokowane do czasu uzyskania statusu verified. Brak weryfikacji nie jest automatycznie obchodzony.
+
+## Tryb uruchomienia
+
+Z katalogu repozytorium:
+
+    python3 uruchom_manager.py
     python -m simulator --gui
+
+Podstawowe komendy CLI sandboxa:
+
     python -m simulator --sandbox-seed-registries
     python -m simulator --sandbox-company-report
     python -m simulator --sandbox-run-days 1
+    python -m simulator --sandbox-list-projects
     python -m simulator --sandbox-list-work-items
+    python -m simulator --sandbox-list-products
+    python -m simulator --sandbox-list-resources
     python -m simulator --audit --sandbox
 
-Create and assign a work item:
+Przykładowe operacje:
 
-    python -m simulator --sandbox-create-work-item AI-CORPO-000 "Prepare onboarding checklist" --department HR --description "Prepare and review the onboarding checklist for future employees." --priority HIGH --due-hours 48
-    python -m simulator --sandbox-assign-work-item WORK_ITEM_ID GPT-6-HR-001
+    python -m simulator --sandbox-create-project AI-CORPO-000 "Onboarding portal" --description "Build an internal employee onboarding portal."
+    python -m simulator --sandbox-project-status PROJECT_ID PLANNING
+    python -m simulator --sandbox-create-milestone PROJECT_ID "First prototype" --description "Prepare an initial prototype."
+    python -m simulator --sandbox-create-work-item AI-CORPO-000 "Build login screen" --department Technical --description "Implement and test the login screen." --project-id PROJECT_ID --milestone-id MILESTONE_ID
+    python -m simulator --sandbox-create-resource AI-CORPO-000 "Test server" --resource-category HARDWARE --resource-unit pcs --resource-quantity 3
+    python -m simulator --sandbox-reserve-resource RESOURCE_ID 1 --project-id PROJECT_ID
 
-Starting a work item requires a verified runtime identity. An unverified employee can be assigned a work item for planning, but cannot start execution. Completion requires the same assigned and still-verified agent.
+## Granice sandboxa
 
-The sandbox database is stored under the ignored local directory agent_manager_data/simulator/sandbox.sqlite3. Registry import only reads tracked metadata and does not change any tracked files. Sandbox time and company events never update core/WORLD_CONFIG.json.
+Sandbox nie:
+- uruchamia agentów ani sam nie wywołuje API LLM;
+- zapisuje zmian do HR, Society ani rejestrów organizacji;
+- aktywuje korporacji, rządu, bankowości ani polityki;
+- wykonuje płatności, sprzedaży, podatków, opłat za utrzymanie ani wypłat;
+- nie tworzy ani nie emituje SRT;
+- nie zapisuje oficjalnego statusu świata w core/WORLD_CONFIG.json.
 
-## Official world
+Rejestr zasobów przechowuje wyłącznie ilości i jednostki. Katalog produktów nie prowadzi sprzedaży ani przychodów. Ceny, księgowanie, płace minimalne i dzienne opłaty utrzymania pozostają nieaktywne i wymagają osobnego wdrożenia oraz zatwierdzenia parametrów.
 
-The normal world database is agent_manager_data/simulator/world.sqlite3. Advancing it requires runtime_status to be explicitly RUNNING. The engine never changes this setting and never starts automatically. A sandbox database is physically separate from the official world database.
+Lokalna baza znajduje się w ignorowanym przez Git katalogu agent_manager_data/simulator/sandbox.sqlite3. Oficjalna baza jest odrębna: agent_manager_data/simulator/world.sqlite3. Zmiana runtime_status na RUNNING nie jest wykonywana przez silnik.
 
-## Python API
+## Testy
 
-    from pathlib import Path
-    from simulator import CompanySimulator, SimulationEngine
+    python -m unittest discover -s tests -v
 
-    engine = SimulationEngine(Path.cwd(), sandbox=True)
-    companies = CompanySimulator(engine)
-    item = companies.create_work_item(
-        "AI-CORPO-000",
-        "Review internal documentation",
-        "Review the current onboarding documentation and report missing steps.",
-        "HR",
-    )
-    print(companies.report())
-
-All timestamps are UTC ISO-8601. Monetary values are not represented in this layer; future economy operations must use the existing integer-cent double-entry ledger and explicit authorization rules.
-
-## Tests
-
-    python -m unittest tests.test_simulator_engine tests.test_simulator_companies -v
-
-Tests use temporary databases and do not call model APIs, start agents, touch HR files or modify the official world state.
+Testy używają baz tymczasowych i atrapy klienta LLM. Nie wykonują płatnych wywołań API ani nie modyfikują produkcyjnych rejestrów świata.
