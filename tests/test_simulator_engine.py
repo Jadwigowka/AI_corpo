@@ -171,6 +171,55 @@ class SimulationEngineTests(unittest.TestCase):
         with self.assertRaises(SimulationError):
             seed_registry_snapshot(self.engine)
 
+
+    def test_registry_bootstrap_refreshes_changed_runtime_and_employment_status(self):
+        (self.root / "society/registry").mkdir(parents=True)
+        (self.root / "organizations/corporations/AI-CORPO-000/HR").mkdir(parents=True)
+        agents_path = self.root / "society/registry/agents.csv"
+        hr_path = self.root / "organizations/corporations/AI-CORPO-000/HR/pracownicy.csv"
+        (self.root / "organizations/REGISTRY.csv").write_text(
+            "organization_id,name,type,status,industry,agents_enabled,financial_operations_enabled\n"
+            "AI-CORPO-000,AI_corpo,CORPORATION,EXISTING,AI_AGENT_COMPANY,true,false\n",
+            encoding="utf-8",
+        )
+        agents_path.write_text(
+            "agent_id,employment_status,current_organization_id,runtime_status\n"
+            "AGENT-001,accepted_pending_start,AI-CORPO-000,not_verified\n",
+            encoding="utf-8",
+        )
+        hr_path.write_text(
+            "employee_id,role,department,employment_status,start_date,verification_status\n"
+            "AGENT-001,Programmer,Technical,accepted_pending_start,,accepted\n",
+            encoding="utf-8",
+        )
+        sandbox = SimulationEngine(self.root, self.root / "sandbox/sync.sqlite3", sandbox=True)
+        first = seed_registry_snapshot(sandbox)
+        self.assertEqual(first["created"]["agents"], 1)
+        self.assertEqual(first["created"]["employees"], 1)
+
+        agents_path.write_text(
+            "agent_id,employment_status,current_organization_id,runtime_status\n"
+            "AGENT-001,active_working_assignment,AI-CORPO-000,verified\n",
+            encoding="utf-8",
+        )
+        hr_path.write_text(
+            "employee_id,role,department,employment_status,start_date,verification_status\n"
+            "AGENT-001,Programmer,Technical,active_working_assignment,2026-01-01,verified\n",
+            encoding="utf-8",
+        )
+        second = seed_registry_snapshot(sandbox)
+        self.assertEqual(second["updated"]["agents"], 1)
+        self.assertEqual(second["updated"]["employees"], 1)
+        self.assertEqual(
+            sandbox.state["entities"]["agent-AGENT-001"]["attributes"]["runtime_status"],
+            "verified",
+        )
+        self.assertEqual(
+            sandbox.state["entities"]["employment-AI-CORPO-000-AGENT-001"]["attributes"]["employment_status"],
+            "active_working_assignment",
+        )
+        self.assertTrue(sandbox.audit()["ok"])
+
     def test_snapshot_matches_event_hash(self):
         self.engine.create_entity("ORG-001", "organization", {})
         self.engine.store.save_snapshot(

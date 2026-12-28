@@ -63,11 +63,36 @@ def _safe_component(value: str) -> bool:
     return bool(value) and value.replace("-", "").replace("_", "").replace(".", "").isalnum()
 
 
-def seed_registry_snapshot(engine: SimulationEngine) -> dict[str, Any]:
-    """Import public registry metadata into the local simulation database.
+def _sync_entity(
+    engine: SimulationEngine,
+    entity_id: str,
+    entity_type: str,
+    attributes: dict[str, str],
+    status: str,
+) -> str:
+    current = engine.state["entities"].get(entity_id)
+    if current is None:
+        engine.create_entity(entity_id, entity_type, attributes, status=status)
+        return "created"
 
-    This is a read-only import of versioned CSV data. It does not start agents,
-    change HR, activate organizations, or create financial accounts.
+    changed = {
+        key: value
+        for key, value in attributes.items()
+        if current["attributes"].get(key) != value
+    }
+    changed_status = current.get("status") != status
+    if changed:
+        engine.update_entity(entity_id, changed)
+    if changed_status:
+        engine.change_entity_status(entity_id, status, "Synchronized from the current source registry.")
+    return "updated" if changed or changed_status else "skipped"
+
+
+def seed_registry_snapshot(engine: SimulationEngine) -> dict[str, Any]:
+    """Synchronize public registry metadata into the local simulation database.
+
+    Source CSV files are read-only. Changed values are appended as sandbox events;
+    this never starts agents, writes HR, activates organizations or creates accounts.
     """
     if not engine.sandbox:
         raise SimulationError("Registry bootstrap is limited to the isolated sandbox.")
@@ -75,6 +100,7 @@ def seed_registry_snapshot(engine: SimulationEngine) -> dict[str, Any]:
     agent_rows = _read_csv(engine.root / "society" / "registry" / "agents.csv")
     organization_rows = _read_csv(engine.root / "organizations" / "REGISTRY.csv")
     created = {"agents": 0, "organizations": 0, "employees": 0, "positions": 0}
+    updated = {"agents": 0, "organizations": 0, "employees": 0, "positions": 0}
     skipped = {"agents": 0, "organizations": 0, "employees": 0, "positions": 0}
 
     for row in organization_rows:
@@ -82,17 +108,15 @@ def seed_registry_snapshot(engine: SimulationEngine) -> dict[str, Any]:
         if not _safe_component(organization_id):
             continue
         entity_id = f"org-{organization_id}"
-        if entity_id in engine.state["entities"]:
-            skipped["organizations"] += 1
-        else:
-            attributes = {key: row.get(key, "") for key in _ORGANIZATION_FIELDS}
-            engine.create_entity(
-                entity_id,
-                "organization",
-                attributes,
-                status=row.get("status", "REGISTERED") or "REGISTERED",
-            )
-            created["organizations"] += 1
+        attributes = {key: row.get(key, "") for key in _ORGANIZATION_FIELDS}
+        outcome = _sync_entity(
+            engine,
+            entity_id,
+            "organization",
+            attributes,
+            row.get("status", "REGISTERED") or "REGISTERED",
+        )
+        {"created": created, "updated": updated, "skipped": skipped}[outcome]["organizations"] += 1
 
         if row.get("type", "").upper() != "CORPORATION":
             continue
@@ -109,17 +133,15 @@ def seed_registry_snapshot(engine: SimulationEngine) -> dict[str, Any]:
                 if not _safe_component(employee_id):
                     continue
                 entity_id = f"employment-{organization_id}-{employee_id}"
-                if entity_id in engine.state["entities"]:
-                    skipped["employees"] += 1
-                    continue
                 attributes = {key: employee.get(key, "") for key in _EMPLOYEE_FIELDS}
-                engine.create_entity(
+                outcome = _sync_entity(
+                    engine,
                     entity_id,
                     "employment",
                     attributes,
-                    status=employee.get("employment_status", "REGISTERED") or "REGISTERED",
+                    employee.get("employment_status", "REGISTERED") or "REGISTERED",
                 )
-                created["employees"] += 1
+                {"created": created, "updated": updated, "skipped": skipped}[outcome]["employees"] += 1
 
         position_path = hr_directory / "stanowiska.csv"
         if position_path.is_file():
@@ -128,17 +150,15 @@ def seed_registry_snapshot(engine: SimulationEngine) -> dict[str, Any]:
                 if not _safe_component(position_id):
                     continue
                 entity_id = f"position-{organization_id}-{position_id}"
-                if entity_id in engine.state["entities"]:
-                    skipped["positions"] += 1
-                    continue
                 attributes = {key: position.get(key, "") for key in _POSITION_FIELDS}
-                engine.create_entity(
+                outcome = _sync_entity(
+                    engine,
                     entity_id,
                     "position",
                     attributes,
-                    status=position.get("occupancy_status", "UNSPECIFIED") or "UNSPECIFIED",
+                    position.get("occupancy_status", "UNSPECIFIED") or "UNSPECIFIED",
                 )
-                created["positions"] += 1
+                {"created": created, "updated": updated, "skipped": skipped}[outcome]["positions"] += 1
 
     seen_agent_ids: set[str] = set()
     for row in agent_rows:
@@ -147,20 +167,19 @@ def seed_registry_snapshot(engine: SimulationEngine) -> dict[str, Any]:
             continue
         seen_agent_ids.add(agent_id)
         entity_id = f"agent-{agent_id}"
-        if entity_id in engine.state["entities"]:
-            skipped["agents"] += 1
-            continue
         attributes = {key: row.get(key, "") for key in _AGENT_FIELDS}
-        engine.create_entity(
+        outcome = _sync_entity(
+            engine,
             entity_id,
             "person",
             attributes,
-            status="REGISTERED",
+            "REGISTERED",
         )
-        created["agents"] += 1
+        {"created": created, "updated": updated, "skipped": skipped}[outcome]["agents"] += 1
 
     return {
         "created": created,
+        "updated": updated,
         "skipped_existing": skipped,
         "total_entities": len(engine.state["entities"]),
         "simulation_time": engine.state["simulation_time"],

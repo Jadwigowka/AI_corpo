@@ -18,6 +18,7 @@ from .context_optimizer import (
     bounded_text, compact_history, load_shared_document_sources,
 )
 from simulator import CompanySimulator, SimulationEngine, SimulationError
+from simulator.bootstrap import seed_registry_snapshot
 
 MAX_CYCLE_HISTORY = 24
 
@@ -357,6 +358,7 @@ class CycleRunner:
                 database_path=database_path,
                 sandbox=True,
             )
+            seed_registry_snapshot(engine)
             company = CompanySimulator(engine)
             candidates = [
                 item for item in company.list_work_items()

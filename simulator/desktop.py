@@ -128,6 +128,7 @@ class CompanySimulationWindow:
 
     def refresh(self) -> None:
         try:
+            seed_registry_snapshot(self.engine)
             report = self.company.report()
             for item in self.company_tree.get_children():
                 self.company_tree.delete(item)
