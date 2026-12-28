@@ -984,6 +984,8 @@ class AgentManagerWorkspace:
         """Toggle a checkbox on an agent or an organizational group."""
         if self.tree.identify_region(event.x, event.y) != "tree":
             return
+        if self.tree.identify_element(event.x, event.y) == "Treeitem.indicator":
+            return
         item = self.tree.identify_row(event.y)
         if not item:
             return
@@ -996,6 +998,7 @@ class AgentManagerWorkspace:
         else:
             self.checkbox_selected.update(affected)
         self._refresh_checkbox_labels()
+        return "break"
 
     def _checkbox_agent_ids(self, item):
         """Return all agent IDs below a tree item, including the item itself."""
@@ -1324,7 +1327,11 @@ class AgentManagerWorkspace:
 
     def _selected(self):
         if self.checkbox_mode:
-            return [agent_id for agent_id in self.checkbox_selected if agent_id in self.agents]
+            return [
+                agent_id for agent_id in self.checkbox_selected
+                if agent_id in self.agents
+                and self.agents[agent_id].get("employment_status", "").strip() != "unemployed"
+            ]
         return [item for item in self.tree.selection() if item in self.agents]
 
     def _selected_candidates(self):
