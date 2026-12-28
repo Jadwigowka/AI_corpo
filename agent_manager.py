@@ -19,7 +19,7 @@ from typing import Any
 
 ROOT = Path(__file__).resolve().parent
 CORP_ROOT = ROOT / "organizations" / "corporations" / "AI-CORPO-000"
-MEMORY_ROOT = ROOT / "personal_memory" / "AI-CORPO-000"
+MEMORY_ROOT = ROOT / "personal_memory"
 DATA_ROOT = ROOT / "agent_manager_data"
 ENV_FILE = ROOT / ".env"
 API_URL = "https://openrouter.ai/api/v1/chat/completions"
@@ -69,6 +69,7 @@ def normalize_id(value: str) -> str:
 @dataclass
 class Employee:
     employee_id: str
+    organization_id: str
     folder: Path
     role: str
     department: str
@@ -100,19 +101,29 @@ def is_launchable(status: str) -> bool:
     }
 
 
+def memory_folder_for(employee_id: str) -> Path | None:
+    # Docelowo pamięć jest płaska: personal_memory/<AGENT_ID>/.
+    current = MEMORY_ROOT / employee_id
+    if current.is_dir():
+        return current
+
+    # Zgodność wsteczna na czas migracji dawnych katalogów.
+    legacy_candidates = (
+        MEMORY_ROOT / "AI-CORPO-000" / f"pracownik-{employee_id}",
+        MEMORY_ROOT / "AI-CORPO-000" / f"pracownik-GPT-6-{employee_id}",
+    )
+    return next((path for path in legacy_candidates if path.is_dir()), None)
+
+
 def load_employees() -> list[Employee]:
     registry = load_registry()
     employees: list[Employee] = []
 
-    for folder in sorted(MEMORY_ROOT.glob("pracownik-*")):
-        if not folder.is_dir():
-            continue
-
-        folder_id = folder.name.removeprefix("pracownik-")
-        normalized = normalize_id(folder_id)
-        row = registry.get(folder_id) or registry.get(normalized)
-
-        if row is None:
+    # Rejestr HR określa zatrudnienie i organizację; pamięć jest wyszukiwana po
+    # stabilnym ID osoby, niezależnie od jej aktualnego pracodawcy.
+    for employee_id, row in registry.items():
+        folder = memory_folder_for(employee_id)
+        if folder is None:
             continue
 
         status = row.get("employment_status", "").strip()
@@ -124,7 +135,8 @@ def load_employees() -> list[Employee]:
             continue
 
         employees.append(Employee(
-            employee_id=row.get("employee_id", folder_id).strip(),
+            employee_id=employee_id,
+            organization_id=row.get("organization_id", "").strip() or "AI-CORPO-000",
             folder=folder,
             role=row.get("role", "Unassigned").strip(),
             department=row.get("department", "Unassigned").strip(),
@@ -135,7 +147,6 @@ def load_employees() -> list[Employee]:
         ))
 
     return employees
-
 
 def load_shared_context() -> str:
     parts = []
@@ -152,6 +163,7 @@ Działasz jako jedna odrębna instancja pracownika. Nie jesteś pozostałymi age
 
 TWOJA TOŻSAMOŚĆ
 ID: {employee.employee_id}
+Organizacja: {employee.organization_id}
 Stanowisko: {employee.role}
 Dział: {employee.department}
 Przełożony: {employee.manager_id}
@@ -183,7 +195,7 @@ GITHUB — OFICJALNE MIEJSCE PRACY I DOKUMENTACJI
 - Konsola i dziennik Agent Manager służą wyłącznie do technicznych informacji o uruchomieniu, zatrzymaniu, statusie, błędach API, błędach programu i potwierdzeniu operacji. Nie umieszczaj tam treści raportów, poufnych danych ani sekretów.
 - GitHub Issues można traktować jako system zadań wyłącznie wtedy, gdy otrzymasz rzeczywisty dostęp do ich odczytu lub zapisu. W tej wersji Agent Manager nie udostępnia agentom bezpośredniego tworzenia, komentowania ani zamykania Issues. Nie twierdź, że wykonałeś takie operacje.
 - Nie zamykaj, nie usuwaj ani nie oznaczaj zadania jako ukończonego bez sprawdzenia jego kryteriów i potwierdzenia rzeczywistego wykonania.
-- Nie modyfikuj organizations/corporations/AI-CORPO-000/HR/, personal_memory/AI-CORPO-000/, agent_manager_data/, sekretów, plików konfiguracyjnych ani dokumentów zastrzeżonych przez reguły Agent Manager. Nie próbuj obchodzić ograniczeń przez zmianę nazwy lub ścieżki.
+- Nie modyfikuj organizations/corporations/AI-CORPO-000/HR/, personal_memory/, agent_manager_data/, sekretów, plików konfiguracyjnych ani dokumentów zastrzeżonych przez reguły Agent Manager. Nie próbuj obchodzić ograniczeń przez zmianę nazwy lub ścieżki.
 - Nie umieszczaj kluczy API, tokenów, haseł, danych osobowych ani prywatnych treści pracowników w repozytorium. Nie odczytuj ani nie ujawniaj cudzych prywatnych pamięci.
 - Przed zmianą sprawdź przekazany aktualny stan pliku. Zachowuj istniejącą treść, historię i ustalenia; wprowadzaj najmniejszą potrzebną zmianę. Nie nadpisuj cudzej pracy nieaktualną kopią.
 - Jeśli zadanie wykracza poza Twoje uprawnienia, wymaga niedostępnego narzędzia albo nie da się go bezpiecznie wykonać, opisz blokadę krótko i skieruj ją do właściwego przełożonego. Nie wymyślaj dostępu ani wyników.
@@ -668,7 +680,7 @@ def github_sync_candidate_add(employee_id: str, role: str, department: str, mana
         "source_reference": "Agent Manager — GitHub integration",
         "notes": "Kandydat dodany przez Agent Manager. Oczekuje na decyzję HR; nie jest uruchamiany.",
     }]
-    folder = f"personal_memory/AI-CORPO-000/pracownik-{employee_id}"
+    folder = f"personal_memory/{employee_id}"
     memory = (
         f"# Pamięć kandydata {employee_id}\n\n"
         f"- Identyfikator: {employee_id}\n- Stanowisko: {role}\n"
@@ -693,6 +705,18 @@ def github_sync_candidate_add(employee_id: str, role: str, department: str, mana
     sha = github_commit_files({
         f"{folder}/pamiec.md": memory,
         f"{folder}/osobowosc.md": personality,
+        f"{folder}/profil.json": json.dumps({
+            "schema_version": 1,
+            "agent_id": employee_id,
+            "career": {
+                "organization_id": "AI-CORPO-000",
+                "status": "applicant",
+                "application_status": "candidate_pending_review",
+                "role": role,
+                "department": department,
+            },
+            "career_source_of_truth": "organizations/corporations/AI-CORPO-000/HR/pracownicy.csv",
+        }, ensure_ascii=False, indent=2) + "\n",
         "organizations/corporations/AI-CORPO-000/HR/pracownicy.csv": csv_buffer.getvalue(),
     }, f"HR: add candidate {employee_id}")
     return sha
@@ -714,8 +738,13 @@ def github_sync_candidate_remove(employee_id: str, rows: list[dict[str, str]]) -
     writer.writerows(new_rows)
     folder = f"personal_memory/AI-CORPO-000/pracownik-{employee_id}"
     changes: dict[str, str | None] = {"organizations/corporations/AI-CORPO-000/HR/pracownicy.csv": csv_buffer.getvalue()}
-    for name in ("pamiec.md", "osobowosc.md"):
-        changes[f"{folder}/{name}"] = None
+    for folder in (
+        f"personal_memory/{employee_id}",
+        f"personal_memory/AI-CORPO-000/pracownik-{employee_id}",
+        f"personal_memory/AI-CORPO-000/pracownik-GPT-6-{employee_id}",
+    ):
+        for name in ("pamiec.md", "osobowosc.md", "profil.json"):
+            changes[f"{folder}/{name}"] = None
     return github_commit_files(changes, f"HR: remove candidate {employee_id}")
 
 
@@ -761,7 +790,7 @@ def add_candidate(role: str, department: str, manager_id: str) -> str:
 
     rows = github_registry_rows()
     employee_id = next_candidate_id(rows)
-    folder = MEMORY_ROOT / f"pracownik-{employee_id}"
+    folder = MEMORY_ROOT / employee_id
     if folder.exists():
         raise RuntimeError(f"Katalog {folder.name} już istnieje — przerwano, aby niczego nie nadpisać.")
 
@@ -795,6 +824,18 @@ def add_candidate(role: str, department: str, manager_id: str) -> str:
             "Kandydat powinien opisać własny styl działania, motywacje, mocne strony i obszary rozwoju.\n",
             encoding="utf-8",
         )
+        (folder / "profil.json").write_text(json.dumps({
+            "schema_version": 1,
+            "agent_id": employee_id,
+            "career": {
+                "organization_id": "AI-CORPO-000",
+                "status": "applicant",
+                "application_status": "candidate_pending_review",
+                "role": role,
+                "department": department,
+            },
+            "career_source_of_truth": "organizations/corporations/AI-CORPO-000/HR/pracownicy.csv",
+        }, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
         write_registry(rows)
     except Exception as error:
         import shutil
@@ -822,8 +863,9 @@ def remove_candidate(employee_id: str) -> str:
 
     github_sha = github_sync_candidate_remove(employee_id, rows)
     folder_candidates = [
-        MEMORY_ROOT / f"pracownik-{employee_id}",
-        MEMORY_ROOT / f"pracownik-GPT-6-{employee_id}",
+        MEMORY_ROOT / employee_id,
+        MEMORY_ROOT / "AI-CORPO-000" / f"pracownik-{employee_id}",
+        MEMORY_ROOT / "AI-CORPO-000" / f"pracownik-GPT-6-{employee_id}",
     ]
     folder = next((path for path in folder_candidates if path.exists()), None)
     if folder is not None:
@@ -973,7 +1015,7 @@ def agent_edit_path_ok(path: str) -> bool:
     lower = path.lower()
     if not path or path.startswith("/") or "\\" in path or ".." in path.split("/"):
         return False
-    if lower.startswith(("personal_memory/ai-corpo-000/", "organizations/corporations/ai-corpo-experiment/hr/", "agent_manager_data/", ".github/workflows/")):
+    if lower.startswith(("personal_memory/", "organizations/corporations/ai-corpo-experiment/hr/", "agent_manager_data/", ".github/workflows/")):
         return False
     if lower.startswith(".env") or lower in {
         "organizations/corporations/ai-corpo-experiment/structure", "organizations/corporations/ai-corpo-experiment/regulations.md", "organizations/corporations/ai-corpo-experiment/procedures.md",
@@ -1062,7 +1104,7 @@ Możesz odczytywać pliki przekazane w kontekście i edytować repozytorium.
 Aby zapisać zmiany, na końcu odpowiedzi dodaj GITHUB_CHANGES_JSON: i poprawny JSON:
 {"files":[{"path":"relative/file.py","content":"pełna nowa zawartość"}]}
 Po markerze zwróć sam JSON, bez bloku kodu. Maksymalnie 5 plików na cykl; nie możesz usuwać plików.
-Nie zmieniaj organizations/corporations/AI-CORPO-000/HR/, personal_memory/AI-CORPO-000/, agent_manager_data/, .env*, plików zasad, agent_manager.py, AGENT_MANAGER.md ani .gitignore.
+Nie zmieniaj organizations/corporations/AI-CORPO-000/HR/, personal_memory/, agent_manager_data/, .env*, plików zasad, agent_manager.py, AGENT_MANAGER.md ani .gitignore.
 Nie umieszczaj sekretów ani danych wrażliwych. Nie twierdź, że commit się udał, zanim system to potwierdzi.
 """
     task = f"""Wykonaj samodzielny cykl pracy.
