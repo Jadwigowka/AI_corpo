@@ -23,6 +23,8 @@ from .authorization import AuthorizationPolicy
 from .domain_write_service import DomainWriteService
 from .write_api import DomainWritePlanner
 from .platform_audit import PlatformAuditor
+from .development import DevelopmentProposalError, DevelopmentProposalStore
+from .github_adapter import GitHubAdapter
 
 
 class AgentManagerWorkspace:
@@ -34,6 +36,8 @@ class AgentManagerWorkspace:
         self.chats = ManualChatService(self.gateway, self.client, self.assignments, ManualChatStore(root_path))
         self.events: queue.Queue = queue.Queue()
         self.runner = CycleRunner(root_path, report, self.gateway, self.client, self._event)
+        self.development_proposals = DevelopmentProposalStore(root_path)
+        self.development_github = GitHubAdapter(root_path)
         self.agents = {row["agent_id"]: row for row in report.agents}
         self.activity: dict[str, str] = {}
         self.departments = sorted({row.get("department", "").strip() for row in report.hr_records.values() if row.get("department", "").strip()})
@@ -64,11 +68,14 @@ class AgentManagerWorkspace:
         tabs.pack(fill="both", expand=True)
         self.control_tab = ttk.Frame(tabs, padding=8)
         self.domain_tab = ttk.Frame(tabs, padding=8)
+        self.development_tab = ttk.Frame(tabs, padding=8)
         tabs.add(self.control_tab, text="Control Center")
         tabs.add(self.domain_tab, text="Rejestry i operacje")
+        tabs.add(self.development_tab, text="Rozwój symulatora")
         ttk.Button(outer, text="Otwórz pocztę agentów", command=self._open_mail).pack(anchor="e", pady=(6, 0))
         self._build_control()
         self._build_domain_tab()
+        self._build_development_tab()
 
     def _build_control(self):
         config = ttk.LabelFrame(self.control_tab, text="Dostawca API i przypisania modeli", padding=8)
@@ -272,6 +279,259 @@ class AgentManagerWorkspace:
             writes_enabled=False,
         )
         return reader
+
+    def _build_development_tab(self):
+        frame = ttk.LabelFrame(
+            self.development_tab,
+            text="AI Society Simulator — propozycje zmian",
+            padding=8,
+        )
+        frame.pack(fill="both", expand=True)
+        ttk.Label(
+            frame,
+            text=(
+                "Agenci mogą przygotowywać propozycje rozwoju symulatora. "
+                "Żaden kod nie jest zapisywany do GitHub bez Twojego zatwierdzenia. "
+                "Zgoda dotyczy tylko jednej propozycji i pokazanych plików."
+            ),
+            wraplength=1100,
+        ).pack(anchor="w", pady=(0, 8))
+
+        toolbar = ttk.Frame(frame)
+        toolbar.pack(fill="x")
+        ttk.Button(
+            toolbar,
+            text="Odśwież kolejkę",
+            command=self._refresh_development_queue,
+        ).pack(side="left")
+        ttk.Button(
+            toolbar,
+            text="Odrzuć propozycję",
+            command=self._reject_development_proposal,
+        ).pack(side="left", padx=4)
+        ttk.Button(
+            toolbar,
+            text="Zatwierdź i zapisz na gałęzi symulatora",
+            command=self._approve_development_proposal,
+        ).pack(side="left", padx=4)
+        branch = os.getenv("SIMULATOR_DEVELOPMENT_BRANCH", "").strip()
+        self.development_branch_status = tk.StringVar(
+            value=f"Gałąź zapisu: {branch}" if branch else
+            "Gałąź zapisu: nie skonfigurowano — zatwierdzanie commitów jest zablokowane."
+        )
+        ttk.Label(toolbar, textvariable=self.development_branch_status).pack(side="right")
+
+        columns = ("agent", "title", "status", "files", "base")
+        self.development_tree = ttk.Treeview(
+            frame, columns=columns, show="headings", height=9, selectmode="browse"
+        )
+        specs = {
+            "agent": ("Agent", 135),
+            "title": ("Propozycja", 360),
+            "status": ("Status", 190),
+            "files": ("Pliki", 65),
+            "base": ("Bazowy commit", 160),
+        }
+        for column, (heading, width) in specs.items():
+            self.development_tree.heading(column, text=heading)
+            self.development_tree.column(column, width=width, minwidth=80, anchor="w")
+        self.development_tree.pack(fill="both", expand=True, pady=(8, 6))
+        self.development_tree.bind(
+            "<<TreeviewSelect>>", lambda _event: self._show_development_proposal()
+        )
+
+        ttk.Label(frame, text="Szczegóły i pełna treść proponowanych plików:").pack(anchor="w")
+        self.development_details = tk.Text(frame, height=16, wrap="none", state="disabled")
+        details_scroll = ttk.Scrollbar(
+            frame, orient="vertical", command=self.development_details.yview
+        )
+        self.development_details.configure(yscrollcommand=details_scroll.set)
+        self.development_details.pack(side="left", fill="both", expand=True)
+        details_scroll.pack(side="right", fill="y")
+        self._refresh_development_queue()
+
+    def _refresh_development_queue(self):
+        for item in self.development_tree.get_children():
+            self.development_tree.delete(item)
+        for proposal in self.development_proposals.list():
+            self.development_tree.insert(
+                "",
+                "end",
+                iid=proposal.proposal_id,
+                values=(
+                    proposal.agent_id,
+                    proposal.title,
+                    proposal.status,
+                    len(proposal.files),
+                    proposal.base_sha[:12],
+                ),
+            )
+        branch = os.getenv("SIMULATOR_DEVELOPMENT_BRANCH", "").strip()
+        self.development_branch_status.set(
+            f"Gałąź zapisu: {branch}" if branch else
+            "Gałąź zapisu: nie skonfigurowano — zatwierdzanie commitów jest zablokowane."
+        )
+        self._show_development_proposal()
+
+    def _selected_development_id(self):
+        selection = self.development_tree.selection()
+        return selection[0] if selection else None
+
+    def _show_development_proposal(self):
+        proposal_id = self._selected_development_id()
+        if not proposal_id:
+            detail = "Wybierz propozycję z kolejki."
+        else:
+            try:
+                payload = self.development_proposals.get(proposal_id)
+                lines = [
+                    f"PROJEKT: {payload['project_id']}",
+                    f"PROPOSAL ID: {proposal_id}",
+                    f"AGENT: {payload['agent_id']}",
+                    f"STATUS: {payload['status']}",
+                    f"TYTUŁ: {payload['title']}",
+                    "",
+                    "OPIS:",
+                    payload["summary"],
+                    "",
+                    f"BAZOWY COMMIT: {payload['base_sha']}",
+                    f"HASH PROPOZYCJI: {payload['proposal_sha256']}",
+                    "",
+                ]
+                approval = payload.get("approval")
+                if approval:
+                    lines.extend(["APPROVAL:", json.dumps(approval, ensure_ascii=False, indent=2), ""])
+                for item in payload["files"]:
+                    lines.extend([
+                        "=" * 72,
+                        f"FILE: {item['path']}",
+                        "=" * 72,
+                        item["content"],
+                        "",
+                    ])
+                if payload.get("status_note"):
+                    lines.extend(["STATUS NOTE:", payload["status_note"]])
+                if payload.get("commit_sha"):
+                    lines.extend(["COMMIT:", payload["commit_sha"]])
+                detail = "\n".join(lines)
+            except (DevelopmentProposalError, OSError, ValueError) as exc:
+                detail = f"Nie można odczytać propozycji: {exc}"
+
+        self.development_details.configure(state="normal")
+        self.development_details.delete("1.0", tk.END)
+        self.development_details.insert("1.0", detail)
+        self.development_details.configure(state="disabled")
+
+    def _approve_development_proposal(self):
+        proposal_id = self._selected_development_id()
+        if not proposal_id:
+            messagebox.showwarning(
+                "Brak wyboru", "Najpierw wybierz propozycję.", parent=self.root
+            )
+            return
+        branch = os.getenv("SIMULATOR_DEVELOPMENT_BRANCH", "").strip()
+        if not branch or branch in {"main", "master"}:
+            messagebox.showerror(
+                "Brak bezpiecznej gałęzi",
+                "Ustaw SIMULATOR_DEVELOPMENT_BRANCH na osobną gałąź, inną niż main. "
+                "Do tego czasu żaden commit symulatora nie zostanie wykonany.",
+                parent=self.root,
+            )
+            return
+        try:
+            proposal = self.development_proposals.get(proposal_id)
+            if proposal.get("status") != "PENDING_OWNER_REVIEW":
+                raise DevelopmentProposalError("Ta propozycja nie oczekuje już na decyzję.")
+            paths = [item["path"] for item in proposal["files"]]
+            message = (
+                f"Projekt: {proposal['project_id']}\n"
+                f"Agent: {proposal['agent_id']}\n"
+                f"Propozycja: {proposal['title']}\n"
+                f"Gałąź: {branch}\n"
+                f"Bazowy commit: {proposal['base_sha']}\n\n"
+                "Zostaną zapisane dokładnie te pliki:\n"
+                + "\n".join("- " + path for path in paths)
+                + "\n\nZapis obejmie również wpis w APPROVAL_LOG.jsonl. "
+                "Zmiany trafią do osobnej gałęzi, nie do main. "
+                "Nie nastąpi merge, deployment, uruchomienie symulatora ani dodatkowe wywołanie API.\n\n"
+                "Czy zatwierdzasz TEN konkretny zestaw zmian?"
+            )
+            if not messagebox.askyesno(
+                "Wymagana zgoda właściciela",
+                message,
+                icon="warning",
+                parent=self.root,
+            ):
+                return
+
+            approval = {
+                "proposal_id": proposal_id,
+                "proposal_sha256": proposal["proposal_sha256"],
+                "scope": "EXACT_PROPOSAL_SINGLE_COMMIT",
+                "approved_by": "LOCAL_OWNER_UI_CONFIRMATION",
+                "approved_at": datetime.now(timezone.utc).isoformat(),
+                "branch": branch,
+                "expected_head_sha": proposal["base_sha"],
+                "approved_files": sorted(paths),
+            }
+            self.development_proposals.mark(
+                proposal_id,
+                "APPROVED_FOR_SINGLE_COMMIT",
+                status_note="Owner approved exact proposal from Control Center.",
+                approval=approval,
+            )
+            try:
+                commit_sha, committed_paths = self.development_github.commit_approved_simulator_proposal(
+                    proposal, approval
+                )
+            except Exception as exc:
+                state = "STALE" if "stale" in str(exc).lower() or "moved" in str(exc).lower() else "FAILED"
+                self.development_proposals.mark(
+                    proposal_id, state, status_note=str(exc)
+                )
+                raise
+
+            self.development_proposals.mark(
+                proposal_id,
+                "COMMITTED",
+                status_note=f"Owner-approved commit: {commit_sha}",
+                commit_sha=commit_sha,
+            )
+            messagebox.showinfo(
+                "Propozycja zapisana",
+                f"Commit: {commit_sha}\nPliki: {committed_paths}\n\n"
+                "Zmiany są na gałęzi symulatora. Nie zostały scalone z main.",
+                parent=self.root,
+            )
+        except (DevelopmentProposalError, GitHubAdapterError, OSError, ValueError) as exc:
+            messagebox.showerror("Nie wykonano zapisu", str(exc), parent=self.root)
+        finally:
+            self._refresh_development_queue()
+
+    def _reject_development_proposal(self):
+        proposal_id = self._selected_development_id()
+        if not proposal_id:
+            messagebox.showwarning(
+                "Brak wyboru", "Najpierw wybierz propozycję.", parent=self.root
+            )
+            return
+        try:
+            proposal = self.development_proposals.get(proposal_id)
+            if proposal.get("status") != "PENDING_OWNER_REVIEW":
+                raise DevelopmentProposalError("Ta propozycja nie oczekuje już na decyzję.")
+            if not messagebox.askyesno(
+                "Odrzucić propozycję?",
+                f"Czy odrzucić propozycję {proposal_id}?\n{proposal['title']}",
+                parent=self.root,
+            ):
+                return
+            self.development_proposals.mark(
+                proposal_id, "REJECTED", status_note="Rejected by owner in Control Center."
+            )
+        except (DevelopmentProposalError, OSError, ValueError) as exc:
+            messagebox.showerror("Nie udało się odrzucić", str(exc), parent=self.root)
+        finally:
+            self._refresh_development_queue()
 
     def _render_employment_snapshot(self, files):
         for item in self.employment_tree.get_children():
@@ -792,6 +1052,8 @@ class AgentManagerWorkspace:
                     state = {"cycle": "WORKING", "working": "WORKING", "agent": "DONE", "error": "ERROR"}.get(kind)
                     if state:
                         self._set_activity(agent_id, state)
+                if kind == "proposal":
+                    self._refresh_development_queue()
                 if kind == "stopped":
                     for current_id in self.activity:
                         if self.activity[current_id] == "WORKING":
