@@ -53,7 +53,7 @@ The domain write platform is implemented as a gated foundation. It supports plan
 ### Domain write platform
 
 - `write_api.py`: immutable command/snapshot/plan models and strict command-to-path allowlists.
-- `authorization.py`: fail-closed permission checks; grants must be supplied by trusted local manager configuration and actor identity must be authenticated outside the command payload.
+- `authorization.py`: fail-closed permission checks with HMAC-backed local actor proofs; grants must be supplied by trusted local manager configuration. A bare `authenticated=True` flag is not accepted. The GUI currently supplies no grants or authenticator, so it cannot authorize writes.
 - `domain_validation.py`: validates both canonical recruitment registries, including DRAFT openings, status values, unique IDs, opening approval metadata, duplicate open positions and application-to-opening consistency.
 - `domain_commands.py`: pure proposal builders for application creation, recruitment creation, and allowed status transitions. They return proposed CSV text only; every proposal must still pass authorization, planning and full-snapshot validation before a future write.
 - `operation_ledger.py`: append-only operation records with deterministic hashes and duplicate-operation protection.
@@ -102,6 +102,8 @@ DEEPSEEK_API_KEY=
 GITHUB_TOKEN=
 GITHUB_REPOSITORY=Jadwigowka/AI_corpo
 GITHUB_BRANCH=main
+# Optional future domain-write authentication secret (never commit this value)
+# DOMAIN_AUTH_SECRET=
 ```
 
 The provider/model assignments are saved locally in:
