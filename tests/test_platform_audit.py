@@ -42,6 +42,10 @@ class PlatformAuditorTests(unittest.TestCase):
             "government/LAWS/OWNER_APPROVAL_POLICY.md": "owner only",
             "economy/LABOR_AND_COST_OF_LIVING.md": "design only",
             "economy/issuance/README.md": "inactive",
+            "economy/ledger/README.md": "inactive",
+            "economy/ledger/ACCOUNTS.csv": "account_id,owner_type,owner_id,currency,account_type,normal_side,status\\n",
+            "economy/ledger/TRANSACTIONS.csv": "transaction_id,operation_id,actor_id,timestamp,transaction_type,status,reference,description,reverses_transaction_id\\n",
+            "economy/ledger/JOURNAL.csv": "entry_id,transaction_id,account_id,side,amount_minor\\n",
             "shared_memory/README.md": "design only",
         }
         for relative, value in files.items():
@@ -63,6 +67,11 @@ class PlatformAuditorTests(unittest.TestCase):
             self.assertEqual(report.counts["organizations"], 0)
             self.assertEqual(report.counts["applications"], 0)
             self.assertEqual(report.counts["recruitment_openings"], 0)
+            self.assertEqual(report.counts["economy_accounts"], 0)
+            self.assertEqual(report.counts["economy_transactions"], 0)
+            self.assertEqual(report.counts["economy_journal_entries"], 0)
+            economy_module = next(module for module in report.modules if module.module_id == "economy")
+            self.assertEqual(economy_module.status, "LEDGER_SCHEMA_READY_INACTIVE")
             self.assertEqual(len(report.modules), 11)
             self.assertEqual(
                 json.loads((root / "core/WORLD_CONFIG.json").read_text())["runtime_status"],
@@ -90,6 +99,16 @@ class PlatformAuditorTests(unittest.TestCase):
             report = PlatformAuditor(root).run()
             self.assertFalse(report.ok)
             self.assertTrue(any("Recruitment registries" in error for error in report.errors))
+
+    def test_invalid_economy_ledger_fails_platform_audit(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            self.make_root(root)
+            path = root / "economy/ledger/JOURNAL.csv"
+            path.write_text("invalid,header\n", encoding="utf-8")
+            report = PlatformAuditor(root).run()
+            self.assertFalse(report.ok)
+            self.assertTrue(any("Economy ledger validation" in error for error in report.errors))
 
     def test_rejects_unsafe_organization_id_before_reading_hr_paths(self):
         with tempfile.TemporaryDirectory() as directory:
