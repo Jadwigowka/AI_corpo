@@ -63,7 +63,7 @@ class CommunicationTests(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory()
         self.root = Path(self.temp.name)
         self.agents = [
-            {"agent_id": "AGENT-001", "current_organization_id": "ORG-001"},
+            {"agent_id": "AGENT-001", "current_organization_id": "ORG-001", "runtime_status": "verified"},
             {"agent_id": "AGENT-002", "current_organization_id": "ORG-001"},
             {"agent_id": "AGENT-003", "current_organization_id": ""},
             {"agent_id": "AGENT-004", "current_organization_id": "ORG-002"},
@@ -111,6 +111,8 @@ class CommunicationTests(unittest.TestCase):
         self.assertEqual(len(mailbox.sent()), 1)
         with self.assertRaises(CommunicationError):
             AgentMailbox(service, "NOT-REGISTERED")
+        with self.assertRaises(CommunicationError):
+            AgentMailbox(service, "AGENT-002")
 
     def test_reply_uses_original_thread_and_checks_recipient(self):
         service = CommunicationService(self.root, self.agents, enabled=True)
