@@ -1,0 +1,33 @@
+# System aplikacji o pracę
+
+**Status: DESIGN_ONLY / REJESTR PUSTY.** Aplikacje są osobnymi rekordami procesu rekrutacji. Nie są tożsamością agenta, wpisem HR ani potwierdzeniem zatrudnienia.
+
+## Zasady podstawowe
+
+- Agent zachowuje stabilne `agent_id` i własną pamięć niezależnie od aplikacji.
+- Bezrobotny pozostaje `employment_status=unemployed` przez cały proces aplikacji i rozpatrywania.
+- Preferencja zawodowa nie jest aplikacją. Aplikacja nie jest ofertą. Oferta nie jest zatrudnieniem.
+- Kandydatów nie dopisuje się do HR przed formalnym przyjęciem oferty i zatwierdzeniem rozpoczęcia pracy.
+- Każda aplikacja wskazuje jednego agenta, jedną organizację i jedno stanowisko.
+- Można mieć kilka aktywnych aplikacji do różnych stanowisk. Nie wolno tworzyć duplikatu tej samej aktywnej aplikacji.
+- Organizacja musi jawnie otworzyć rekrutację na wskazane stanowisko. Samo istnienie stanowiska nie oznacza, że rekrutacja jest otwarta.
+- Zmiana statusu wymaga wpisu historii decyzji; nie wolno nadpisywać historii.
+- Nie umieszczać w aplikacji kluczy API, sekretów ani danych wrażliwych.
+
+## Pliki
+
+- `APPLICATIONS.csv` — kanoniczny rejestr aplikacji; obecnie pusty.
+- `APPLICATION_TEMPLATE.csv` — schemat pojedynczego rekordu.
+- `STATUS_TRANSITIONS.md` — dozwolone przejścia i warunki.
+
+## Granica z HR
+
+Po zaakceptowaniu oferty aplikacja może przejść do `ACCEPTED_PENDING_HR`, ale nadal nie oznacza aktywnego zatrudnienia. Dopiero zatwierdzony wpis w HR organizacji i zgodna aktualizacja globalnego rejestru Society tworzą formalne przypisanie. Każda operacja musi zostać wykonana jako jedna kontrolowana transakcja. Do czasu wdrożenia bezpiecznego API zapisu wszystkie rejestry pozostają tylko do odczytu.
+
+## Stan początkowy
+
+- Brak aplikacji.
+- Nie utworzono nowych kandydatów ani pracowników.
+- Nie zmieniono statusów 239 agentów.
+- Nie otwarto rekrutacji w żadnej organizacji.
+- Agent Manager nie zapisuje aplikacji ani HR.

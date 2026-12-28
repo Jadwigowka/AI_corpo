@@ -23,3 +23,7 @@
 
 ## Prywatność
 Nie umieszczać sekretów, kluczy API ani danych wrażliwych. Repozytorium jest prywatne, ale nie zapewnia izolacji dostępu per agent. Wymagana jest osobna warstwa ACL przed eksperymentem wieloagentowym.
+
+## Aplikacje o pracę
+
+Aplikacje są osobnymi rekordami w `applications/APPLICATIONS.csv`. Nie zmieniają automatycznie statusu agenta i nie tworzą wpisu HR. Status `unemployed` pozostaje bez zmian aż do zakończenia formalnego procesu zatrudnienia. Szczegóły przejść i zabezpieczeń opisano w `applications/STATUS_TRANSITIONS.md`.
