@@ -45,7 +45,7 @@ class SocietyDirectoryIntegrationTests(unittest.TestCase):
 
     def test_resolves_manager_chain(self):
         chain = self.directory.get_manager_chain("CAND-003")
-        self.assertEqual([item.employee_id for item in chain], ["CAND-006", "CEO-001"])
+        self.assertEqual([item.employee_id for item in chain], ["CAND-006", "GPT-6-CEO-001"])
 
     def test_hr_lookup_returns_linked_agent_and_keeps_unemployed_out(self):
         agent = self.directory.get_agent_for_employee("GPT-6-HR-001")
