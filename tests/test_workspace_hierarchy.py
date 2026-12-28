@@ -242,6 +242,7 @@ class WorkspaceHierarchyIntegrationTests(unittest.TestCase):
         self.assertEqual(workspace.tree.nodes[technical_team]["parent"], "GPT-6-CEO-001")
         self.assertEqual(workspace.tree.nodes[manager_role]["parent"], technical_team)
         self.assertEqual(workspace.tree.nodes["GPT-6-CAND-006"]["parent"], manager_role)
+        self.assertEqual(workspace.tree.nodes["GPT-6-CAND-007"]["parent"], manager_role)
         self.assertEqual(workspace.tree.nodes[programmer_role]["parent"], "GPT-6-CAND-006")
         self.assertEqual(workspace.tree.nodes["GPT-6-CAND-003"]["parent"], programmer_role)
         self.assertEqual(workspace.tree.nodes["GPT-6-CAND-004"]["parent"], programmer_role)
