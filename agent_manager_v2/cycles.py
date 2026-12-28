@@ -12,6 +12,10 @@ from .github_adapter import CHANGE_MARKER, GitHubAdapter, GitHubAdapterError
 from .registry import AuditReport
 from .runtime import AgentRuntimeGateway, RuntimeGateError
 from .development import DevelopmentProposalError, DevelopmentProposalStore
+from .context_optimizer import (
+    CORE_SYSTEM_PROMPT, CYCLE_POLICY_PROMPT, LocalDocumentCache,
+    bounded_text, compact_history,
+)
 
 MAX_CYCLE_HISTORY = 24
 
@@ -41,6 +45,7 @@ class CycleRunner:
         self.client = client
         self.github = GitHubAdapter(root)
         self.development_proposals = DevelopmentProposalStore(root)
+        self.context_cache = LocalDocumentCache(root)
         self.on_event = on_event or (lambda _kind, _agent, _message: None)
         self.stop_event = threading.Event()
         self.worker: threading.Thread | None = None
@@ -111,38 +116,32 @@ class CycleRunner:
                     except GitHubAdapterError as exc:
                         repository_context = "GitHub context unavailable: " + str(exc)
                     board = self._board_read()
-                    system = (
-                        "You are one distinct employee in a simulated organization. "
-                        "Do not invent completed work, authority, communications or external actions. "
-                        "Do not expose private memories or secrets. Do not change HR, personal memory, "
-                        "world configuration, laws, financial records or currency. "
-                        "Report useful work, blockers, and proposals honestly.\n\n"
-                        f"AGENT ID: {agent_id}\nPROFILE: {json.dumps(context.profile, ensure_ascii=False)}\n"
-                        f"PERSONALITY:\n{context.memory['osobowosc.md']}\n"
-                        f"PERSONAL MEMORY:\n{context.memory['pamiec.md']}\n"
-                        f"SHARED CONTEXT:\n{shared}\n"
-                        f"INBOX:\n{json.dumps(list(context.inbox), ensure_ascii=False)}\n"
-                        "SIMULATOR DEVELOPMENT PROJECT: AI-SOCIETY-SIMULATOR. You may help design and improve "
-                        "the AI Society simulator described in simulator/README.md. You may analyse, identify defects, "
-                        "write plans and prepare source proposals. You must not edit or commit code directly. "
-                        "Any source proposal must target simulator/ only and must include project_id, title, summary "
-                        "and complete file contents. The manager stores it in a local pending queue. Only the human "
-                        "owner can approve that exact proposal in the Control Center. No approval means no GitHub write. "
-                        "Do not touch the user's Orzeł game, Agent Manager, HR/Society data, personal memories, "
-                        "world configuration, laws, economy, government, banking, secrets, workflows or deployment. "
-                        "If you have a justified implementation proposal, append GITHUB_CHANGES_JSON: followed by valid JSON "
-                        '{"project_id":"AI-SOCIETY-SIMULATOR","title":"short proposal title","summary":"reason and expected effect","files":[{"path":"simulator/relative/path.py","content":"complete file content"}]}. '
-                        "The proposal is not an approval and is never committed automatically. Maximum 5 files and 250 KB total.\n"
-                        f"BOARD:\n{board}\nREPOSITORY CONTEXT:\n{repository_context}"
-                    )
                     hr = self.report.hr_records.get(agent.get("hr_employee_id", ""), {})
                     history = self._load_history(agent_id)
                     task = {
                         "role": "user",
                         "content": "Perform one work cycle appropriate to your role. If no actionable work is available, state that clearly. Do not claim repository changes unless they are actually committed by an available tool.",
                     }
+                    repository_prompt = bounded_text(repository_context, 22000, "repository context")
+                    agent_prompt = (
+                        f"AGENT ID: {agent_id}\n"
+                        f"PROFILE:\n{bounded_text(json.dumps(context.profile, ensure_ascii=False), 3000, 'profile')}\n"
+                        f"PERSONALITY:\n{bounded_text(context.memory['osobowosc.md'], 2500, 'personality')}\n"
+                        f"PERSONAL MEMORY:\n{bounded_text(context.memory['pamiec.md'], 3000, 'personal memory')}\n"
+                        f"INBOX:\n{bounded_text(json.dumps(list(context.inbox[-8:]), ensure_ascii=False), 2500, 'inbox')}"
+                    )
+                    messages = [
+                        {"role": "system", "content": CORE_SYSTEM_PROMPT},
+                        {"role": "system", "content": CYCLE_POLICY_PROMPT},
+                        {"role": "system", "content": "REPOSITORY CONTEXT:\n" + repository_prompt},
+                        {"role": "system", "content": "SHARED ORGANIZATION CONTEXT:\n" + bounded_text(shared, 16000, "shared context")},
+                        {"role": "system", "content": agent_prompt},
+                        {"role": "system", "content": "RECENT ORGANIZATION BOARD:\n" + bounded_text(board, 5000, "cycle board")},
+                        *compact_history(history, keep_last=8, max_summary_chars=1800),
+                        task,
+                    ]
                     answer, model = self.client.complete(
-                        [{"role": "system", "content": system}, *history[-MAX_CYCLE_HISTORY:], task],
+                        messages,
                         employee_id=agent_id,
                         department=hr.get("department"),
                     )
@@ -191,7 +190,12 @@ class CycleRunner:
         parts = []
         for path in paths:
             if path.is_file() and self.root in path.resolve().parents:
-                parts.append(path.read_text(encoding="utf-8")[:12000])
+                relative = path.relative_to(self.root).as_posix()
+                raw = path.read_text(encoding="utf-8")
+                excerpt = self.context_cache.compact_document(
+                    "organization:" + relative, raw, max_chars=5000
+                )
+                parts.append(f"### {relative}\n{excerpt}")
         return "\n\n".join(parts)
 
     def _board_path(self) -> Path:
@@ -201,7 +205,7 @@ class CycleRunner:
         path = self._board_path()
         if not path.is_file():
             return "(No previous cycle reports.)"
-        return path.read_text(encoding="utf-8")[-50000:]
+        return bounded_text(path.read_text(encoding="utf-8")[-6000:], 6000, "cycle board")
 
     def _board_append(self, agent_id: str, role: str, report: str) -> None:
         path = self._board_path()
