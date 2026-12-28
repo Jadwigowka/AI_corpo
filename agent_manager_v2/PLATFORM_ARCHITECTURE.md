@@ -134,8 +134,8 @@ Każda komenda ma własną allowlistę ścieżek. Wielorejestrowe transakcje mus
 
 1. **Read-only platform audit** — zaimplementowany w `platform_audit.py`; statusy i niezmienniki są widoczne w GUI.
 2. **Recruitment proposal builders** — zaimplementowane w `domain_commands.py`; przygotowują treść, nie zapisują jej.
-3. **Recruitment write UI + trusted administrator identity** — brak.
-4. **Atomic HR/Society employment transactions** — brak; `HIRED` zablokowane.
+3. **Recruitment write UI + trusted administrator identity** — brak; proposal builders exist, but no production sign-in UI or trusted grant configuration is wired into the GUI.
+4. **Atomic HR/Society employment transactions** — proposal builder, cross-register validation and exact four-file Git Data API adapter path are implemented and covered by tests. Production writes remain disabled; no HR or Society record has been changed. The GUI workflow, trusted administrator sign-in and live GitHub test are still missing.
 5. **Communication identity and access enforcement** — częściowo; brak szyfrowania i OS ACL.
 6. **Government workflow engine** — brak; dokumenty i placeholdery nie są aktywnymi instytucjami.
 7. **Double-entry economy and banking** — brak; nie ma aktywnych rachunków ani transakcji.
