@@ -50,6 +50,27 @@ class AgentRuntimeGateway:
             raise RuntimeGateError("Communication is disabled.")
         return AgentMailbox(self.communication, authenticated_agent_id)
 
+    def build_candidate_context(self, candidate_id: str) -> AgentContext:
+        """Read-only context for isolated recruitment; unemployed status is mandatory."""
+        if not self.report.ok:
+            raise RuntimeGateError("Registry audit must pass before candidate context is built.")
+        agent = self.agents.get(candidate_id)
+        if agent is None or agent.get("employment_status", "").strip() != "unemployed":
+            raise RuntimeGateError("Recruitment mode is limited to registered unemployed candidates.")
+        memory_path = (self.root / "personal_memory" / candidate_id).resolve()
+        if self.root not in memory_path.parents:
+            raise RuntimeGateError("Candidate memory path escapes repository root.")
+        memory: dict[str, str] = {}
+        for filename in self.MEMORY_FILES:
+            path = memory_path / filename
+            if not path.is_file():
+                raise RuntimeGateError(f"Missing candidate memory file: {filename}")
+            memory[filename] = path.read_text(encoding="utf-8")
+        profile_path = memory_path / "profil.json"
+        profile = json.loads(profile_path.read_text(encoding="utf-8"))
+        inbox = tuple(self.communication.inbox(candidate_id)) if self.communication.enabled else ()
+        return AgentContext(candidate_id, profile, memory, inbox)
+
     def build_context(self, authenticated_agent_id: str) -> AgentContext:
         if not self.report.ok:
             raise RuntimeGateError("Registry audit must pass before building agent context.")
