@@ -76,11 +76,45 @@ class CompanyTaskCycleTests(unittest.TestCase):
             "role": "Programmer",
         }, status="active_working_assignment")
         company = CompanySimulator(self.engine)
+        project = company.create_project(
+            "ACME-001",
+            "Internal product",
+            "Develop an internal digital product for company operations.",
+        )
+        company.change_project_status(project["project_id"], "PLANNING")
+        company.change_project_status(project["project_id"], "ACTIVE")
+        milestone = company.create_milestone(
+            project["project_id"],
+            "Prototype",
+            "Prepare the first working prototype for review.",
+        )
+        resource = company.create_resource(
+            "ACME-001",
+            "Test server",
+            "HARDWARE",
+            "pcs",
+            quantity=2,
+        )
+        company.reserve_resource(
+            resource["resource_id"],
+            1,
+            project_id=project["project_id"],
+            reason="Prototype environment.",
+        )
+        product = company.create_product(
+            "ACME-001",
+            "Internal Portal",
+            "DIGITAL_PRODUCT",
+            "Internal portal for company workflows.",
+            project_id=project["project_id"],
+        )
         item = company.create_work_item(
             "ACME-001",
             "Build a small feature",
             "Prepare a technical proposal for the requested feature.",
             "Technical",
+            project_id=project["project_id"],
+            milestone_id=milestone["milestone_id"],
         )
         company.assign_work_item(item["work_item_id"], "AGENT-001")
 
@@ -132,6 +166,12 @@ class CompanyTaskCycleTests(unittest.TestCase):
             if message["role"] == "user"
         ]
         self.assertTrue(any("WYKONAJ PRZYDZIELONE ZADANIE" in value for value in task_messages))
+        task_prompt = "\n".join(task_messages)
+        self.assertIn("Internal product", task_prompt)
+        self.assertIn("Prototype", task_prompt)
+        self.assertIn("Internal Portal", task_prompt)
+        self.assertIn("Test server", task_prompt)
+        self.assertNotIn("price", task_prompt.lower())
 
     def test_cycle_does_not_consume_work_assigned_to_another_agent(self):
         other = dict(self.agent, agent_id="AGENT-OTHER", hr_employee_id="AGENT-OTHER")

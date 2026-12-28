@@ -383,6 +383,82 @@ class CycleRunner:
             self.on_event("warning", agent_id, f"Company task queue unavailable: {exc}")
             return None, None
 
+    @staticmethod
+    def _assigned_work_context(company: CompanySimulator, work_item: dict[str, str]) -> str:
+        project_id = work_item.get("project_id")
+        if not project_id:
+            return "To zadanie nie jest przypisane do projektu."
+        project = next(
+            (
+                item for item in company.list_projects()
+                if item["project_id"] == project_id
+            ),
+            None,
+        )
+        if project is None:
+            return "Powiązany projekt nie jest dostępny w bieżącym sandboxie."
+        milestone_id = work_item.get("milestone_id")
+        milestone = None
+        if milestone_id:
+            milestone = next(
+                (
+                    item for item in company.list_milestones(project_id)
+                    if item["milestone_id"] == milestone_id
+                ),
+                None,
+            )
+        resources = company.list_resources(project["organization_id"])
+        reservations = company.list_reservations(
+            organization_id=project["organization_id"],
+            project_id=project_id,
+        )
+        resource_by_id = {item["resource_id"]: item for item in resources}
+        reserved_resources = []
+        for reservation in reservations:
+            resource = resource_by_id.get(reservation["resource_id"], {})
+            reserved_resources.append({
+                "name": resource.get("name", reservation["resource_id"]),
+                "category": resource.get("category", ""),
+                "unit": resource.get("unit", ""),
+                "reserved_remaining": reservation["remaining"],
+                "status": reservation["status"],
+            })
+        products = [
+            {
+                "name": item["name"],
+                "type": item["product_type"],
+                "status": item["status"],
+            }
+            for item in company.list_products(project["organization_id"])
+            if item.get("project_id") == project_id
+        ]
+        return bounded_text(
+            json.dumps(
+                {
+                    "project": {
+                        "title": project["title"],
+                        "description": project["description"],
+                        "status": project["status"],
+                        "target_at": project.get("target_at"),
+                    },
+                    "milestone": (
+                        {
+                            "title": milestone["title"],
+                            "description": milestone["description"],
+                            "status": milestone["status"],
+                            "due_at": milestone.get("due_at"),
+                        }
+                        if milestone else None
+                    ),
+                    "products": products,
+                    "reserved_resources": reserved_resources,
+                },
+                ensure_ascii=False,
+            ),
+            5000,
+            "project and resource context",
+        )
+
     def _run(self, targets: list[dict[str, str]], once: bool) -> None:
         cycle = 0
         while not self.stop_event.is_set():
@@ -422,6 +498,7 @@ class CycleRunner:
                         )
                         work_item_started = True
                         feedback = work_item.get("review_feedback", "").strip()
+                        project_context = self._assigned_work_context(company_service, work_item)
                         task_content = (
                             "WYKONAJ PRZYDZIELONE ZADANIE W FIRMIE.\n"
                             f"ID: {work_item['work_item_id']}\n"
@@ -431,6 +508,7 @@ class CycleRunner:
                             f"Opis: {work_item['description']}\n"
                             f"Priorytet: {work_item['priority']}\n"
                             f"Termin UTC: {work_item.get('due_at') or 'nie określono'}\n"
+                            f"KONTEKST PROJEKTU, ETAPÓW, PRODUKTÓW I ZASOBÓW:\n{project_context}\n"
                             + (f"Uwagi do poprawy: {feedback}\n" if feedback else "")
                             + "Przygotuj konkretny rezultat i opisz, co zostało wykonane. "
                             "Nie zgłaszaj fikcyjnych działań. Nie zmieniaj HR, zatrudnienia, "
