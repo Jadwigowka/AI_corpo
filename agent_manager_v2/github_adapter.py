@@ -91,6 +91,9 @@ class GitHubAdapter:
         lower = path.lower()
         if lower.startswith(PROTECTED_PREFIXES) or lower.startswith(".env"):
             return False
+        sensitive_parts = ("secret", "credential", "password", "token", "private-key", "apikey")
+        if any(part in lower for part in sensitive_parts) or lower.endswith((".pem", ".key", ".p12", ".pfx")):
+            return False
         if lower in PROTECTED_EXACT:
             return False
         if lower.startswith("organizations/corporations/") and "/hr/" in f"/{lower}/":
@@ -128,7 +131,7 @@ class GitHubAdapter:
             blocks.append(block)
         return f"Repository: {repository}\nBranch: {branch}\nHead: {head_sha}\n" + "".join(blocks), head_sha
 
-    def commit_agent_changes(self, answer: str, agent_id: str) -> tuple[str, str] | None:
+    def commit_agent_changes(self, answer: str, agent_id: str, expected_head_sha: str | None = None) -> tuple[str, str] | None:
         if CHANGE_MARKER not in answer:
             return None
         raw = answer.split(CHANGE_MARKER, 1)[1].strip()
@@ -154,11 +157,15 @@ class GitHubAdapter:
         if total > MAX_CHANGE_BYTES:
             raise GitHubAdapterError("Change set exceeds 250 KB.")
 
+        if not expected_head_sha:
+            raise GitHubAdapterError("No verified repository snapshot was supplied; refusing an ungrounded write.")
         token, repository, branch = self._config()
         base = f"/repos/{repository}"
         branch_q = urllib.parse.quote(branch, safe="")
         ref = self._request("GET", f"{base}/git/ref/heads/{branch_q}")
         parent_sha = ref["object"]["sha"]
+        if parent_sha != expected_head_sha:
+            raise GitHubAdapterError("Repository branch changed after context retrieval; refusing a stale commit.")
         parent = self._request("GET", f"{base}/git/commits/{parent_sha}")
         tree_entries = []
         for path, content in changes.items():
