@@ -150,9 +150,7 @@ class AgentManagerWorkspace:
             default_interval = "60"
         self.interval = tk.StringVar(value=default_interval)
         ttk.Entry(controls, textvariable=self.interval, width=6).pack(side="left", padx=5)
-        ttk.Button(controls, text="START selected", command=self._start_selected).pack(side="left", padx=3)
-        ttk.Button(controls, text="Uruchom wybraną korporację", command=self._start_selected_corporation).pack(side="left", padx=3)
-        ttk.Button(controls, text="Uruchom kandydatów (wybrani)", command=self._start_selected_candidates).pack(side="left", padx=3)
+        ttk.Button(controls, text="URUCHOM ZAZNACZONYCH", command=self._start_checked_mixed).pack(side="left", padx=3)
         ttk.Button(controls, text="START department", command=self._start_department).pack(side="left", padx=3)
         ttk.Button(controls, text="START all eligible", command=self._start_all).pack(side="left", padx=3)
         ttk.Button(controls, text="STOP", command=self._stop).pack(side="left", padx=3)
@@ -1442,17 +1440,43 @@ class AgentManagerWorkspace:
             return
         self._start(ids, f"corporation {organization_id}")
 
-    def _start_selected(self):
-        self._start(self._selected(), "selected agents")
-    def _start_selected_candidates(self):
-        ids = self._selected_candidates()
+    def _start_checked_mixed(self):
+        selected_ids = sorted(self.checkbox_selected) if self.checkbox_mode else (
+            self._selected() + self._selected_candidates()
+        )
+        selected_ids = list(dict.fromkeys(selected_ids))
+        employee_ids = [
+            agent_id for agent_id in selected_ids
+            if agent_id in self.agents
+            and self.agents[agent_id].get("employment_status", "").strip() != "unemployed"
+        ]
+        candidate_ids = [
+            agent_id for agent_id in selected_ids
+            if agent_id in self.agents
+            and self.agents[agent_id].get("employment_status", "").strip() == "unemployed"
+        ]
+        if not employee_ids and not candidate_ids:
+            messagebox.showwarning(
+                "Brak zaznaczonych agentów",
+                "Zaznacz checkboxami pracowników, kandydatów lub całe grupy.",
+                parent=self.root,
+            )
+            return
         try:
-            if not ids:
-                raise CycleError("Zaznacz grupę stanowiska, dział lub bezrobotnych kandydatów.")
-            self.runner.start_candidates(ids)
-            self._log(f"Candidate recruitment requested: {len(ids)} candidate(s).")
-        except (CycleError, ProviderError) as exc:
-            messagebox.showerror("Recruitment gate", str(exc), parent=self.root)
+            interval_minutes = int(self.interval.get())
+            self.runner.start_mixed(employee_ids, candidate_ids, interval_minutes)
+            self._log(
+                f"Mixed selection requested: {len(employee_ids)} employee(s), "
+                f"{len(candidate_ids)} candidate(s)."
+            )
+        except (ValueError, CycleError, ProviderError) as exc:
+            messagebox.showerror("Start selected agents", str(exc), parent=self.root)
+
+    def _start_selected(self):
+        self._start_checked_mixed()
+
+    def _start_selected_candidates(self):
+        self._start_checked_mixed()
 
     def _start_department(self):
         self._start(self._department_ids(), "department")
