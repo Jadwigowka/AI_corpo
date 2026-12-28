@@ -6,7 +6,18 @@ Wymagane zmienne: GITHUB_TOKEN; opcjonalne: GITHUB_REPOSITORY, GITHUB_BRANCH.
 """
 from __future__ import annotations
 import argparse, json, os, sys, urllib.error, urllib.parse, urllib.request
+from pathlib import Path
 API="https://api.github.com"
+
+def load_env_file():
+    env_path=Path(__file__).resolve().parent/".env"
+    if not env_path.exists(): return
+    for raw in env_path.read_text(encoding="utf-8").splitlines():
+        line=raw.strip()
+        if not line or line.startswith("#") or "=" not in line: continue
+        key,value=line.split("=",1)
+        key=key.strip(); value=value.strip().strip('"').strip("'")
+        if key and key not in os.environ: os.environ[key]=value
 
 def request(token, method, url, payload=None):
     data=None if payload is None else json.dumps(payload).encode("utf-8")
@@ -25,6 +36,7 @@ def request(token, method, url, payload=None):
         raise RuntimeError(f"Nie udało się połączyć z GitHub API: {error.reason}") from error
 
 def main():
+    load_env_file()
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--apply",action="store_true",help="wykonaj migrację; bez tego tylko pokaż plan")
     args=parser.parse_args()
