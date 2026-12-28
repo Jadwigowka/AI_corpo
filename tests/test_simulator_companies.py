@@ -376,6 +376,61 @@ class CompanySimulatorTests(unittest.TestCase):
         self.assertFalse(report["financial_operations_performed"])
         self.assertNotIn("resource_value", company)
 
+
+    def test_product_catalog_requires_completed_project_for_release(self):
+        project = self.company.create_project(
+            "ACME-001",
+            "Internal HR platform",
+            "Develop an internal tool for employee onboarding and HR processes.",
+        )
+        self.company.change_project_status(project["project_id"], "PLANNING")
+        self.company.change_project_status(project["project_id"], "ACTIVE")
+        product = self.company.create_product(
+            "ACME-001",
+            "Onboarding Portal",
+            "DIGITAL_PRODUCT",
+            "Internal portal for onboarding new company employees.",
+            project_id=project["project_id"],
+        )
+        self.company.change_product_status(product["product_id"], "PLANNING")
+        self.company.change_product_status(product["product_id"], "DEVELOPMENT")
+        self.company.change_product_status(product["product_id"], "PROTOTYPE")
+        with self.assertRaisesRegex(SimulationError, "linked project must be completed"):
+            self.company.change_product_status(
+                product["product_id"],
+                "AVAILABLE",
+                release_note="Release candidate passed final review.",
+            )
+        self.company.change_project_status(project["project_id"], "COMPLETED")
+        available = self.company.change_product_status(
+            product["product_id"],
+            "AVAILABLE",
+            release_note="Release candidate passed final review and is ready for use.",
+        )
+        self.assertEqual(available["status"], "AVAILABLE")
+        self.assertIn("ready for use", available["release_note"])
+
+    def test_product_catalog_rejects_cross_company_project_link(self):
+        self.engine.create_entity("org-OTHER-001", "organization", {
+            "organization_id": "OTHER-001",
+            "name": "Other Company",
+            "type": "CORPORATION",
+            "status": "EXISTING",
+            "agents_enabled": "false",
+            "financial_operations_enabled": "false",
+        }, status="EXISTING")
+        project = self.company.create_project(
+            "ACME-001", "Support service", "Prepare a support service for users."
+        )
+        with self.assertRaisesRegex(SimulationError, "same organization"):
+            self.company.create_product(
+                "OTHER-001",
+                "Foreign Service",
+                "SERVICE",
+                "A service incorrectly linked to another company's project.",
+                project_id=project["project_id"],
+            )
+
     def test_company_report_summarizes_workforce_and_work_items(self):
         item = self.create_item()
         self.company.assign_work_item(item["work_item_id"], "AGENT-001")

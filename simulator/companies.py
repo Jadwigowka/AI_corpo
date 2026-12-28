@@ -30,6 +30,7 @@ class CompanySimulator:
         state: dict[str, Any] = {
             "projects": {},
             "milestones": {},
+            "products": {},
             "resources": {},
             "reservations": {},
             "resource_movements": [],
@@ -66,6 +67,23 @@ class CompanySimulator:
                         "at": event["occurred_at"],
                         "actor_id": payload.get("actor_id", "OWNER"),
                         "reason": payload.get("reason", ""),
+                    })
+            elif event_type == "company.product_created":
+                product = deepcopy(payload["product"])
+                state["products"][product["product_id"]] = product
+            elif event_type == "company.product_status_changed":
+                product = state["products"].get(payload["product_id"])
+                if product is not None:
+                    product["status"] = payload["status"]
+                    product["updated_at"] = event["occurred_at"]
+                    if payload.get("release_note"):
+                        product["release_note"] = payload["release_note"]
+                        product["released_at"] = event["occurred_at"]
+                    product.setdefault("history", []).append({
+                        "status": payload["status"],
+                        "at": event["occurred_at"],
+                        "actor_id": payload.get("actor_id", "OWNER"),
+                        "release_note": payload.get("release_note", ""),
                     })
             elif event_type == "company.resource_created":
                 resource = deepcopy(payload["resource"])
@@ -218,6 +236,122 @@ class CompanySimulator:
             elif event_type == "company.daily_cycle_recorded":
                 state["daily_cycles"].append(deepcopy(payload))
         return state
+
+    PRODUCT_TYPES = {"DIGITAL_PRODUCT", "PHYSICAL_PRODUCT", "SERVICE"}
+    PRODUCT_STATUSES = {
+        "IDEA", "PLANNING", "DEVELOPMENT", "PROTOTYPE", "AVAILABLE", "RETIRED"
+    }
+    PRODUCT_TRANSITIONS = {
+        "IDEA": {"PLANNING", "RETIRED"},
+        "PLANNING": {"DEVELOPMENT", "RETIRED"},
+        "DEVELOPMENT": {"PLANNING", "PROTOTYPE", "RETIRED"},
+        "PROTOTYPE": {"DEVELOPMENT", "AVAILABLE", "RETIRED"},
+        "AVAILABLE": {"RETIRED"},
+        "RETIRED": set(),
+    }
+
+    def list_products(self, organization_id: str | None = None) -> list[dict[str, Any]]:
+        products = self._project_work_state()["products"].values()
+        results = []
+        for product in products:
+            if organization_id and product["organization_id"] != organization_id:
+                continue
+            results.append(deepcopy(product))
+        return sorted(
+            results,
+            key=lambda product: (
+                product["organization_id"],
+                product["name"].casefold(),
+                product["product_id"],
+            ),
+        )
+
+    def _get_product(self, product_id: str) -> dict[str, Any]:
+        product = self._project_work_state()["products"].get(product_id)
+        if product is None:
+            raise SimulationError(f"Unknown product: {product_id}")
+        return product
+
+    def create_product(
+        self,
+        organization_id: str,
+        name: str,
+        product_type: str,
+        description: str,
+        *,
+        project_id: str | None = None,
+        created_by: str = "OWNER",
+    ) -> dict[str, Any]:
+        self._organization(organization_id)
+        if not isinstance(name, str) or not 3 <= len(name.strip()) <= 120:
+            raise SimulationError("Product or service name must contain 3–120 characters.")
+        product_type = str(product_type).upper()
+        if product_type not in self.PRODUCT_TYPES:
+            raise SimulationError(f"Unsupported product type: {product_type}")
+        if not isinstance(description, str) or not 12 <= len(description.strip()) <= 4000:
+            raise SimulationError("Product description must contain 12–4000 characters.")
+        if project_id:
+            project = self._get_project(project_id)
+            if project["organization_id"] != organization_id:
+                raise SimulationError("Product and project must belong to the same organization.")
+            if project["status"] not in {"IDEA", "PLANNING", "ACTIVE"}:
+                raise SimulationError("Product can link only to an idea, planning or active project.")
+        now = utc_iso(self.engine.simulation_time)
+        product_id = f"product-{uuid.uuid4().hex[:16]}"
+        product = {
+            "product_id": product_id,
+            "organization_id": organization_id,
+            "name": name.strip(),
+            "product_type": product_type,
+            "description": description.strip(),
+            "project_id": project_id,
+            "status": "IDEA",
+            "version": "0.1.0",
+            "created_by": created_by,
+            "created_at": now,
+            "updated_at": now,
+            "history": [{"status": "IDEA", "at": now, "actor_id": created_by}],
+        }
+        self.engine.record_domain_event(
+            "company.product_created",
+            {"product": product},
+        )
+        return deepcopy(self._get_product(product_id))
+
+    def change_product_status(
+        self,
+        product_id: str,
+        status: str,
+        *,
+        actor_id: str = "OWNER",
+        release_note: str = "",
+    ) -> dict[str, Any]:
+        product = self._get_product(product_id)
+        target_status = str(status).upper()
+        if target_status not in self.PRODUCT_STATUSES:
+            raise SimulationError(f"Unsupported product status: {target_status}")
+        if target_status not in self.PRODUCT_TRANSITIONS[product["status"]]:
+            raise SimulationError(
+                f"Invalid product status transition: {product['status']} -> {target_status}."
+            )
+        if target_status == "AVAILABLE":
+            if not isinstance(release_note, str) or not 12 <= len(release_note.strip()) <= 2000:
+                raise SimulationError("A release note of 12–2000 characters is required.")
+            project_id = product.get("project_id")
+            if project_id:
+                project = self._get_project(project_id)
+                if project["status"] != "COMPLETED":
+                    raise SimulationError("A linked project must be completed before product release.")
+        self.engine.record_domain_event(
+            "company.product_status_changed",
+            {
+                "product_id": product_id,
+                "status": target_status,
+                "actor_id": actor_id,
+                "release_note": release_note.strip() if target_status == "AVAILABLE" else "",
+            },
+        )
+        return deepcopy(self._get_product(product_id))
 
     RESOURCE_CATEGORIES = {
         "HARDWARE", "SOFTWARE_LICENSE", "MATERIAL", "FACILITY", "OTHER"
@@ -1021,6 +1155,11 @@ class CompanySimulator:
                 project for project in projects.values()
                 if project["organization_id"] == org_id
             ]
+            org_products = [
+                product for product in company_state["products"].values()
+                if product["organization_id"] == org_id
+            ]
+            product_counts = Counter(product["status"] for product in org_products)
             org_resources = [
                 resource for resource in company_state["resources"].values()
                 if resource["organization_id"] == org_id
@@ -1059,6 +1198,8 @@ class CompanySimulator:
                 "departments": {key: dict(value) for key, value in sorted(department_counts.items())},
                 "projects_total": len(org_projects),
                 "projects_by_status": dict(sorted(project_counts.items())),
+                "products_total": len(org_products),
+                "products_by_status": dict(sorted(product_counts.items())),
                 "resources_total": len(org_resources),
                 "resource_quantity_total": sum(item["quantity"] for item in org_resources),
                 "resource_quantity_reserved": sum(item["reserved"] for item in org_resources),
@@ -1091,6 +1232,7 @@ class CompanySimulator:
                 "positions": sum(item["positions_total"] for item in results),
                 "vacancies": sum(item["positions_vacant"] for item in results),
                 "projects": sum(item["projects_total"] for item in results),
+                "products": sum(item["products_total"] for item in results),
                 "resources": sum(item["resources_total"] for item in results),
                 "resource_quantity_available": sum(item["resource_quantity_available"] for item in results),
                 "active_reservations": sum(item["active_reservations"] for item in results),
