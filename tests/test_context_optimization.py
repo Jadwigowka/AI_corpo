@@ -50,7 +50,7 @@ class ContextOptimizationTests(unittest.TestCase):
                 "Check projected input and output cost before a model request.\n\n"
                 "# Office facilities\n"
                 "The office has three meeting rooms, a kitchen and a bicycle storage area. "
-                "Employees can book rooms for internal meetings.\n"
+                "Employees can book rooms for internal meetings. " * 7
             )
             result = cache.retrieve_relevant_documents(
                 [("organizations/AI-CORPO-000/Regulations.md", source)],
