@@ -11,6 +11,7 @@ AI Society to projekt wielopodmiotowej symulacji obejmującej państwo, gospodar
 - [Bezpieczeństwo i uprawnienia](architecture/SECURITY_AND_ACCESS.md)
 - [Zasady aktywacji](architecture/LIFECYCLE_AND_ACTIVATION.md)
 - [Plan wdrożenia](architecture/ROADMAP.md)
+- [Wspólna pamięć świata](shared_memory/README.md)
 
 ## Moduły
 | Moduł | Katalog | Funkcja |
@@ -26,7 +27,8 @@ AI Society to projekt wielopodmiotowej symulacji obejmującej państwo, gospodar
 | Projects | `organizations/corporations/AI-CORPO-000/projekty/` | Projekty i inwestycje AI-CORPO-000 |
 | Events | `events/` | Zdarzenia, kryzysy i ich skutki |
 | Audit | `audit/` | Kontrola, ślad audytowy i zgodność |
-| Shared | `shared/` | Wspólne rejestry i identyfikatory |
+| Shared | `shared/` | Wspólne rejestry i identyfikatory techniczne |
+| Shared Memory | `shared_memory/` | Wspólna, jawna pamięć świata dostępna docelowo wszystkim osobom |
 | Agent Runtime | `agent_manager.py` | Uruchamianie agentów i dostawcy modeli |
 
 ## Zasady niezmienne
