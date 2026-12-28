@@ -6,6 +6,7 @@ from pathlib import Path
 from agent_manager_v2.providers import ModelAssignments, ProviderError, PROVIDERS
 from agent_manager_v2.sessions import ManualChatStore, SessionError
 from agent_manager_v2.cycles import CycleRunner, CycleError
+from agent_manager_v2.github_adapter import GitHubAdapter
 from agent_manager_v2.registry import AuditReport
 
 
@@ -91,6 +92,26 @@ class CycleGateTests(unittest.TestCase):
             runner = CycleRunner(root, report, Gateway(), Client())
             with self.assertRaises(CycleError):
                 runner.validate_targets(["AGENT-001"])
+
+class GitHubPathPolicyTests(unittest.TestCase):
+    def test_allowed_project_files(self):
+        self.assertTrue(GitHubAdapter.path_allowed("projects/demo/README.md"))
+        self.assertTrue(GitHubAdapter.path_allowed("src/module.py"))
+
+    def test_protected_files_and_sensitive_paths_rejected(self):
+        for path in (
+            "personal_memory/AGENT-001/pamiec.md",
+            "organizations/corporations/AI-CORPO-000/HR/pracownicy.csv",
+            "core/WORLD_CONFIG.json",
+            "agent_manager_v2/cycles.py",
+            ".env",
+            "docs/api_token.txt",
+            "keys/private.pem",
+            "../outside.md",
+            "/absolute/path.md",
+        ):
+            with self.subTest(path=path):
+                self.assertFalse(GitHubAdapter.path_allowed(path))
 
 
 if __name__ == "__main__":
