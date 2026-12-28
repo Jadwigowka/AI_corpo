@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import json
 from dataclasses import dataclass
 from typing import Mapping
@@ -23,13 +24,40 @@ class DomainWritesDisabled(RuntimeError):
 @dataclass(frozen=True, slots=True)
 class DomainWriteResult:
     operation_id: str
-    plan: WritePlan
+    plan: WritePlan | None
     commit: GitCommitResult | None
     already_committed: bool = False
 
 
+def _request_hash(command: DomainCommand, proposed_files: Mapping[str, str]) -> tuple[str, str]:
+    command_payload = {
+        "operation_id": command.operation_id,
+        "command_type": command.command_type.value,
+        "actor_id": command.actor_id,
+        "actor_organization": command.actor_organization,
+        "reason": command.reason,
+        "expected_head_sha": command.expected_head_sha,
+        "expected_record_versions": dict(sorted(command.expected_record_versions.items())),
+    }
+    canonical_command = json.dumps(
+        command_payload, ensure_ascii=False, sort_keys=True, separators=(",", ":")
+    )
+    command_sha = hashlib.sha256(canonical_command.encode("utf-8")).hexdigest()
+    request_payload = {
+        "command_sha256": command_sha,
+        "proposed_files": [
+            {"path": path, "content_sha256": hashlib.sha256(content.encode("utf-8")).hexdigest()}
+            for path, content in sorted(proposed_files.items())
+        ],
+    }
+    canonical_request = json.dumps(
+        request_payload, ensure_ascii=False, sort_keys=True, separators=(",", ":")
+    )
+    return command_sha, hashlib.sha256(canonical_request.encode("utf-8")).hexdigest()
+
+
 class DomainWriteService:
-    """Coordinates authorization, planning, whole-snapshot validation and one-commit persistence."""
+    """Coordinates authorization, planning, validation and one-commit persistence."""
 
     def __init__(
         self,
@@ -67,20 +95,26 @@ class DomainWriteService:
         *,
         timestamp: str,
     ) -> DomainWriteResult:
-        plan = self.prepare(actor, command, snapshot, proposed_files)
-        if not self._writes_enabled:
-            raise DomainWritesDisabled("Domain writes are disabled; use prepare() for dry-run planning.")
-
+        self._authorization.authorize(actor, command)
+        command_sha, request_sha = _request_hash(command, proposed_files)
         ledger_content = snapshot.files.get(OPERATION_LEDGER_PATH, "")
         audit_content = snapshot.files.get(AUDIT_LOG_PATH, "")
         ledger = OperationLedger.from_jsonl(ledger_content)
+
         existing = ledger.get(command.operation_id)
         if existing is not None:
-            if existing.command_sha256 != plan.command_sha256 or existing.plan_sha256 != plan.plan_sha256:
-                raise ValueError("operation_id was previously used for a different command or plan.")
+            if (
+                existing.command_sha256 != command_sha
+                or existing.result != f"request_sha256={request_sha}"
+            ):
+                raise ValueError("operation_id was previously used for a different request.")
             if existing.status == OperationStatus.COMMITTED:
-                return DomainWriteResult(command.operation_id, plan, None, already_committed=True)
+                return DomainWriteResult(command.operation_id, None, None, already_committed=True)
             raise RuntimeError("Existing operation is not in a safely retryable terminal state.")
+
+        plan = self.prepare(actor, command, snapshot, proposed_files)
+        if not self._writes_enabled:
+            raise DomainWritesDisabled("Domain writes are disabled; use prepare() for dry-run planning.")
 
         record = OperationRecord(
             operation_id=command.operation_id,
@@ -91,7 +125,7 @@ class DomainWriteService:
             actor_organization=command.actor_organization,
             reason=command.reason,
             created_at=timestamp,
-            result="Committed atomically with the domain changes.",
+            result=f"request_sha256={request_sha}",
         )
         ledger.reserve(record)
 
@@ -107,8 +141,7 @@ class DomainWriteService:
             "plan_sha256": plan.plan_sha256,
             "changed_paths": [change.path for change in plan.changes],
         }
-        new_audit_content = audit_content
-        new_audit_content += json.dumps(
+        new_audit_content = audit_content + json.dumps(
             audit_event, ensure_ascii=False, sort_keys=True, separators=(",", ":")
         ) + "\n"
 
