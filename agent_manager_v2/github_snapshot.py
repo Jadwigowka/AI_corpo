@@ -61,7 +61,7 @@ class GitHubSnapshotReader:
                 raise SnapshotReadError(f"Required domain file is missing: {path}")
             blob = self._transport.request("GET", f"{prefix}/git/blobs/{item['sha']}")
             try:
-                raw = base64.b64decode(blob["content"], validate=True)
+                raw = base64.b64decode("".join(blob["content"].split()), validate=True)
                 files[path] = raw.decode("utf-8")
             except (KeyError, ValueError, UnicodeDecodeError) as exc:
                 raise SnapshotReadError(f"Cannot decode domain file: {path}") from exc
