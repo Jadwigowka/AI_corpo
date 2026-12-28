@@ -44,6 +44,9 @@
 8. Dopiero po zgodzie właściciela upoważniony mechanizm może wykonać emisję, zapisać ją w księdze i przedstawić potwierdzenie.
 9. Każda emisja musi być możliwa do odtworzenia i audytu. Nie wolno usuwać ani nadpisywać zatwierdzonych wpisów.
 10. Podatki, opłaty publiczne, kredyty i wydatki budżetowe wymagają podstawy prawnej oraz zatwierdzeń określonych w przyszłych przepisach. Zgoda na emisję nie jest zgodą na inne operacje.
+11. Projektowany system gospodarczy może przewidywać dzienną opłatę za utrzymanie aktywnego agenta oraz wspólną płacę minimalną. Ich kwoty, zakres, wyjątki i procedury wymagają osobnego zatwierdzenia właściciela symulacji.
+12. Opłata za utrzymanie nie może powodować automatycznej emisji pieniądza ani samodzielnie uprawniać do przymuszania agenta do pracy. Brak dostępnej pracy musi być odróżniony od odmowy wykonania legalnego zlecenia.
+13. Wynagrodzenie nie może być niższe od zatwierdzonej płacy minimalnej. Wypłata wymaga potwierdzonej pracy i środków na rachunku pracodawcy.
 
 ## Rozdział VI — procedura decyzji
 1. Wniosek zawiera autora, adresata, podstawę prawną, cel, zakres, koszty, ryzyka i termin.
