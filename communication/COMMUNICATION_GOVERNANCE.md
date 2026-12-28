@@ -1,6 +1,6 @@
 # Zasady komunikacji między agentami i organizacjami
 
-**Status: lokalny mechanizm komunikacji zaimplementowany częściowo; domyślnie WYŁĄCZONY. Integracja z aktywnym runtime agentów nie została wykonana.**
+**Status: lokalny mechanizm komunikacji i administrator GUI zaimplementowane częściowo; brama kontekstu runtime jest read-only; komunikacja domyślnie WYŁĄCZONA. Agenci nadal nie są uruchomieni.**
 
 ## Typy wiadomości
 - DIRECT — wiadomość prywatna do wskazanych agentów.
@@ -20,6 +20,9 @@ Każda wiadomość zawiera: message_id, thread_id, timestamp, sender_id, sender_
 - Nie oznaczamy wiadomości jako DELIVERED ani READ, ponieważ potwierdzenia dostarczenia i odczytu nie są jeszcze wdrożone.
 - Komunikacja jest wyłączona domyślnie. Włączenie wymaga jawnego parametru \`enabled=True\` w usłudze lub flagi \`--enable-communication\` w CLI.
 - Przykłady poleceń i ograniczenia znajdują się w \`agent_manager_v2/README.md\`.
+- GUI: \`agent_manager_v2/desktop.py\`; panel administratora, nie interfejs rozmowy modelowej.
+- Brama runtime: \`agent_manager_v2/runtime.py\`; tworzy kontekst tylko dla tożsamości ze statusem \`runtime_status=verified\`, ale nie wywołuje modelu ani nie uruchamia agenta.
+- \`AgentMailbox\` odrzuca tożsamości bez statusu \`verified\`.
 
 ## Reguły
 1. Nadawca i odbiorcy muszą istnieć w globalnym rejestrze Society.
@@ -37,7 +40,7 @@ Każda wiadomość zawiera: message_id, thread_id, timestamp, sender_id, sender_
 13. Wiadomości nie są przechowywane w GitHubie ani w pamięciach osobistych.
 
 ## Ograniczenia prywatności
-Filtrowanie skrzynek jest obecnie logiczne i realizowane przez usługę managera. Nie jest to szyfrowanie ani izolacja systemu operacyjnego. Administrator komputera i procesy działające na tym samym koncie systemowym mogą odczytać lokalny plik JSONL. Nie wysyłaj tam poufnych danych ani informacji wrażliwych. Mechanizm nie ma jeszcze potwierdzeń odczytu, załączników, GUI ani integracji z uruchomionymi agentami.
+Filtrowanie skrzynek jest obecnie logiczne i realizowane przez usługę managera. GUI i CLI są narzędziami administratora, które mogą wysyłać wiadomości w imieniu wskazanego ID; nie jest to dowód samodzielnej aktywności agenta. Brama runtime wymaga statusu \`verified\`, lecz sama nie uruchamia modelu. Nie jest to szyfrowanie ani izolacja systemu operacyjnego. Administrator komputera i procesy działające na tym samym koncie systemowym mogą odczytać lokalny plik JSONL. Nie wysyłaj tam poufnych danych ani informacji wrażliwych. Mechanizm nie ma jeszcze potwierdzeń odczytu, załączników, GUI ani integracji z uruchomionymi agentami.
 
 ## Wymagania przed pilotem
 - izolacja skrzynek i testy dostępu nieuprawnionego;
