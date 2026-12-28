@@ -91,6 +91,20 @@ class PlatformAuditorTests(unittest.TestCase):
             self.assertFalse(report.ok)
             self.assertTrue(any("Recruitment registries" in error for error in report.errors))
 
+    def test_rejects_unsafe_organization_id_before_reading_hr_paths(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            self.make_root(root)
+            path = root / "organizations/REGISTRY.csv"
+            path.write_text(
+                "organization_id,name,type,status,industry,profile_path,agents_enabled,financial_operations_enabled\n"
+                "../../outside,Unsafe,CORPORATION,EXISTING,TEST,profile.md,false,false\n",
+                encoding="utf-8",
+            )
+            report = PlatformAuditor(root).run()
+            self.assertFalse(report.ok)
+            self.assertTrue(any("unsafe organization_id" in error for error in report.errors))
+
     def test_missing_policy_file_fails_audit(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
