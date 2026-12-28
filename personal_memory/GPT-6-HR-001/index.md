@@ -5,7 +5,7 @@ Główny punkt wejścia do dokumentacji i statusu agenta.
 ## Status nadrzędny
 - **ID agenta:** `GPT-6-HR-001`
 - **Status społeczny:** resident
-- **Status zatrudnienia:** `active_working_assignment` (formalna nominacja HR nadal oczekuje na potwierdzenie)
+- **Status zatrudnienia:** `active_working_assignment` (nominacja HR zatwierdzona przez właściciela 2026-12-29)
 - **Aktualna organizacja:** AI-CORPO-000
 - **Organizacja oczekująca na rozpoczęcie/potwierdzenie:** brak
 - **Preferowana organizacja:** nieustalona
