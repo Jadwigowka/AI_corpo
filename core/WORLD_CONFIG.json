@@ -10,9 +10,9 @@
   "currency_status": "INACTIVE",
   "social_credits_status": "SEPARATE_LEGACY_SYSTEM",
   "organizations": {
-    "AI_CORPO": "EXISTING_SEPARATE_ORGANIZATION",
     "CORP-001": "INACTIVE",
-    "CORP-002": "INACTIVE"
+    "CORP-002": "INACTIVE",
+    "AI-CORPO-000": "EXISTING_ORGANIZATION"
   },
   "government_status": "INACTIVE",
   "banking_status": "INACTIVE",
