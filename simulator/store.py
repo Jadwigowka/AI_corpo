@@ -120,6 +120,8 @@ class EventStore:
         occurred_at: datetime | str,
         event_type: str,
         payload: dict[str, Any],
+        *,
+        expected_previous_hash: str | None = None,
     ) -> StoredEvent:
         if not isinstance(world_id, str) or not world_id.strip():
             raise ValueError("world_id must be a non-empty string.")
@@ -139,11 +141,21 @@ class EventStore:
                 if row["world_id"] != world_id:
                     connection.rollback()
                     raise StoreError("This event store belongs to a different world_id.")
-                sequence = int(row["sequence"]) + 1
                 previous_hash = str(row["event_hash"])
+                if expected_previous_hash is not None and previous_hash != expected_previous_hash:
+                    connection.rollback()
+                    raise StoreError(
+                        "Concurrent simulation update detected. Reload the latest world state before writing."
+                    )
+                sequence = int(row["sequence"]) + 1
             else:
-                sequence = 1
                 previous_hash = ZERO_HASH
+                if expected_previous_hash is not None and expected_previous_hash != ZERO_HASH:
+                    connection.rollback()
+                    raise StoreError(
+                        "Concurrent simulation initialization detected. Reload the latest world state before writing."
+                    )
+                sequence = 1
 
             data = {
                 "sequence": sequence,

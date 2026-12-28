@@ -297,7 +297,13 @@ class SimulationEngine:
             event_hash="0" * 64,
         )
         _apply_event(deepcopy(self.state), preview)
-        event = self.store.append(self.world_id, timestamp, event_type, payload)
+        event = self.store.append(
+            self.world_id,
+            timestamp,
+            event_type,
+            payload,
+            expected_previous_hash=self.state["last_event_hash"],
+        )
         _apply_event(self.state, event)
         if event.sequence % self.snapshot_interval == 0:
             self.store.save_snapshot(event.sequence, self.state, event.event_hash)
