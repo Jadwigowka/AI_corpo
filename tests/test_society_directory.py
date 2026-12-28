@@ -10,6 +10,17 @@ class SocietyDirectoryIntegrationTests(unittest.TestCase):
         cls.root = Path(__file__).resolve().parents[1]
         cls.directory = SocietyDirectory(cls.root)
 
+    def test_module_inventory_lists_all_major_systems(self):
+        import json
+        registry = json.loads((self.root / "shared/MODULE_REGISTRY.json").read_text(encoding="utf-8"))
+        module_ids = {item["id"] for item in registry["modules"]}
+        self.assertTrue({
+            "CORE", "GOVERNMENT", "ORGANIZATIONS", "ECONOMY", "BANKING",
+            "SOCIETY", "POLITICS", "COMMUNICATION", "PROJECTS", "EVENTS",
+            "AUDIT", "AGENT_MANAGER", "PERSONAL_MEMORY", "SHARED_MEMORY"
+        }.issubset(module_ids))
+        self.assertEqual(registry["runtime_status"], "STOPPED")
+
     def test_loads_global_agent_and_organization_registers(self):
         self.assertEqual(len(self.directory.list_agents()), 239)
         self.assertEqual(len(self.directory.list_organizations()), 3)

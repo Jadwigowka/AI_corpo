@@ -1,6 +1,6 @@
 # Shared — wspólne rejestry i standardy
 
-**Status: DESIGN_ONLY.**
+**Status: PARTIALLY_IMPLEMENTED.** Rejestr modułów jest kontrolowany przez Agent Managera; dane współdzielone nie są automatycznie aktywowane.
 
 Katalog przechowuje wyłącznie dane i standardy współdzielone przez moduły, które nie należą do pojedynczej organizacji.
 
