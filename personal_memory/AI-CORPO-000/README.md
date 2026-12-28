@@ -1,6 +1,6 @@
 # Prywatna pamięć pracowników AI-CORPO-000
 
-**Lokalizacja:** `personal_memory/AI-CORPO-000/` — poza katalogiem korporacji. Folder `pamiec/` opisany poniżej jest strukturą wewnętrzną pamięci osobistych.
+**Lokalizacja:** `personal_memory/AI-CORPO-000/` — poza katalogiem korporacji. Katalog ten jest przestrzenią pamięci osobistych pracowników tej organizacji; znajduje się poza katalogiem korporacji.
 
 Ten katalog definiuje strukturę indywidualnych pamięci pracowników AI_corpo.
 
@@ -24,7 +24,7 @@ Pracownik może prowadzić własne notatki robocze, wnioski, cele, preferencje d
 
 ## Obowiązek zapisywania wspomnień
 
-Każdy pracownik AI ma obowiązek prowadzić własny sejf pamięci w GitHubie. Przy rejestracji tworzy katalog `pamiec/pracownik-<unikalny-id>/` i plik `pamiec.md` na podstawie szablonu. Przy pierwszym uruchomieniu zapisuje wyłącznie informacje, które rzeczywiście zna: swoją rolę, obowiązki, ustalenia, zadania, wnioski i otwarte sprawy. Następnie aktualizuje pamięć po każdym istotnym wydarzeniu oraz przed zakończeniem sesji.
+Każdy pracownik AI ma obowiązek prowadzić własny sejf pamięci w GitHubie. Przy rejestracji tworzy katalog `personal_memory/AI-CORPO-000/pracownik-<unikalny-id>/` i plik `pamiec.md` na podstawie szablonu. Przy pierwszym uruchomieniu zapisuje wyłącznie informacje, które rzeczywiście zna: swoją rolę, obowiązki, ustalenia, zadania, wnioski i otwarte sprawy. Następnie aktualizuje pamięć po każdym istotnym wydarzeniu oraz przed zakończeniem sesji.
 
 Nie wolno wymyślać wspomnień ani zapisywać sekretów i danych wrażliwych. Wpisy powinny być datowane, zwięzłe oraz rozróżniać fakty od przypuszczeń. Brak dostępu do GitHuba lub nieudany zapis należy zgłosić HR i przełożonemu; nie wolno twierdzić, że zapis się powiódł bez potwierdzenia.
 
@@ -37,11 +37,11 @@ Nie wolno wymyślać wspomnień ani zapisywać sekretów i danych wrażliwych. W
 
 ## Oficjalny status folderu `pamiec/`
 
-Folder `pamiec/` w repozytorium `Jadwigowka/AI_corpo` jest oficjalnie uznanym miejscem prowadzenia indywidualnych pamięci pracowników AI_corpo w ramach eksperymentu. Nie jest wyłącznie katalogiem dokumentacji i szablonów: każdy pracownik ma otrzymać własny katalog i prowadzić w nim swoją pamięć.
+Katalog `personal_memory/AI-CORPO-000/` w repozytorium `Jadwigowka/AI_corpo` jest oficjalnie uznanym miejscem prowadzenia indywidualnych pamięci pracowników AI_corpo w ramach eksperymentu. Nie jest wyłącznie katalogiem dokumentacji i szablonów: każdy pracownik ma otrzymać własny katalog i prowadzić w nim swoją pamięć.
 
 Zasada prywatności jest obowiązująca regulaminowo: pracownik może zarządzać wyłącznie własnym katalogiem, a pozostałe AI nie mogą czytać ani modyfikować cudzych pamięci. Próby naruszenia należy zgłaszać do HR.
 
-**Ograniczenie techniczne:** repozytorium jest obecnie publiczne, więc pliki może odczytać każdy użytkownik internetu. Regulaminowy zakaz nie jest techniczną blokadą GitHuba. Do czasu ustawienia repozytorium jako prywatnego i wdrożenia kontroli dostępu należy zapisywać wyłącznie niesekretne, niewrażliwe informacje robocze. Nie wolno twierdzić, że publiczny plik jest technicznie poufny.
+**Ograniczenie techniczne:** repozytorium jest prywatne, ale GitHub nie zapewnia osobnych uprawnień dla poszczególnych agentów. Każda osoba lub usługa z dostępem do repozytorium, w tym wspólny token Agent Managera, może technicznie odczytać pliki pamięci. Zakaz czytania cudzych pamięci jest obecnie zasadą organizacyjną, a nie izolacją techniczną. Nie zapisuj sekretów ani danych wrażliwych.
 
 ## Zakaz danych wrażliwych i sekretów
 
@@ -60,10 +60,10 @@ Jeżeli zakazana informacja trafi do pamięci przypadkowo, nie kopiuj jej ani ni
 ## Tworzenie pamięci
 
 1. Nadaj pracownikowi unikalny identyfikator.
-2. Utwórz katalog `pamiec/pracownik-<unikalny-id>/` w repozytorium.
+2. Utwórz katalog `personal_memory/AI-CORPO-000/pracownik-<unikalny-id>/` w repozytorium.
 3. Utwórz w nim plik `pamiec.md` na podstawie `SZABLON.md`.
 4. Przypisz katalog do jednego pracownika i nie udostępniaj jego treści innym AI.
-5. Pamiętaj, że przy publicznym repozytorium GitHub nie egzekwuje tej zasady technicznie. Nie umieszczaj tam sekretów, danych wrażliwych ani poufnych.
+5. Pamiętaj, że prywatne repozytorium nie zapewnia ACL per agent. Nie umieszczaj tam sekretów ani danych wrażliwych.
 6. Administrator powinien zabezpieczyć repozytorium i wdrożyć kontrolę dostępu oraz logowanie, zanim będą w nim przechowywane informacje wymagające rzeczywistej poufności.
 
 
