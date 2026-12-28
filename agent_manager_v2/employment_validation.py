@@ -523,8 +523,6 @@ def validate_employment_start_transition(
     *,
     actor_id: str,
     organization_id: str,
-    effective_date: str,
-    confirmation_reference: str,
 ) -> None:
     """Require one pending employee to be confirmed active across Society, HR and position."""
     employees_path = f"organizations/corporations/{organization_id}/HR/pracownicy.csv"
@@ -537,12 +535,8 @@ def validate_employment_start_transition(
     for path in expected_paths | {ORGANIZATIONS_REGISTRY_PATH}:
         if path not in before_files:
             raise DomainValidationError(f"Employment-start snapshot is missing {path}.")
-    try:
-        confirmed_date = date.fromisoformat(effective_date)
-    except (TypeError, ValueError) as exc:
-        raise DomainValidationError("Employment confirmation date must use YYYY-MM-DD.") from exc
-    if not confirmation_reference.strip() or not actor_id.strip():
-        raise DomainValidationError("Employment confirmation requires an actor and reference.")
+    if not actor_id.strip():
+        raise DomainValidationError("Employment confirmation requires an authenticated actor.")
 
     old_agents = _index_unique(
         _rows(SOCIETY_REGISTRY_PATH, before_files[SOCIETY_REGISTRY_PATH], SOCIETY_FIELDS),
@@ -618,6 +612,20 @@ def validate_employment_start_transition(
         raise DomainValidationError("Only accepted_pending_start HR assignments can be confirmed as started.")
     if old_employee["verification_status"] not in {"accepted", "employment_pending_start"}:
         raise DomainValidationError("HR assignment does not have a recognized pending-start verification status.")
+    note_markers = dict(
+        part.split("=", 1)
+        for part in new_employee["notes"].split(";")
+        if "=" in part
+    )
+    effective_date = note_markers.get("start_confirmed_on", "")
+    confirmation_reference = note_markers.get("start_confirmation_reference", "")
+    confirmation_actor = note_markers.get("start_confirmed_by", "")
+    if confirmation_actor != actor_id or not confirmation_reference:
+        raise DomainValidationError("Start-confirmation metadata must match the authenticated actor and include a reference.")
+    try:
+        confirmed_date = date.fromisoformat(effective_date)
+    except (TypeError, ValueError) as exc:
+        raise DomainValidationError("Employment confirmation date must use YYYY-MM-DD.") from exc
     try:
         start_date = date.fromisoformat(old_employee["start_date"])
     except (TypeError, ValueError) as exc:
