@@ -36,13 +36,13 @@ class CeoIdentityMappingTests(unittest.TestCase):
             agent["employment_status"],
             employee["employment_status"],
         )
-        self.assertEqual(agent["pending_organization_id"], "AI-CORPO-000")
+        self.assertEqual(agent["current_organization_id"], "AI-CORPO-000")
         self.assertEqual(
             employee["verification_status"],
-            "owner_identity_confirmed_appointment_pending",
+            "owner_approved_active_appointment",
         )
         self.assertEqual(agent["runtime_status"], "verified")
-        self.assertEqual(employee["employment_status"], "role_recorded_launch_unverified")
+        self.assertEqual(employee["employment_status"], "active_working_assignment")
 
     def test_live_reporting_lines_use_the_canonical_ceo_id(self):
         self.assertEqual(
@@ -81,16 +81,12 @@ class CeoIdentityMappingTests(unittest.TestCase):
         self.assertEqual(ceo["runtime_status"], "verified")
         self.assertEqual(hr_manager["runtime_status"], "verified")
         report = RegistryLoader(self.root).load()
-        self.assertNotIn("GPT-6-CEO-001", report.launchable_agents)
-        self.assertIn("GPT-6-HR-001", report.launchable_agents)
-        self.assertTrue(any(
-            "active_working_assignment" in reason
-            for reason in report.launchability_reasons["GPT-6-CEO-001"]
-        ))
-        self.assertTrue(any(
-            "brak current_organization_id" in reason
-            for reason in report.launchability_reasons["GPT-6-CEO-001"]
-        ))
+        self.assertEqual(
+            set(report.launchable_agents),
+            {"GPT-6-CEO-001", "GPT-6-HR-001"},
+        )
+        self.assertEqual(report.launchability_reasons["GPT-6-CEO-001"], [])
+        self.assertEqual(report.launchability_reasons["GPT-6-HR-001"], [])
 
 
 if __name__ == "__main__":
