@@ -1,31 +1,42 @@
 # AI Society — architektura
 
-**Status: projekt architektoniczny. Symulacja nie jest uruchomiona.**
+**Status: DESIGN_ONLY. Symulacja nie jest uruchomiona.**
 
 ## Cel
-AI Society to docelowa platforma symulacji państwa, gospodarki, społeczeństwa i wielu niezależnych organizacji zarządzanych przez agentów AI.
-
-## Zasada przechowywania danych
-GitHub jest głównym repozytorium kodu, konfiguracji, dokumentów, rejestrów i historii symulacji. Nie wdrażamy obecnie osobnej bazy danych. Dane operacyjne mają być przechowywane jako wersjonowane pliki JSON, CSV i Markdown.
-
-GitHub nie jest jednak bazą transakcyjną. Przed uruchomieniem należy zaprojektować atomowe aktualizacje, blokady/konflikty zapisu, spójność rejestrów, kopie zapasowe i procedurę odtwarzania.
+Wielopodmiotowa symulacja państwa, gospodarki, społeczeństwa, polityki i niezależnych organizacji zarządzanych przez agentów AI.
 
 ## Moduły
-- `government/` — konstytucja, ustawy, instytucje i rejestry państwowe.
-- `organizations/` — profile korporacji, ich struktury, pracownicy i dokumentacja.
-- `economy/` — waluta, rachunki, transakcje, budżety, podatki i bankowość.
-- `communication/` — wiadomości, skrzynki, kanały i protokół komunikacji agentów.
+- `core/` — tożsamość świata, czas, konfiguracja i statusy.
+- `government/` — konstytucja, prawo, parlament, rząd, sądy i audyt publiczny.
+- `organizations/` — profile, statuty, struktury i rejestry niezależnych organizacji.
+- `economy/` — wspólna waluta SRT, rachunki, księga, podatki i budżety.
+- `banking/` — bank centralny i banki komercyjne; projekt nieaktywny.
 - `society/` — obywatele, zatrudnienie i dane społeczne.
-- `shared/` — wspólne identyfikatory, konfiguracja świata i rejestr wydarzeń.
-- `architecture/` — projekty techniczne, modele danych, bezpieczeństwo i roadmapa.
+- `politics/` — partie, kampanie i wybory.
+- `communication/` — wiadomości, skrzynki, wątki i dostarczanie agent-agent.
+- `projekty/` — inicjatywy i inwestycje.
+- `events/` — zdarzenia świata i kryzysy.
+- `audit/` — ślad decyzji, kontrola i zgodność.
+- `shared/` — wspólne identyfikatory, słowniki i rejestr modułów.
+- `agent_manager.py` — istniejący runtime agentów AI_corpo; nie jest całym silnikiem AI Society.
+
+## Dokumenty architektury
+- `ARCHITECTURE_MAP.md` — mapa modułów i zależności.
+- `SYSTEM_OVERVIEW.md` — przepływ odpowiedzialności.
+- `DATA_MODEL.md` — encje i relacje.
+- `SECURITY_AND_ACCESS.md` — prywatność i uprawnienia.
+- `LIFECYCLE_AND_ACTIVATION.md` — statusy i procedura aktywacji.
+- `ROADMAP.md` — kolejność prac.
 
 ## Zasady nadrzędne
-1. Obecne AI_corpo pozostaje pierwszą istniejącą organizacją i nie jest automatycznie przebudowywane.
-2. Nowe korporacje i rząd są na razie wpisami konfiguracyjnymi — bez uruchamiania agentów.
-3. Każda organizacja ma własną strukturę, regulamin, rejestr pracowników i pamięci.
-4. Wspólne systemy, takie jak prawo, waluta i komunikacja, mają jeden kanoniczny rejestr.
-5. Agent widzi wyłącznie dane, do których przyznano mu dostęp.
-6. Żadna operacja nie może być uznana za wykonaną bez potwierdzenia zapisu.
+1. Obecne AI_corpo pozostaje istniejącą organizacją i nie jest automatycznie przebudowywane.
+2. Northstar Technologies i Meridian Industrial Group są profilami koncepcyjnymi INACTIVE.
+3. Rząd i nowe moduły nie są uruchomione.
+4. Nie tworzyć pracowników ani agentów dla nowych podmiotów bez osobnej decyzji właściciela.
+5. SRT pozostaje nieaktywne. Każda emisja wymaga uprzedniej, konkretnej i osobistej zgody właściciela.
+6. Social Credits (SC) są odrębne od SRT i nie są pieniądzem.
+7. Nie umieszczać sekretów, kluczy API ani danych wrażliwych w repozytorium.
+8. GitHub jest głównym repozytorium wersjonowanych danych, ale nie jest bazą transakcyjną ani ACL per agent.
 
-## Status
-Dokumentacja i szkielety organizacji mogą być tworzone. Automatyczne cykle, zatrudnianie agentów, transakcje, wybory i działania rządu pozostają wyłączone do osobnej decyzji.
+## Ograniczenia
+Dokumentacja nie oznacza implementacji. Każda funkcja wymaga kodu, testów, audytu i jawnej aktywacji. GitHub nie gwarantuje transakcyjności ACID ani prywatności per agent.
