@@ -56,8 +56,10 @@ class CompanySimulationWindow:
         tabs.pack(fill="both", expand=True)
         company_tab = ttk.Frame(tabs, padding=8)
         work_tab = ttk.Frame(tabs, padding=8)
+        project_tab = ttk.Frame(tabs, padding=8)
         tabs.add(company_tab, text="Firmy i zatrudnienie")
         tabs.add(work_tab, text="Zadania firmowe")
+        tabs.add(project_tab, text="Projekty")
 
         self.company_tree = ttk.Treeview(
             company_tab,
@@ -116,6 +118,61 @@ class CompanySimulationWindow:
         self.work_tree.pack(side="left", fill="both", expand=True)
         work_scroll.pack(side="right", fill="y")
 
+        project_toolbar = ttk.Frame(project_tab)
+        project_toolbar.pack(fill="x", pady=(0, 6))
+        ttk.Button(project_toolbar, text="Nowy projekt", command=self.create_project).pack(side="left", padx=(0, 4))
+        ttk.Button(project_toolbar, text="Dodaj kamień milowy", command=self.create_milestone).pack(side="left", padx=4)
+        ttk.Button(project_toolbar, text="Status projektu", command=self.change_project_status).pack(side="left", padx=4)
+        ttk.Button(project_toolbar, text="Status etapu", command=self.change_milestone_status).pack(side="left", padx=4)
+
+        project_frame = ttk.LabelFrame(project_tab, text="Portfel projektów", padding=4)
+        project_frame.pack(fill="both", expand=True, pady=(0, 6))
+        self.project_tree = ttk.Treeview(
+            project_frame,
+            columns=("id", "organization", "title", "status", "target", "milestones"),
+            show="headings",
+            height=8,
+        )
+        project_columns = {
+            "id": ("ID", 150),
+            "organization": ("Firma", 120),
+            "title": ("Projekt", 260),
+            "status": ("Status", 110),
+            "target": ("Cel UTC", 150),
+            "milestones": ("Etapy", 80),
+        }
+        for column, (heading, width) in project_columns.items():
+            self.project_tree.heading(column, text=heading)
+            self.project_tree.column(column, width=width, minwidth=60, anchor="w")
+        project_scroll = ttk.Scrollbar(project_frame, orient="vertical", command=self.project_tree.yview)
+        self.project_tree.configure(yscrollcommand=project_scroll.set)
+        self.project_tree.pack(side="left", fill="both", expand=True)
+        project_scroll.pack(side="right", fill="y")
+        self.project_tree.bind("<<TreeviewSelect>>", lambda _event: self.refresh_milestones())
+
+        milestone_frame = ttk.LabelFrame(project_tab, text="Kamienie milowe", padding=4)
+        milestone_frame.pack(fill="both", expand=True)
+        self.milestone_tree = ttk.Treeview(
+            milestone_frame,
+            columns=("id", "project", "title", "status", "due"),
+            show="headings",
+            height=7,
+        )
+        milestone_columns = {
+            "id": ("ID", 150),
+            "project": ("Projekt", 150),
+            "title": ("Etap", 300),
+            "status": ("Status", 120),
+            "due": ("Termin UTC", 160),
+        }
+        for column, (heading, width) in milestone_columns.items():
+            self.milestone_tree.heading(column, text=heading)
+            self.milestone_tree.column(column, width=width, minwidth=60, anchor="w")
+        milestone_scroll = ttk.Scrollbar(milestone_frame, orient="vertical", command=self.milestone_tree.yview)
+        self.milestone_tree.configure(yscrollcommand=milestone_scroll.set)
+        self.milestone_tree.pack(side="left", fill="both", expand=True)
+        milestone_scroll.pack(side="right", fill="y")
+
         ttk.Label(
             outer,
             text=(
@@ -167,18 +224,203 @@ class CompanySimulationWindow:
                         row["due_at"] or "—",
                     ),
                 )
+            for item in self.project_tree.get_children():
+                self.project_tree.delete(item)
+            project_state = self.company._project_work_state()
+            for project in self.company.list_projects():
+                project_milestones = [
+                    milestone for milestone in project_state["milestones"].values()
+                    if milestone["project_id"] == project["project_id"]
+                ]
+                milestone_summary = (
+                    f"{sum(x['status'] == 'COMPLETED' for x in project_milestones)}/"
+                    f"{len(project_milestones)}"
+                )
+                self.project_tree.insert(
+                    "",
+                    "end",
+                    iid=project["project_id"],
+                    values=(
+                        project["project_id"],
+                        project["organization_id"],
+                        project["title"],
+                        project["status"],
+                        project["target_at"] or "—",
+                        milestone_summary,
+                    ),
+                )
+            self.refresh_milestones()
             totals = report["totals"]
             self.summary_var.set(
                 f"Czas symulacji: {report['simulation_time']} | Firmy: {totals['organizations']} "
                 f"| Pracownicy: {totals['employees']} | Aktywni: {totals['active_employees']} "
                 f"| Runtime gotowy: {totals['runtime_ready_employees']} "
-                f"| Wakaty: {totals['vacancies']} | Zadania: {totals['work_items']}"
+                f"| Wakaty: {totals['vacancies']} | Projekty: {totals['projects']} "
+                f"| Zadania: {totals['work_items']}"
             )
             self.status_var.set(
                 "SANDBOX — dane lokalne | księgowanie wyłączone | uruchamianie agentów: tylko po weryfikacji"
             )
         except (SimulationError, IntegrityError, OSError, ValueError) as exc:
             messagebox.showerror("Błąd symulatora", str(exc), parent=self.window)
+
+    def _selected_project_id(self) -> str | None:
+        selection = self.project_tree.selection()
+        return selection[0] if selection else None
+
+    def _selected_milestone_id(self) -> str | None:
+        selection = self.milestone_tree.selection()
+        return selection[0] if selection else None
+
+    def refresh_milestones(self) -> None:
+        if not hasattr(self, "milestone_tree"):
+            return
+        for item in self.milestone_tree.get_children():
+            self.milestone_tree.delete(item)
+        selected_project = self._selected_project_id()
+        milestones = []
+        if selected_project:
+            milestones = self.company.list_milestones(selected_project)
+        else:
+            for project in self.company.list_projects():
+                milestones.extend(self.company.list_milestones(project["project_id"]))
+        for milestone in milestones:
+            self.milestone_tree.insert(
+                "",
+                "end",
+                iid=milestone["milestone_id"],
+                values=(
+                    milestone["milestone_id"],
+                    milestone["project_id"],
+                    milestone["title"],
+                    milestone["status"],
+                    milestone["due_at"] or "—",
+                ),
+            )
+
+    def create_project(self) -> None:
+        report = self.company.report()
+        organization_ids = [row["organization_id"] for row in report["organizations"]]
+        organization_id = simpledialog.askstring(
+            "Nowy projekt",
+            "ID organizacji, do której należy projekt:\n" + ", ".join(organization_ids),
+            parent=self.window,
+        )
+        if not organization_id:
+            return
+        title = simpledialog.askstring("Nowy projekt", "Nazwa projektu:", parent=self.window)
+        if not title:
+            return
+        description = simpledialog.askstring("Nowy projekt", "Opis i cel projektu:", parent=self.window)
+        if not description:
+            return
+        try:
+            project = self.company.create_project(
+                organization_id.strip(),
+                title.strip(),
+                description.strip(),
+            )
+            self.refresh()
+            messagebox.showinfo(
+                "Projekt utworzony",
+                f"Projekt {project['project_id']} został zapisany jako IDEA.",
+                parent=self.window,
+            )
+        except SimulationError as exc:
+            messagebox.showerror("Nie utworzono projektu", str(exc), parent=self.window)
+
+    def create_milestone(self) -> None:
+        project_id = self._selected_project_id()
+        if not project_id:
+            messagebox.showwarning("Wybór projektu", "Najpierw wybierz projekt.", parent=self.window)
+            return
+        title = simpledialog.askstring("Nowy kamień milowy", "Nazwa etapu:", parent=self.window)
+        if not title:
+            return
+        description = simpledialog.askstring(
+            "Nowy kamień milowy",
+            "Opis i kryterium ukończenia:",
+            parent=self.window,
+        )
+        if not description:
+            return
+        due_text = simpledialog.askstring(
+            "Nowy kamień milowy",
+            "Termin za ile godzin? (puste = bez terminu)",
+            parent=self.window,
+        )
+        try:
+            due_at = None
+            if due_text:
+                due_hours = float(due_text)
+                if due_hours <= 0:
+                    raise SimulationError("Termin musi być dodatnią liczbą godzin.")
+                due_at = utc_iso(self.engine.simulation_time + timedelta(hours=due_hours))
+            milestone = self.company.create_milestone(
+                project_id,
+                title.strip(),
+                description.strip(),
+                due_at=due_at,
+            )
+            self.refresh()
+            messagebox.showinfo(
+                "Etap dodany",
+                f"Utworzono kamień milowy {milestone['milestone_id']}.",
+                parent=self.window,
+            )
+        except (SimulationError, ValueError) as exc:
+            messagebox.showerror("Nie utworzono etapu", str(exc), parent=self.window)
+
+    def change_project_status(self) -> None:
+        project_id = self._selected_project_id()
+        if not project_id:
+            messagebox.showwarning("Wybór projektu", "Najpierw wybierz projekt.", parent=self.window)
+            return
+        project = self.company._get_project(project_id)
+        allowed = sorted(self.company.PROJECT_TRANSITIONS[project["status"]])
+        if not allowed:
+            messagebox.showinfo("Projekt zamknięty", "Ten projekt ma status końcowy.", parent=self.window)
+            return
+        status = simpledialog.askstring(
+            "Status projektu",
+            "Dozwolone: " + ", ".join(allowed) + "\nNowy status:",
+            parent=self.window,
+        )
+        if not status:
+            return
+        try:
+            self.company.change_project_status(project_id, status.strip().upper())
+            self.refresh()
+        except SimulationError as exc:
+            messagebox.showerror("Nie zmieniono statusu", str(exc), parent=self.window)
+
+    def change_milestone_status(self) -> None:
+        milestone_id = self._selected_milestone_id()
+        if not milestone_id:
+            messagebox.showwarning("Wybór etapu", "Najpierw wybierz kamień milowy.", parent=self.window)
+            return
+        milestone = self.company._project_work_state()["milestones"][milestone_id]
+        allowed = sorted(self.company.MILESTONE_TRANSITIONS[milestone["status"]])
+        if not allowed:
+            messagebox.showinfo("Etap zamknięty", "Ten etap ma status końcowy.", parent=self.window)
+            return
+        status = simpledialog.askstring(
+            "Status kamienia milowego",
+            "Dozwolone: " + ", ".join(allowed) + "\nNowy status:",
+            parent=self.window,
+        )
+        if not status:
+            return
+        reason = simpledialog.askstring("Powód zmiany", "Uzasadnienie:", parent=self.window) or ""
+        try:
+            self.company.change_milestone_status(
+                milestone_id,
+                status.strip().upper(),
+                reason=reason,
+            )
+            self.refresh()
+        except SimulationError as exc:
+            messagebox.showerror("Nie zmieniono statusu etapu", str(exc), parent=self.window)
 
     def _selected_work_item_id(self) -> str | None:
         selection = self.work_tree.selection()
@@ -229,15 +471,59 @@ class CompanySimulationWindow:
             state="readonly",
         ).grid(row=3, column=1, sticky="ew", pady=4)
 
-        ttk.Label(frame, text="Termin za godzin").grid(row=4, column=0, sticky="w", pady=4)
-        due_var = tk.StringVar()
-        ttk.Entry(frame, textvariable=due_var).grid(row=4, column=1, sticky="ew", pady=4)
+        ttk.Label(frame, text="Projekt (opcjonalnie)").grid(row=4, column=0, sticky="w", pady=4)
+        project_var = tk.StringVar(value="")
+        project_box = ttk.Combobox(
+            frame, textvariable=project_var, values=[""], state="readonly"
+        )
+        project_box.grid(row=4, column=1, sticky="ew", pady=4)
 
-        ttk.Label(frame, text="Opis").grid(row=5, column=0, sticky="nw", pady=4)
-        description = tk.Text(frame, height=9, wrap="word")
-        description.grid(row=5, column=1, sticky="nsew", pady=4)
+        ttk.Label(frame, text="Kamień milowy (opcjonalnie)").grid(row=5, column=0, sticky="w", pady=4)
+        milestone_var = tk.StringVar(value="")
+        milestone_box = ttk.Combobox(
+            frame, textvariable=milestone_var, values=[""], state="readonly"
+        )
+        milestone_box.grid(row=5, column=1, sticky="ew", pady=4)
+
+        def refresh_project_choices(*_args):
+            selected_org = organization_var.get()
+            valid_projects = [
+                project for project in self.company.list_projects(selected_org)
+                if project["status"] in {"PLANNING", "ACTIVE"}
+            ]
+            project_values = [""] + [project["project_id"] for project in valid_projects]
+            project_box.configure(values=project_values)
+            if project_var.get() not in project_values:
+                project_var.set("")
+            refresh_milestone_choices()
+
+        def refresh_milestone_choices(*_args):
+            selected_project = project_var.get()
+            valid_milestones = (
+                self.company.list_milestones(selected_project)
+                if selected_project else []
+            )
+            milestone_values = [""] + [
+                item["milestone_id"] for item in valid_milestones
+                if item["status"] not in {"COMPLETED", "CANCELLED"}
+            ]
+            milestone_box.configure(values=milestone_values)
+            if milestone_var.get() not in milestone_values:
+                milestone_var.set("")
+
+        organization_var.trace_add("write", refresh_project_choices)
+        project_var.trace_add("write", refresh_milestone_choices)
+        refresh_project_choices()
+
+        ttk.Label(frame, text="Termin za godzin").grid(row=6, column=0, sticky="w", pady=4)
+        due_var = tk.StringVar()
+        ttk.Entry(frame, textvariable=due_var).grid(row=6, column=1, sticky="ew", pady=4)
+
+        ttk.Label(frame, text="Opis").grid(row=7, column=0, sticky="nw", pady=4)
+        description = tk.Text(frame, height=7, wrap="word")
+        description.grid(row=7, column=1, sticky="nsew", pady=4)
         frame.columnconfigure(1, weight=1)
-        frame.rowconfigure(5, weight=1)
+        frame.rowconfigure(7, weight=1)
 
         def save() -> None:
             try:
@@ -255,6 +541,8 @@ class CompanySimulationWindow:
                     department_var.get(),
                     priority=priority_var.get(),
                     due_at=due_at,
+                    project_id=project_var.get() or None,
+                    milestone_id=milestone_var.get() or None,
                 )
                 dialog.destroy()
                 self.refresh()

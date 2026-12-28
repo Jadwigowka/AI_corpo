@@ -34,8 +34,15 @@ def main() -> int:
     modes.add_argument("--sandbox-complete-work-item", nargs=2, metavar=("WORK_ITEM_ID", "AGENT_ID"), help="Submit a work result as its assigned agent")
     modes.add_argument("--sandbox-review-work-item", nargs=2, metavar=("WORK_ITEM_ID", "DECISION"), help="Review a submitted task: ACCEPTED or CHANGES_REQUESTED")
     modes.add_argument("--sandbox-cancel-work-item", metavar="WORK_ITEM_ID", help="Cancel an unfinished work item")
+    modes.add_argument("--sandbox-list-projects", action="store_true", help="List sandbox company projects")
+    modes.add_argument("--sandbox-create-project", nargs=2, metavar=("ORG_ID", "TITLE"), help="Create a sandbox company project")
+    modes.add_argument("--sandbox-project-status", nargs=2, metavar=("PROJECT_ID", "STATUS"), help="Change project status")
+    modes.add_argument("--sandbox-create-milestone", nargs=2, metavar=("PROJECT_ID", "TITLE"), help="Add a project milestone")
+    modes.add_argument("--sandbox-milestone-status", nargs=2, metavar=("MILESTONE_ID", "STATUS"), help="Change milestone status")
     parser.add_argument("--sandbox", action="store_true", help="Use isolated sandbox database")
     parser.add_argument("--department", default="General", help="Department for a new work item")
+    parser.add_argument("--project-id", default=None, help="Optional project link for a new work item")
+    parser.add_argument("--milestone-id", default=None, help="Optional milestone link for a new work item")
     parser.add_argument("--description", default="Task created for the company sandbox.")
     parser.add_argument("--priority", choices=("LOW", "NORMAL", "HIGH", "URGENT"), default="NORMAL")
     parser.add_argument("--due-hours", type=float, help="Optional due interval from current simulation time")
@@ -54,6 +61,11 @@ def main() -> int:
         or args.sandbox_complete_work_item is not None
         or args.sandbox_review_work_item is not None
         or args.sandbox_cancel_work_item is not None
+        or args.sandbox_list_projects
+        or args.sandbox_create_project is not None
+        or args.sandbox_project_status is not None
+        or args.sandbox_create_milestone is not None
+        or args.sandbox_milestone_status is not None
         or args.sandbox_step_hours is not None
         or args.sandbox_step_days is not None
     )
@@ -83,6 +95,34 @@ def main() -> int:
                 result = company.run_days(args.sandbox_run_days)
             elif args.sandbox_list_work_items:
                 result = {"work_items": company.list_work_items()}
+            elif args.sandbox_list_projects:
+                result = {"projects": company.list_projects()}
+            elif args.sandbox_create_project is not None:
+                organization_id, title = args.sandbox_create_project
+                result = company.create_project(organization_id, title, args.description)
+            elif args.sandbox_project_status is not None:
+                project_id, status = args.sandbox_project_status
+                result = company.change_project_status(project_id, status)
+            elif args.sandbox_create_milestone is not None:
+                project_id, title = args.sandbox_create_milestone
+                due_at = None
+                if args.due_hours is not None:
+                    if args.due_hours <= 0:
+                        raise SimulationError("--due-hours must be positive.")
+                    due_at = utc_iso(engine.simulation_time + timedelta(hours=args.due_hours))
+                result = company.create_milestone(
+                    project_id,
+                    title,
+                    args.description,
+                    due_at=due_at,
+                )
+            elif args.sandbox_milestone_status is not None:
+                milestone_id, status = args.sandbox_milestone_status
+                result = company.change_milestone_status(
+                    milestone_id,
+                    status,
+                    reason=args.reason,
+                )
             elif args.sandbox_create_work_item is not None:
                 organization_id, title = args.sandbox_create_work_item
                 due_at = None
@@ -97,6 +137,8 @@ def main() -> int:
                     args.department,
                     priority=args.priority,
                     due_at=due_at,
+                    project_id=args.project_id,
+                    milestone_id=args.milestone_id,
                 )
             elif args.sandbox_assign_work_item is not None:
                 work_item_id, agent_id = args.sandbox_assign_work_item
