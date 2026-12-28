@@ -43,9 +43,9 @@ class PlatformAuditorTests(unittest.TestCase):
             "economy/LABOR_AND_COST_OF_LIVING.md": "design only",
             "economy/issuance/README.md": "inactive",
             "economy/ledger/README.md": "inactive",
-            "economy/ledger/ACCOUNTS.csv": "account_id,owner_type,owner_id,currency,account_type,normal_side,status\\n",
-            "economy/ledger/TRANSACTIONS.csv": "transaction_id,operation_id,actor_id,timestamp,transaction_type,status,reference,description,reverses_transaction_id\\n",
-            "economy/ledger/JOURNAL.csv": "entry_id,transaction_id,account_id,side,amount_minor\\n",
+            "economy/ledger/ACCOUNTS.csv": "account_id,owner_type,owner_id,currency,account_type,normal_side,status\n",
+            "economy/ledger/TRANSACTIONS.csv": "transaction_id,operation_id,actor_id,timestamp,transaction_type,status,reference,description,reverses_transaction_id\n",
+            "economy/ledger/JOURNAL.csv": "entry_id,transaction_id,account_id,side,amount_minor\n",
             "shared_memory/README.md": "design only",
         }
         for relative, value in files.items():
