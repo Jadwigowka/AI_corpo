@@ -25,6 +25,25 @@ class CycleError(RuntimeError):
     pass
 
 
+def candidate_job_interest(row: dict[str, str]) -> tuple[str, str]:
+    """Resolve candidate target department and role from current and legacy CSV fields."""
+    preferred_department = (row.get("preferred_department") or "").strip()
+    preferred_role = (row.get("preferred_role") or "").strip()
+    interest_department = (row.get("career_interest_department") or "").strip()
+    interest_role = (row.get("career_interest_role") or "").strip()
+    legacy_department = (row.get("manager_id") or "").strip()
+
+    if preferred_department or preferred_role:
+        department = preferred_department or interest_department or legacy_department
+        role = preferred_role or interest_role or "Stanowisko nieokreślone"
+    elif legacy_department and interest_department and not interest_role:
+        department, role = legacy_department, interest_department
+    else:
+        department = interest_department or legacy_department
+        role = interest_role or "Stanowisko nieokreślone"
+    return department or "Dział nieokreślony", role or "Stanowisko nieokreślone"
+
+
 class CycleRunner:
     """Explicitly started sequential runner. It never autostarts.
 
@@ -167,8 +186,7 @@ class CycleRunner:
                 if candidate.get("employment_status", "").strip() != "unemployed":
                     raise CycleError("Candidate is no longer unemployed; skipped.")
                 context = self.gateway.build_candidate_context(candidate_id)
-                interest_department = candidate.get("career_interest_department", "").strip()
-                interest_role = candidate.get("career_interest_role", "").strip()
+                interest_department, interest_role = candidate_job_interest(candidate)
                 preferred_org = candidate.get("preferred_organization_id", "").strip()
                 eligible = [
                     org for org in organizations

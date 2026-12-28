@@ -1,3 +1,5 @@
+from agent_manager_v2.cycles import candidate_job_interest
+
 import json
 import unittest
 from pathlib import Path
@@ -93,6 +95,27 @@ class CandidateRunnerGateTests(unittest.TestCase):
             with self.assertRaises(CycleError):
                 runner.start_candidates(["CAND-002"])
 
+
+
+    def test_candidate_interest_resolves_legacy_department_and_role_columns(self):
+        self.assertEqual(
+            candidate_job_interest({
+                "manager_id": "Operations-1",
+                "career_interest_department": "Assistant",
+            }),
+            ("Operations-1", "Assistant"),
+        )
+
+    def test_candidate_interest_prefers_explicit_preferred_role(self):
+        self.assertEqual(
+            candidate_job_interest({
+                "career_interest_department": "Technical",
+                "career_interest_role": "Programmer",
+                "preferred_department": "Finance",
+                "preferred_role": "Analyst",
+            }),
+            ("Finance", "Analyst"),
+        )
 
 if __name__ == "__main__":
     unittest.main()
