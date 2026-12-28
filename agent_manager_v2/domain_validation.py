@@ -8,6 +8,8 @@ from typing import Mapping
 
 APPLICATIONS_PATH = "society/applications/APPLICATIONS.csv"
 OPENINGS_PATH = "society/applications/RECRUITMENT_OPENINGS.csv"
+SOCIETY_REGISTRY_PATH = "society/registry/agents.csv"
+ORGANIZATIONS_REGISTRY_PATH = "organizations/REGISTRY.csv"
 
 APPLICATION_STATUSES = {
     "DRAFT", "SUBMITTED", "UNDER_REVIEW", "OFFERED",
