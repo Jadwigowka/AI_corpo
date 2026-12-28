@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Callable
 
 from .providers import ChatCompletionClient, ProviderError
+from .github_adapter import CHANGE_MARKER, GitHubAdapter, GitHubAdapterError
 from .registry import AuditReport
 from .runtime import AgentRuntimeGateway, RuntimeGateError
 
@@ -37,6 +38,7 @@ class CycleRunner:
         self.report = report
         self.gateway = gateway
         self.client = client
+        self.github = GitHubAdapter(root)
         self.on_event = on_event or (lambda _kind, _agent, _message: None)
         self.stop_event = threading.Event()
         self.worker: threading.Thread | None = None
@@ -100,6 +102,11 @@ class CycleRunner:
                     self.validate_targets([agent_id])
                     context = self.gateway.build_context(agent_id)
                     shared = self._shared_context(agent)
+                    try:
+                        repository_context, _head_sha = self.github.read_context()
+                    except GitHubAdapterError as exc:
+                        repository_context = "GitHub context unavailable: " + str(exc)
+                    board = self._board_read()
                     system = (
                         "You are one distinct employee in a simulated organization. "
                         "Do not invent completed work, authority, communications or external actions. "
@@ -122,11 +129,23 @@ class CycleRunner:
                         employee_id=agent_id,
                         department=agent.get("department"),
                     )
-                    history.extend([task, {"role": "assistant", "content": answer}])
+                    status_text = answer
+                    if CHANGE_MARKER in answer:
+                        try:
+                            commit = self.github.commit_agent_changes(answer, agent_id)
+                            if commit:
+                                sha, paths = commit
+                                status_text = answer.split(CHANGE_MARKER, 1)[0].rstrip()
+                                status_text += f"\\n\\n[GitHub commit {sha[:12]} confirmed. Files: {paths}]"
+                        except GitHubAdapterError as exc:
+                            status_text = answer.split(CHANGE_MARKER, 1)[0].rstrip()
+                            status_text += f"\\n\\n[GitHub update rejected or failed: {exc}]"
+                    history.extend([task, {"role": "assistant", "content": status_text}])
                     self._save_history(agent_id, history)
-                    self._write_report(agent_id, answer, model)
+                    self._write_report(agent_id, status_text, model)
+                    self._board_append(agent_id, agent.get("role", ""), status_text)
                     self.on_event("agent", agent_id, f"Cycle complete ({model}).")
-                except (CycleError, RuntimeGateError, ProviderError, OSError, ValueError) as exc:
+                except (CycleError, RuntimeGateError, ProviderError, GitHubAdapterError, OSError, ValueError) as exc:
                     self.on_event("error", agent_id, str(exc))
             if once or self.stop_event.is_set():
                 break
@@ -138,12 +157,37 @@ class CycleRunner:
     def _shared_context(self, agent: dict[str, str]) -> str:
         organization_id = agent.get("current_organization_id", "").strip()
         org = self.report.organizations.get(organization_id, {})
-        paths = [self.root / org.get("profile_path", "")] if org.get("profile_path") else []
+        paths = [
+            self.root / "organizations/corporations/AI-CORPO-000/Structure",
+            self.root / "organizations/corporations/AI-CORPO-000/Regulations.md",
+            self.root / "organizations/corporations/AI-CORPO-000/Procedures.md",
+        ]
+        if org.get("profile_path"):
+            paths.append(self.root / org.get("profile_path", ""))
         parts = []
         for path in paths:
             if path.is_file() and self.root in path.resolve().parents:
                 parts.append(path.read_text(encoding="utf-8")[:12000])
         return "\n\n".join(parts)
+
+    def _board_path(self) -> Path:
+        return self.root / "agent_manager_data" / "cycle_board.md"
+
+    def _board_read(self) -> str:
+        path = self._board_path()
+        if not path.is_file():
+            return "(No previous cycle reports.)"
+        return path.read_text(encoding="utf-8")[-50000:]
+
+    def _board_append(self, agent_id: str, role: str, report: str) -> None:
+        path = self._board_path()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        old = path.read_text(encoding="utf-8") if path.is_file() else ""
+        entry = (
+            f"\\n\\n## {datetime.now(timezone.utc).isoformat(timespec='minutes')} — "
+            f"{agent_id} / {role}\\n\\n{report.strip()}\\n"
+        )
+        path.write_text((old + entry)[-200000:], encoding="utf-8")
 
     def _history_path(self, agent_id: str) -> Path:
         return self.root / "agent_manager_data" / agent_id / "cycle_history.json"
