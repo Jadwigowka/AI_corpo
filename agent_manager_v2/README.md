@@ -44,7 +44,7 @@ Candidate creation/removal remains disabled. HR and Society registry writes are 
 
 ## Domain write API
 
-The domain write platform is implemented as a gated foundation. It supports planning, trusted-identity authorization, full recruitment CSV validation, an append-only operation ledger, audit events, a GitHub Git Data API adapter, consistent snapshot reads and verified backup/restore. Its only domain-write targets are the two recruitment CSV registries.
+The domain write platform is implemented as a gated foundation. It supports planning, trusted-identity authorization, full recruitment CSV validation, an append-only operation ledger, audit events, a GitHub Git Data API adapter, consistent snapshot reads and verified backup/restore. The Control Center exposes a read-only domain tab for loading and validating the GitHub snapshot. Its only domain-write targets are the two recruitment CSV registries.
 
 ### Domain write platform
 
@@ -58,7 +58,7 @@ The domain write platform is implemented as a gated foundation. It supports plan
 - `backup_restore.py`: builds checksummed text snapshots and restores only into an empty destination.
 - `tests/test_domain_write_platform.py`: tests these safety boundaries with temporary directories and a fake GitHub transport.
 
-The service is not yet wired into the Tkinter Control Center. The snapshot reader, authorization grants and runtime token must be explicitly configured by a future integration step. The adapter has no default live credentials and the service rejects execution unless a caller explicitly enables writes.
+The Tkinter Control Center now includes a **Rejestry i operacje** tab. It constructs the snapshot reader, GitHub adapter and `DomainWriteService` using the local runtime token, then offers a read-only snapshot fetch and full-registry validation. The GUI displays the commit SHA, application/opening counts and validation result. It does not expose a write action. The service is always created with `writes_enabled=False` and an empty trusted-grant set; a successful read does not authorize or perform a write.
 
 **Writes remain disabled by default** (`writes_enabled=False`). The implementation does not enable HR or Society employment writes, agent execution, organization activation, government operations, banking, finance or SRT issuance. No live GitHub write has been performed by this service. A caller must explicitly supply authenticated identity, trusted grants, a runtime token and an enabled service; the repository configuration remains STOPPED.
 
