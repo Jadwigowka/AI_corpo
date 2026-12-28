@@ -18,7 +18,7 @@
   "banking_status": "INACTIVE",
   "society_status": "INACTIVE",
   "politics_status": "INACTIVE",
-  "communication_status": "DESIGN_ONLY",
+  "communication_status": "LOCAL_FOUNDATION_INACTIVE",
   "events_status": "DESIGN_ONLY",
   "audit_status": "DESIGN_ONLY",
   "financial_operations_enabled": false,
