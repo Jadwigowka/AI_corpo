@@ -358,7 +358,10 @@ class CycleRunner:
                 database_path=database_path,
                 sandbox=True,
             )
-            seed_registry_snapshot(engine)
+            society_registry = self.root / "society" / "registry" / "agents.csv"
+            organization_registry = self.root / "organizations" / "REGISTRY.csv"
+            if society_registry.is_file() and organization_registry.is_file():
+                seed_registry_snapshot(engine)
             company = CompanySimulator(engine)
             candidates = [
                 item for item in company.list_work_items()
