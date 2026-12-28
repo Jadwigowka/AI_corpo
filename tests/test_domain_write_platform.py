@@ -214,7 +214,7 @@ class GitHubDataAdapterTests(unittest.TestCase):
         plan = DomainWritePlanner().build_plan(
             make_command(),
             DomainSnapshot(HEAD, {APPLICATIONS_PATH: APP_HEADER}, {}),
-            {APPLICATIONS_PATH: APP_HEADER + "APP-1,AGENT-1,AI-CORPO-000,,POS-1,Engineer,,DRAFT,,,,,,,\\n"},
+            {APPLICATIONS_PATH: APP_HEADER + "APP-1,AGENT-1,AI-CORPO-000,,POS-1,Engineer,,DRAFT,,,,,,,\n"},
         )
         with self.assertRaises(GitHubWriteConflict):
             adapter.commit(plan, operation_ledger="", audit_log="")
