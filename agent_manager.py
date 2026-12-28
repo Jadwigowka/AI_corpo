@@ -7,6 +7,7 @@ import os
 import re
 import sys
 import threading
+import uuid
 import queue
 from datetime import datetime
 import urllib.error
@@ -27,7 +28,8 @@ PROVIDERS = {
     "openrouter": {"label": "OpenRouter", "url": "https://openrouter.ai/api/v1/chat/completions", "key_env": "OPENROUTER_API_KEY", "default_model": DEFAULT_MODEL},
     "alibaba": {"label": "Alibaba Qwen", "url": "https://dashscope-intl.aliyuncs.com/compatible-mode/v1/chat/completions", "key_env": "ALIBABA_API_KEY", "default_model": "qwen-plus"},
     "groq": {"label": "Groq", "url": "https://api.groq.com/openai/v1/chat/completions", "key_env": "GROQ_API_KEY", "default_model": "llama-3.3-70b-versatile"},
-    "gemini": {"label": "Google Gemini", "url": "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions", "key_env": "GEMINI_API_KEY", "default_model": "gemini-2.5-flash"},
+    "gemini": {"label": "Google Gemini", "url": "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions", "key_env": "GEMINI_API_KEY", "default_model": "gemini-3.5-flash-lite"},
+    "deepseek": {"label": "DeepSeek", "url": "https://api.deepseek.com/chat/completions", "key_env": "DEEPSEEK_API_KEY", "default_model": "deepseek-chat"},
 }
 MODEL_ASSIGNMENTS_FILE = DATA_ROOT / "model_assignments.json"
 MAX_HISTORY_MESSAGES = 24
@@ -335,6 +337,203 @@ def chat_with_employee(employee: Employee, shared_context: str) -> None:
         print(f"\n{employee.employee_id} [{actual_model}] >\n{answer}\n")
 
 
+
+def manual_chat_dir(employee: Employee) -> Path:
+    return DATA_ROOT / employee.employee_id / "chats"
+
+
+def manual_chat_path(employee: Employee, chat_id: str) -> Path:
+    if not re.fullmatch(r"[a-f0-9-]{36}", chat_id):
+        raise ValueError("Nieprawidłowy identyfikator rozmowy.")
+    return manual_chat_dir(employee) / f"{chat_id}.json"
+
+
+def list_manual_chats(employee: Employee) -> list[tuple[str, str]]:
+    result = []
+    folder = manual_chat_dir(employee)
+    if not folder.exists():
+        return result
+    for path in sorted(folder.glob("*.json"), key=lambda item: item.stat().st_mtime, reverse=True):
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+            result.append((path.stem, str(data.get("title") or data.get("created_at") or path.stem[:8])))
+        except (OSError, json.JSONDecodeError):
+            continue
+    return result
+
+
+def load_manual_chat(employee: Employee, chat_id: str) -> list[dict[str, str]]:
+    path = manual_chat_path(employee, chat_id)
+    if not path.exists():
+        return []
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        messages = data.get("messages", [])
+        return [
+            item for item in messages
+            if isinstance(item, dict)
+            and item.get("role") in {"user", "assistant"}
+            and isinstance(item.get("content"), str)
+        ][-MAX_HISTORY_MESSAGES:]
+    except (OSError, json.JSONDecodeError, AttributeError):
+        return []
+
+
+def save_manual_chat(employee: Employee, chat_id: str, history: list[dict[str, str]]) -> None:
+    path = manual_chat_path(employee, chat_id)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    created = datetime.now().astimezone().isoformat(timespec="seconds")
+    if path.exists():
+        try:
+            created = json.loads(path.read_text(encoding="utf-8")).get("created_at", created)
+        except (OSError, json.JSONDecodeError):
+            pass
+    payload = {
+        "employee_id": employee.employee_id,
+        "chat_id": chat_id,
+        "created_at": created,
+        "updated_at": datetime.now().astimezone().isoformat(timespec="seconds"),
+        "title": next((m["content"][:48] for m in history if m["role"] == "user"), "Nowa rozmowa"),
+        "messages": history[-MAX_HISTORY_MESSAGES:],
+    }
+    temporary = path.with_suffix(".tmp")
+    temporary.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+    temporary.replace(path)
+
+
+def open_employee_chat(parent: Any, employee: Employee, on_log: Any = None) -> None:
+    import tkinter as tk
+    from tkinter import ttk
+
+    window = tk.Toplevel(parent)
+    window.title(f"Czat — {employee.employee_id} — {employee.role}")
+    window.geometry("850x650")
+    window.minsize(620, 460)
+
+    header = ttk.Frame(window, padding=10)
+    header.pack(fill="x")
+    ttk.Label(
+        header,
+        text=f"{employee.employee_id} — {employee.role} | {employee.department}",
+        font=("TkDefaultFont", 12, "bold"),
+    ).pack(anchor="w")
+
+    session_row = ttk.Frame(window, padding=(10, 0, 10, 8))
+    session_row.pack(fill="x")
+    ttk.Label(session_row, text="Rozmowa:").pack(side="left")
+    sessions = list_manual_chats(employee)
+    session_values = [f"{label} [{chat_id[:8]}]" for chat_id, label in sessions]
+    session_map = {value: chat_id for (chat_id, _), value in zip(sessions, session_values)}
+    session_var = tk.StringVar(value=session_values[0] if session_values else "Nowa rozmowa")
+    session_box = ttk.Combobox(
+        session_row, textvariable=session_var, state="readonly",
+        values=session_values or ["Nowa rozmowa"], width=48,
+    )
+    session_box.pack(side="left", padx=8)
+
+    transcript = tk.Text(window, wrap="word", state="disabled", padx=10, pady=10)
+    transcript.pack(fill="both", expand=True, padx=10, pady=(0, 8))
+    composer = ttk.Frame(window, padding=10)
+    composer.pack(fill="x")
+    message_var = tk.StringVar()
+    entry = ttk.Entry(composer, textvariable=message_var)
+    entry.pack(side="left", fill="x", expand=True, padx=(0, 8))
+    send_button = ttk.Button(composer, text="Wyślij")
+    send_button.pack(side="right")
+
+    current_chat_id = session_map.get(session_var.get()) or str(uuid.uuid4())
+    history = load_manual_chat(employee, current_chat_id)
+    busy = False
+
+    def render_history() -> None:
+        transcript.configure(state="normal")
+        transcript.delete("1.0", "end")
+        for item in history:
+            speaker = "Ty" if item["role"] == "user" else employee.employee_id
+            transcript.insert("end", f"{speaker}:\n{item['content']}\n\n")
+        transcript.configure(state="disabled")
+        transcript.see("end")
+
+    def start_new_chat() -> None:
+        nonlocal current_chat_id, history
+        current_chat_id = str(uuid.uuid4())
+        history = []
+        session_var.set("Nowa rozmowa")
+        render_history()
+        entry.focus_set()
+
+    def select_chat(_event: Any = None) -> None:
+        nonlocal current_chat_id, history
+        selected = session_var.get()
+        if selected in session_map:
+            current_chat_id = session_map[selected]
+            history = load_manual_chat(employee, current_chat_id)
+        else:
+            start_new_chat()
+        render_history()
+
+    def finish_send(answer: str | None, error_text: str | None, user_text: str) -> None:
+        nonlocal busy, history
+        if not window.winfo_exists():
+            return
+        busy = False
+        send_button.configure(state="normal")
+        entry.configure(state="normal")
+        if error_text:
+            if history and history[-1] == {"role": "user", "content": user_text}:
+                history.pop()
+            transcript.configure(state="normal")
+            transcript.insert("end", f"BŁĄD API:\n{error_text}\n\n")
+            transcript.configure(state="disabled")
+            transcript.see("end")
+            return
+        history.append({"role": "assistant", "content": answer or ""})
+        save_manual_chat(employee, current_chat_id, history)
+        render_history()
+
+    def send_message(_event: Any = None) -> None:
+        nonlocal busy, history
+        user_text = message_var.get().strip()
+        if not user_text or busy:
+            return
+        busy = True
+        message_var.set("")
+        send_button.configure(state="disabled")
+        entry.configure(state="disabled")
+        history.append({"role": "user", "content": user_text})
+        transcript.configure(state="normal")
+        transcript.insert("end", f"Ty:\n{user_text}\n\n{employee.employee_id}:\n[Oczekiwanie na odpowiedź...]\n\n")
+        transcript.configure(state="disabled")
+        transcript.see("end")
+        # Each manual thread is separate; the current employee memory is shared with automated work.
+        employee.personality = read_text(employee.folder / "osobowosc.md", employee.personality)
+        employee.memory = read_text(
+            employee.folder / "pamiec.md",
+            "(Brak pliku pamiec.md — pamięć jest na razie pusta.)",
+        )
+        system_prompt = build_system_prompt(employee, load_shared_context())
+        messages = [{"role": "system", "content": system_prompt}, *history[-MAX_HISTORY_MESSAGES:]]
+
+        def request_worker() -> None:
+            try:
+                answer, model_name = ask_model(messages, employee.employee_id)
+                window.after(0, lambda: finish_send(answer, None, user_text))
+                if on_log:
+                    on_log(f"{employee.employee_id}: odpowiedź ręczna przez {model_name}.")
+            except Exception as error:
+                try:
+                    window.after(0, lambda err=str(error): finish_send(None, err, user_text))
+                except Exception:
+                    pass
+
+        threading.Thread(target=request_worker, daemon=True).start()
+
+    session_box.bind("<<ComboboxSelected>>", select_chat)
+    ttk.Button(session_row, text="＋ Nowa rozmowa", command=start_new_chat).pack(side="left", padx=8)
+    send_button.configure(command=send_message)
+    entry.bind("<Return>", send_message)
+    render_history()
+    entry.focus_set()
 
 
 GITHUB_API = "https://api.github.com"
@@ -1035,7 +1234,15 @@ def control_center() -> int:
     stop_button = ttk.Button(controls, text="■ STOP", state="disabled")
     for button in (start_all_button, start_selected_button, start_department_button, stop_button):
         button.pack(side="left", padx=(0, 7))
+    ttk.Button(controls, text="Otwórz czat z zaznaczonym", command=lambda: open_selected_chat()).pack(side="left", padx=(0, 7))
     ttk.Button(controls, text="Zarządzaj kandydatami", command=lambda: manage_candidates_window(app)).pack(side="right")
+
+    def open_selected_chat() -> None:
+        chosen = selected_employees()
+        if len(chosen) != 1:
+            messagebox.showwarning("Wybierz jednego pracownika", "Zaznacz dokładnie jednego pracownika, aby otworzyć czat.", parent=app)
+            return
+        open_employee_chat(app, chosen[0], add_log)
 
     def work_loop(targets: list[Employee], label: str) -> None:
         shared = load_shared_context()
