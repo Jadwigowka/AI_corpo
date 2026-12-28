@@ -17,7 +17,9 @@ def main() -> int:
     modes.add_argument("--list", action="store_true", help="List agents from the global Society registry")
     modes.add_argument("--dry-run", action="store_true", help="Show launch eligibility; never calls model APIs")
     modes.add_argument("--inbox", metavar="AGENT_ID", help="Read an agent's inbox (administrator operation)")
+    modes.add_argument("--sent", metavar="AGENT_ID", help="Read an agent's sent messages (administrator operation)")
     modes.add_argument("--send", action="store_true", help="Send a message as an agent (administrator operation)")
+    modes.add_argument("--gui", action="store_true", help="Open the local administrator communication GUI")
     parser.add_argument("--from-agent", dest="sender_id")
     parser.add_argument("--to", dest="recipients", action="append", default=[])
     parser.add_argument("--subject", default="")
@@ -52,8 +54,22 @@ def main() -> int:
 
     service = CommunicationService(root, report.agents, enabled=args.enable_communication)
     try:
+        if args.gui:
+            if not args.enable_communication:
+                raise CommunicationError("GUI requires --enable-communication.")
+            from .desktop import launch_communication_gui
+            launch_communication_gui(service)
+            return 0
         if args.inbox:
+            if not args.enable_communication:
+                raise CommunicationError("Inbox access requires --enable-communication.")
             for message in service.inbox(args.inbox):
+                print(json.dumps(message, ensure_ascii=False, indent=2))
+            return 0
+        if args.sent:
+            if not args.enable_communication:
+                raise CommunicationError("Sent-message access requires --enable-communication.")
+            for message in service.sent(args.sent):
                 print(json.dumps(message, ensure_ascii=False, indent=2))
             return 0
         if args.send:
