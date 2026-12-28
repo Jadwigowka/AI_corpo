@@ -101,6 +101,28 @@ class EconomyLedgerTests(unittest.TestCase):
         self.assertEqual(report.debit_totals_minor["TXN-001"], 12500)
         self.assertEqual(report.credit_totals_minor["TXN-001"], 12500)
 
+    def test_development_reward_is_a_normal_transfer_from_funded_srt_budget(self):
+        snapshot = files(
+            accounts=[
+                account("SIM-BUDGET", "ASSET", "DEBIT", "SYSTEM", "SIMULATOR-DEVELOPMENT-BUDGET"),
+                account("AGENT-001", "ASSET", "DEBIT", "AGENT", "AGENT-001"),
+            ],
+            transactions=[
+                transaction(
+                    "TXN-REWARD-001", "OP-REWARD-001", "DEVELOPMENT_REWARD",
+                    timestamp="2026-12-29T10:00:00Z",
+                )
+            ],
+            entries=[
+                entry("ENT-REWARD-001", "TXN-REWARD-001", "SIM-BUDGET", "CREDIT", 2500),
+                entry("ENT-REWARD-002", "TXN-REWARD-001", "AGENT-001", "DEBIT", 2500),
+            ],
+        )
+        report = validate_economy_ledger(snapshot)
+        self.assertEqual(report.balances_minor["SIM-BUDGET"], 0)
+        self.assertEqual(report.balances_minor["AGENT-001"], 2500)
+        self.assertEqual(report.transactions[0].transaction_type, "DEVELOPMENT_REWARD")
+
     def test_rejects_unbalanced_transaction(self):
         snapshot = files(
             accounts=[
