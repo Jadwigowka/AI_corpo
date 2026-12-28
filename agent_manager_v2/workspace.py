@@ -868,6 +868,111 @@ class AgentManagerWorkspace:
             None,
         )
 
+    def _nest_department_teams(self, org_id, department, department_node, roles):
+        """Generate team nodes from live HR manager_id relationships.
+
+        A team is represented when an employee in this department manages at
+        least one other employee in the same department. Its manager is shown
+        inside the team node and all direct-report role groups are placed
+        inside it. Nested managers produce nested teams. No team names, roles,
+        or organization identifiers are hardcoded.
+        """
+        hr_records = self.report.hr_records
+        agent_by_hr_id = {
+            row.get("hr_employee_id", "").strip(): row
+            for row in self.report.agents
+            if row.get("hr_employee_id", "").strip()
+        }
+
+        department_records = {
+            employee_id: record
+            for employee_id, record in hr_records.items()
+            if record.get("_organization_id") == org_id
+            and record.get("department", "").strip() == department
+        }
+
+        # A team leader must be an HR employee in this department, have a
+        # corresponding Society agent, and have at least one direct report here.
+        manager_ids = {
+            record.get("manager_id", "").strip()
+            for record in department_records.values()
+            if record.get("manager_id", "").strip() in department_records
+        }
+        manager_ids = {
+            manager_id for manager_id in manager_ids
+            if manager_id in agent_by_hr_id
+        }
+        if not manager_ids:
+            return
+
+        created_nodes = {}
+        pending = set(manager_ids)
+
+        # Create parent teams before their subordinate teams. If a cycle or
+        # broken manager chain exists, the unresolved teams remain at department
+        # level rather than being attached to an arbitrary employee.
+        while pending:
+            progressed = False
+            for manager_hr_id in sorted(pending):
+                manager = department_records[manager_hr_id]
+                parent_hr_id = manager.get("manager_id", "").strip()
+                if parent_hr_id in manager_ids and parent_hr_id not in created_nodes:
+                    continue
+
+                manager_agent = agent_by_hr_id[manager_hr_id]
+                manager_agent_id = manager_agent.get("agent_id", "").strip()
+                if not manager_agent_id or not self.tree.exists(manager_agent_id):
+                    pending.remove(manager_hr_id)
+                    progressed = True
+                    break
+
+                parent_node = created_nodes.get(parent_hr_id, department_node)
+                team_node = f"{department_node}::team::{manager_hr_id}"
+                team_label = (
+                    f"Zespół: {manager.get('role', 'Team manager').strip()} "
+                    f"[{manager_agent_id}]"
+                )
+                self.tree.insert(
+                    parent_node,
+                    "end",
+                    iid=team_node,
+                    text=team_label,
+                    values=("", "", "", "", "", "", "", "", ""),
+                    open=True,
+                )
+
+                # The manager is a direct child of their own generated team.
+                self.tree.move(manager_agent_id, team_node, "end")
+
+                # Place every role group managed by this person in the team.
+                for (role, reporting_manager_id), _role_agents in roles.items():
+                    if reporting_manager_id != manager_hr_id:
+                        continue
+                    role_node = (
+                        f"{department_node}::role::{role}::manager::{manager_hr_id}"
+                    )
+                    if self.tree.exists(role_node):
+                        self.tree.move(role_node, team_node, "end")
+
+                created_nodes[manager_hr_id] = team_node
+                pending.remove(manager_hr_id)
+                progressed = True
+                break
+
+            if not progressed:
+                # The remaining items form a cycle. Keep their employees visible
+                # at the department level; do not fabricate a team relationship.
+                break
+
+        # Remove empty position containers left behind after their manager was
+        # moved into a dedicated team node.
+        for (role, reporting_manager_id), _role_agents in roles.items():
+            role_node = (
+                f"{department_node}::role::{role}::manager::{reporting_manager_id or 'unassigned'}"
+            )
+            if self.tree.exists(role_node) and not self.tree.get_children(role_node):
+                self.tree.delete(role_node)
+
     def _insert_agent_row(self, parent_id, row):
         agent_id = row["agent_id"]
         hr = self.report.hr_records.get(row.get("hr_employee_id", "").strip(), {})
@@ -1053,27 +1158,20 @@ class AgentManagerWorkspace:
                     for row in sorted(agents, key=lambda item: item["agent_id"].casefold()):
                         self._insert_agent_row(role_node, row)
 
-            # Reflect only reporting relationships already present in HR.
-            # Department nodes are placed under their manager (for example CEO).
-            for team, roles in org_data["teams"].items():
+            # Both department nesting and team construction are derived from
+            # current HR records. Teams are generated from manager_id chains.
+            for department, roles in org_data["teams"].items():
                 parent_agent_id = self._department_reporting_parent(
-                    org_id, team, self.report.hr_records, self.report.agents
+                    org_id, department, self.report.hr_records, self.report.agents
                 )
-                team_node = f"{org_node}::team::{team}"
+                department_node = f"{org_node}::team::{department}"
                 if parent_agent_id and self.tree.exists(parent_agent_id):
-                    self.tree.move(team_node, parent_agent_id, "end")
+                    self.tree.move(department_node, parent_agent_id, "end")
                     self.tree.item(parent_agent_id, open=True)
 
-                # If every employee in a position group reports to the same manager
-                # in this department, nest that position directly under the manager.
-                for (role, manager_hr_id), role_agents in roles.items():
-                    manager_agent_id = self._role_reporting_parent(
-                        org_id, team, role_agents, self.report.hr_records, self.report.agents
-                    )
-                    role_node = f"{team_node}::role::{role}::manager::{manager_hr_id or 'unassigned'}"
-                    if manager_agent_id and self.tree.exists(manager_agent_id):
-                        self.tree.move(role_node, manager_agent_id, "end")
-                        self.tree.item(manager_agent_id, open=True)
+                self._nest_department_teams(
+                    org_id, department, department_node, roles
+                )
 
         unemployed_node = "unit::unemployed"
         self.tree.insert(
