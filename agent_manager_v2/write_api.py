@@ -5,6 +5,7 @@ import json
 import re
 from dataclasses import dataclass
 from enum import Enum
+from types import MappingProxyType
 from typing import Mapping
 
 
@@ -15,7 +16,7 @@ class DomainCommandType(str, Enum):
     UPDATE_RECRUITMENT_STATUS = "UPDATE_RECRUITMENT_STATUS"
 
 
-class PlanStatus(StrEnum):
+class PlanStatus(str, Enum):
     READY = "READY"
     REJECTED_VALIDATION = "REJECTED_VALIDATION"
     CONFLICT = "CONFLICT"
@@ -31,12 +32,27 @@ class DomainCommand:
     expected_head_sha: str
     expected_record_versions: Mapping[str, str]
 
+    def __post_init__(self) -> None:
+        object.__setattr__(
+            self,
+            "expected_record_versions",
+            MappingProxyType(dict(self.expected_record_versions)),
+        )
+
 
 @dataclass(frozen=True, slots=True)
 class DomainSnapshot:
     commit_sha: str
     files: Mapping[str, str]
     record_versions: Mapping[str, str]
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "files", MappingProxyType(dict(self.files)))
+        object.__setattr__(
+            self,
+            "record_versions",
+            MappingProxyType(dict(self.record_versions)),
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -56,6 +72,7 @@ class WritePlan:
     reason: str
     base_commit_sha: str
     command_sha256: str
+    plan_sha256: str
     changes: tuple[PlannedFileChange, ...]
     status: PlanStatus = PlanStatus.READY
 
@@ -103,6 +120,30 @@ def _canonical_command(command: DomainCommand) -> str:
     return json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
 
 
+def _canonical_plan_sha256(
+    command: DomainCommand,
+    changes: tuple[PlannedFileChange, ...],
+) -> str:
+    payload = {
+        "command": json.loads(_canonical_command(command)),
+        "changes": [
+            {
+                "path": change.path,
+                "previous_content_sha256": change.previous_content_sha256,
+                "content_sha256": change.content_sha256,
+            }
+            for change in changes
+        ],
+    }
+    canonical = json.dumps(
+        payload,
+        ensure_ascii=False,
+        sort_keys=True,
+        separators=(",", ":"),
+    )
+    return _sha256(canonical)
+
+
 class DomainWritePlanner:
     """Pure planner. It never writes files, calls GitHub, or changes registries."""
 
@@ -139,8 +180,7 @@ class DomainWritePlanner:
                 )
             )
 
-        expected_versions = dict(command.expected_record_versions)
-        for record_id, expected_version in expected_versions.items():
+        for record_id, expected_version in command.expected_record_versions.items():
             current_version = snapshot.record_versions.get(record_id)
             if current_version != expected_version:
                 raise PlanConflictError(
@@ -148,6 +188,7 @@ class DomainWritePlanner:
                     f"found {current_version!r}."
                 )
 
+        planned_changes = tuple(changes)
         return WritePlan(
             operation_id=command.operation_id,
             command_type=command.command_type,
@@ -156,22 +197,31 @@ class DomainWritePlanner:
             reason=command.reason,
             base_commit_sha=snapshot.commit_sha,
             command_sha256=_sha256(_canonical_command(command)),
-            changes=tuple(changes),
+            plan_sha256=_canonical_plan_sha256(command, planned_changes),
+            changes=planned_changes,
         )
 
     @staticmethod
     def _validate_command(command: DomainCommand) -> None:
-        if not _OPERATION_ID.fullmatch(command.operation_id):
+        if not isinstance(command.operation_id, str) or not _OPERATION_ID.fullmatch(command.operation_id):
             raise PlanValidationError("operation_id must be 8–128 safe characters.")
-        if not command.actor_id.strip():
+        if not isinstance(command.actor_id, str) or not command.actor_id.strip():
             raise PlanValidationError("actor_id is required.")
-        if not command.actor_organization.strip():
+        if not isinstance(command.actor_organization, str) or not command.actor_organization.strip():
             raise PlanValidationError("actor_organization is required.")
-        if not command.reason.strip():
+        if not isinstance(command.reason, str) or not command.reason.strip():
             raise PlanValidationError("A reason is required for every domain write.")
-        if not _SHA.fullmatch(command.expected_head_sha):
+        if not isinstance(command.expected_head_sha, str) or not _SHA.fullmatch(command.expected_head_sha):
             raise PlanValidationError("expected_head_sha must be a full 40-character Git commit SHA.")
         if not isinstance(command.command_type, DomainCommandType):
             raise PlanValidationError("Unsupported domain command type.")
-        if any(not key.strip() or not value.strip() for key, value in command.expected_record_versions.items()):
-            raise PlanValidationError("Record IDs and expected versions must be non-empty.")
+        if not isinstance(command.expected_record_versions, Mapping):
+            raise PlanValidationError("expected_record_versions must be a mapping.")
+        if any(
+            not isinstance(key, str)
+            or not key.strip()
+            or not isinstance(value, str)
+            or not value.strip()
+            for key, value in command.expected_record_versions.items()
+        ):
+            raise PlanValidationError("Record IDs and expected versions must be non-empty strings.")
