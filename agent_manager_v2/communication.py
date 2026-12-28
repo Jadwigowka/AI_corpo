@@ -121,7 +121,11 @@ class CommunicationService:
             if message_type == "DIRECT":
                 classification = "PRIVATE"
             elif message_type == "OFFICIAL":
-                classification = "ORGANIZATION" if self._organization(sender) else "PRIVATE"
+                if not self._organization(sender):
+                    raise CommunicationError("OFFICIAL messages require a sender with a current organization.")
+                if any(not self._organization(self.agents[item]) for item in recipients):
+                    raise CommunicationError("OFFICIAL recipients must have a current organization.")
+                classification = "ORGANIZATION"
 
         thread_id = self._reply_thread(sender_id, reply_to) if reply_to else str(uuid.uuid4())
         message = {
