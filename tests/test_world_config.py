@@ -84,6 +84,28 @@ class WorldConfigurationAuditTests(unittest.TestCase):
             result = audit_world_configuration(root)
             self.assertTrue(any("directory does not exist" in item for item in result.errors))
 
+    def test_non_string_runtime_status_is_reported_without_crashing(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self.make_root(root)
+            path = root / "core/WORLD_CONFIG.json"
+            data = json.loads(path.read_text(encoding="utf-8"))
+            data["runtime_status"] = []
+            path.write_text(json.dumps(data), encoding="utf-8")
+            result = audit_world_configuration(root)
+            self.assertTrue(any("runtime_status" in item for item in result.errors))
+
+    def test_non_string_module_status_is_reported_without_crashing(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self.make_root(root)
+            path = root / "shared/MODULE_REGISTRY.json"
+            data = json.loads(path.read_text(encoding="utf-8"))
+            data["modules"][0]["status"] = {}
+            path.write_text(json.dumps(data), encoding="utf-8")
+            result = audit_world_configuration(root)
+            self.assertTrue(any("status is not a recognized" in item for item in result.errors))
+
     def test_duplicate_module_ids_are_rejected(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
