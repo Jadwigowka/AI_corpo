@@ -3,7 +3,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from agent_manager_v2.communication import CommunicationError, CommunicationService
+from agent_manager_v2.communication import AgentMailbox, CommunicationError, CommunicationService
 from agent_manager_v2.registry import RegistryLoader
 
 
@@ -93,6 +93,15 @@ class CommunicationTests(unittest.TestCase):
         service.send("AGENT-001", None, "Notice", "Public notice", "PUBLIC", "PUBLIC")
         self.assertEqual(len(service.inbox("AGENT-002")), 1)
         self.assertEqual(len(service.inbox("AGENT-003")), 1)
+
+    def test_agent_mailbox_binds_sender_identity(self):
+        service = CommunicationService(self.root, self.agents, enabled=True)
+        mailbox = AgentMailbox(service, "AGENT-001")
+        sent = mailbox.send(["AGENT-002"], "Bound identity", "Sent through the agent mailbox")
+        self.assertEqual(sent["sender_id"], "AGENT-001")
+        self.assertEqual(len(mailbox.sent()), 1)
+        with self.assertRaises(CommunicationError):
+            AgentMailbox(service, "NOT-REGISTERED")
 
     def test_reply_uses_original_thread_and_checks_recipient(self):
         service = CommunicationService(self.root, self.agents, enabled=True)
