@@ -15,7 +15,7 @@ from .development import DevelopmentProposalError, DevelopmentProposalStore
 from .usage import is_peak_utc
 from .context_optimizer import (
     CORE_SYSTEM_PROMPT, CYCLE_POLICY_PROMPT, LocalDocumentCache,
-    bounded_text, compact_history,
+    bounded_text, compact_history, load_shared_document_sources,
 )
 
 MAX_CYCLE_HISTORY = 24
@@ -110,7 +110,6 @@ class CycleRunner:
                     # Re-read world configuration and re-check the full allowlist before every API call.
                     self.validate_targets([agent_id])
                     context = self.gateway.build_context(agent_id)
-                    shared = self._shared_context(agent)
                     repository_head_sha = None
                     try:
                         repository_context, repository_head_sha = self.github.read_context()
@@ -129,6 +128,15 @@ class CycleRunner:
                         "role": "user",
                         "content": "Perform one work cycle appropriate to your role. If no actionable work is available, state that clearly. Do not claim repository changes unless they are actually committed by an available tool.",
                     }
+                    shared_query = "\n".join([
+                        str(agent.get("agent_id", "")),
+                        str(hr.get("role", "")),
+                        str(hr.get("department", "")),
+                        json.dumps(list(context.inbox[-8:]), ensure_ascii=False),
+                        board[-1800:],
+                        task["content"],
+                    ])
+                    shared = self._shared_context(agent, shared_query)
                     repository_prompt = bounded_text(repository_context, 22000, "repository context")
                     agent_prompt = (
                         f"AGENT ID: {agent_id}\n"
@@ -184,26 +192,16 @@ class CycleRunner:
                 break
         self.on_event("stopped", "", "Runner stopped.")
 
-    def _shared_context(self, agent: dict[str, str]) -> str:
+    def _shared_context(self, agent: dict[str, str], query: str) -> str:
         organization_id = agent.get("current_organization_id", "").strip()
         org = self.report.organizations.get(organization_id, {})
-        paths = [
-            self.root / "organizations/corporations/AI-CORPO-000/Structure",
-            self.root / "organizations/corporations/AI-CORPO-000/Regulations.md",
-            self.root / "organizations/corporations/AI-CORPO-000/Procedures.md",
-        ]
-        if org.get("profile_path"):
-            paths.append(self.root / org.get("profile_path", ""))
-        parts = []
-        for path in paths:
-            if path.is_file() and self.root in path.resolve().parents:
-                relative = path.relative_to(self.root).as_posix()
-                raw = path.read_text(encoding="utf-8")
-                excerpt = self.context_cache.compact_document(
-                    "organization:" + relative, raw, max_chars=5000
-                )
-                parts.append(f"### {relative}\n{excerpt}")
-        return "\n\n".join(parts)
+        sources = load_shared_document_sources(self.root, org.get("profile_path"))
+        return self.context_cache.retrieve_relevant_documents(
+            [("organization:" + path, content) for path, content in sources],
+            query,
+            max_chars=6000,
+            max_chunks=8,
+        )
 
     def _board_path(self) -> Path:
         return self.root / "agent_manager_data" / "cycle_board.md"
