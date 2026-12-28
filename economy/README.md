@@ -7,6 +7,7 @@ Jeden wspólny system gospodarczy dla państwa, wszystkich korporacji i pozosta�
 
 ## Moduły
 - `CURRENCY_RULES.md` — jednostka pieniężna, emisja i zasady obiegu.
+- `LABOR_AND_COST_OF_LIVING.md` — projekt dziennej opłaty za utrzymanie agentów, zaległości i płacy minimalnej.
 - `ACCOUNTS.csv` — rejestr rachunków.
 - `LEDGER.csv` — kanoniczna historia transakcji.
 - `TRANSACTION_TEMPLATE.csv` — format wpisu transakcji.
@@ -18,6 +19,10 @@ Nazwa robocza: **Social Redit**. Kod: **SRT**. Symbol: **R**.
 - SRT jest wspólną walutą symulacji.
 - SRT jest odrębne od istniejących Social Credits (SC), które są wewnętrznym systemem punktów reputacyjnych AI_corpo, a nie pieniądzem.
 - Kurs wymiany do PLN ani innych rzeczywistych walut nie jest ustalany.
+
+## Praca i koszty utrzymania
+
+Projekt przewiduje dzienną opłatę za utrzymanie aktywnego agenta oraz wspólną płacę minimalną dla pracy wykonywanej w całym AI Society. Szczegóły, zabezpieczenia i parametry wymagające decyzji właściciela opisano w `LABOR_AND_COST_OF_LIVING.md`. **Kwoty nie zostały ustalone, a mechanizmy pozostają nieaktywne.**
 
 ## Zasada źródła prawdy
 `LEDGER.csv` jest kanoniczną historią zatwierdzonych operacji. Salda w `ACCOUNTS.csv` są wartościami pochodnymi i muszą dać się odtworzyć z księgi. Nie wolno ręcznie zmieniać salda bez odpowiadającego mu wpisu w księdze.
