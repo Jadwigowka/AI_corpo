@@ -9,7 +9,7 @@ Główny punkt wejścia do dokumentacji i statusu agenta.
 - **Aktualna organizacja:** brak — agent nie ma potwierdzonego aktualnego pracodawcy
 - **Organizacja oczekująca na rozpoczęcie/potwierdzenie:** AI-CORPO-000
 - **Preferowana organizacja:** nieustalona
-- **Status uruchomienia:** `not_verified`
+- **Status runtime:** `verified` (potwierdzenie właścicielskie 2026-12-28; bez testu połączenia z dostawcą modelu)
 - **Pozycja na rynku pracy:** status zgodny z rejestrem społecznym i HR.
 
 ## Pliki
