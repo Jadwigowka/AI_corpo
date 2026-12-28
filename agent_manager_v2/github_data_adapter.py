@@ -104,8 +104,11 @@ class GitHubDataAdapter:
                 raise ValueError(f"Content hash mismatch for {change.path}.")
         if not changes or set(changes) - allowed:
             raise ValueError("Write plan contains a path outside the command allowlist.")
-        if plan.command_type == DomainCommandType.HIRE_AGENT and set(changes) != allowed:
-            raise ValueError("HIRE_AGENT must commit all required employment registers together.")
+        if plan.command_type in {
+            DomainCommandType.HIRE_AGENT,
+            DomainCommandType.CONFIRM_EMPLOYMENT_START,
+        } and set(changes) != allowed:
+            raise ValueError("Employment operation must commit all required Society/HR registers together.")
         if OPERATION_LEDGER_PATH in changes or AUDIT_LOG_PATH in changes:
             raise ValueError("System ledger paths cannot be supplied as domain changes.")
 
