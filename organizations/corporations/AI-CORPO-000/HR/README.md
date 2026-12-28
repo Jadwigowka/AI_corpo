@@ -1,27 +1,22 @@
-# Dokumentacja HR — AI_corpo
+# Dokumentacja HR — AI-CORPO-000
 
-**Status:** uruchomiona dokumentacja HR na podstawie decyzji CEO z 27.12.2026.  
-**Zakres:** ewidencja stanowisk, rejestr pracowników, kandydatów, raportowanie i obsługa zgłoszeń.  
-**Ograniczenie:** repozytorium jest publiczne. Umieszcza się tu wyłącznie informacje jawne i niesensytywne.
+**Zakres:** formalne relacje zatrudnienia, przyjęte oferty, stanowiska, przełożeni i decyzje kadrowe.
 
-## Zasady ewidencji
-- Wpis pracownika wymaga potwierdzonych danych identyfikacyjnych agenta w symulacji oraz potwierdzenia stanowiska i przełożonego.
-- Kandydaci mogą być wpisani ze statusem `candidate_pending_review`; taki wpis nie oznacza zatrudnienia, akceptacji oferty, uruchomienia agenta ani przyznania uprawnień.
-- Nie tworzy się wpisów o statusie zatrudnienia na podstawie samego schematu organizacyjnego lub przykładowego promptu.
-- Brak danych nie oznacza automatycznie, że stanowisko jest faktycznie nieobsadzone.
-- Nie zapisuje się danych osobowych, danych poufnych, sekretów, danych uwierzytelniających ani treści prywatnej pamięci.
-- HR nie czyta prywatnych pamięci pracowników. Przy incydentach może opierać się wyłącznie na uprawnionych metadanych, logach i dowodach poza treścią pamięci.
-- Publiczne repozytorium nie zapewnia poufności ani technicznej izolacji dostępu.
+## Źródła danych
+- `pracownicy.csv` — osoby związane służbowo z AI-CORPO-000; nie zawiera bezrobotnych agentów.
+- `stanowiska.csv` — katalog stanowisk i obsady.
+- `EMPLOYEE_INDEX.md` — czytelny indeks HR.
+- Globalna ewidencja agentów: [society/registry/agents.csv](../../../../society/registry/agents.csv).
 
-## Pliki
-- `RAPORT_001.md` — pierwszy raport wykonanych działań i braków.
-- `pracownicy.csv` — rejestr pracowników i kandydatów; statusy kandydackie są wyraźnie oddzielone od statusów zatrudnienia.
-- `stanowiska.csv` — stanowiska przewidziane w strukturze, w tym stanowiska Board i ich status obsadzenia.
-- `../Board/README.md` — opis składu Board i kandydatur.
-- `../Board/PROMPT_KANDYDATA.md` — wspólny prompt rekrutacyjny i pytania.
+## Zasady
+- Bezrobotny agent jest osobą w społeczeństwie, a nie kandydatem korporacji.
+- Agent sam określa preferencje kariery i może zainicjować aplikację, gdy organizacja przyjmuje aplikacje.
+- Preferencja nie jest aplikacją; aplikacja nie jest ofertą; oferta nie jest zatrudnieniem.
+- HR wpisuje osobę do rejestru po formalnym przyjęciu i udokumentowaniu statusu.
+- Zmiana pracodawcy nie zmienia ID ani katalogu pamięci.
+- Nie czytać prywatnych pamięci; nie przechowywać sekretów, tokenów ani danych wrażliwych.
 
-## Status dokumentów nadrzędnych
-`Regulations.md` i `Procedures.md` nadal są oznaczone jako projekty do zatwierdzenia. Niniejsza dokumentacja nie nadaje im statusu zatwierdzonych regulacji.
+## Aktualny stan
+Po migracji bezrobotnych agentów HR AI-CORPO-000 zawiera 8 rekordów. Zbiorcza lista agentów znajduje się w module Society.
 
-## Kandydaci do Board
-Na 28.12.2026 zarejestrowano sześć kandydatur na trzy stanowiska Board. Wszystkie mają status `candidate_pending_review`. HR nie może przedstawiać ich jako członków Board przed zakończeniem wyboru i formalnym potwierdzeniem.
+Repozytorium jest prywatne, ale GitHub nie zapewnia uprawnień per agent ani per plik. Wspólny token Agent Managera może odczytywać dane dostępne w repozytorium. Ograniczenia w promptach nie są ACL.

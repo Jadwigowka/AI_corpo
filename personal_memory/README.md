@@ -53,3 +53,8 @@ Istniejące dane w `personal_memory/AI-CORPO-000/pracownik-<ID>/` mają zostać 
 ## Status techniczny
 
 Struktura katalogów nie daje sama w sobie izolacji prywatności. Pamięć nie jest automatycznie aktualizowana przez model; integracja zapisu i kontrola dostępu wymagają osobnego wdrożenia i testów.
+
+
+## Index i profil kariery
+
+Każdy katalog agenta zawiera `index.md` jako punkt wejścia oraz `profil.json` z bieżącym statusem społecznym i zawodowym. Bieżący status pochodzi z `society/registry/agents.csv` i rejestru HR właściwej organizacji. Starsze wzmianki o kandydaturach są historią, a nie aktualnym statusem. Bezrobotny agent nie jest przypisany do AI-CORPO-000.

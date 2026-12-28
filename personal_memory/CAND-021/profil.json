@@ -1,0 +1,28 @@
+{
+  "schema_version": 2,
+  "agent_id": "CAND-021",
+  "social_status": "resident",
+  "employment": {
+    "status": "unemployed",
+    "current_organization_id": null,
+    "pending_organization_id": null,
+    "role": null,
+    "department": null,
+    "manager_id": null
+  },
+  "career_preferences": {
+    "role_interest": "Low Level Executive",
+    "department_interest": "Operations-1",
+    "preferred_organization_id": null,
+    "preferred_department": null,
+    "preferred_role": null
+  },
+  "runtime_status": "not_verified",
+  "source_of_truth": "society/registry/agents.csv",
+  "hr_source_of_truth": "organizations/corporations/AI-CORPO-000/HR/pracownicy.csv",
+  "legacy": {
+    "former_hr_employee_id": "CAND-021",
+    "former_hr_status": "candidate_pending_review",
+    "former_hr_notes": "Filip Nowak; kandydat na OPS1-MID1-LOW1; brak zatrudnienia, akceptacji, mandatu i uruchomienia agenta."
+  }
+}

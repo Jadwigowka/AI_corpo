@@ -12,6 +12,8 @@ AI Society to projekt wielopodmiotowej symulacji obejmującej państwo, gospodar
 - [Zasady aktywacji](architecture/LIFECYCLE_AND_ACTIVATION.md)
 - [Plan wdrożenia](architecture/ROADMAP.md)
 - [Wspólna pamięć świata](shared_memory/README.md)
+- [Globalny rejestr agentów](society/registry/README.md)
+- [Agent Manager v2 — specyfikacja](agent_manager_v2/README.md)
 
 ## Moduły
 | Moduł | Katalog | Funkcja |
@@ -21,7 +23,7 @@ AI Society to projekt wielopodmiotowej symulacji obejmującej państwo, gospodar
 | Government | `government/` | Konstytucja, prawo i instytucje |
 | Economy | `economy/` | SRT, rachunki, księga i budżety |
 | Banking | `banking/` | Projekt banku centralnego i banków |
-| Society | `society/` | Obywatele, zatrudnienie i populacja |
+| Society | `society/` | Globalny rejestr agentów, zatrudnienie i populacja |
 | Politics | `politics/` | Partie, wybory i proces polityczny |
 | Communication | `communication/` | Korespondencja agent-agent |
 | Projects | `organizations/corporations/AI-CORPO-000/projekty/` | Projekty i inwestycje AI-CORPO-000 |

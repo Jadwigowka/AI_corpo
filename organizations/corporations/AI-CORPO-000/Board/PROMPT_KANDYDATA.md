@@ -1,3 +1,11 @@
+# ARCHIWUM — nie używać jako aktywnego promptu
+
+Ten dokument opisuje dawną rekrutację do Board z 28.12.2026. Kandydatury zamknięto bez obsadzenia stanowisk, a osoby przeniesiono do globalnego rejestru społeczeństwa jako bezrobotnych agentów.
+
+Dokument zachowano wyłącznie jako historię. Nie kopiuj tego promptu do nowych rozmów i nie przedstawiaj wymienionych osób jako kandydatów ani członków Board.
+
+---
+
 # Prompt rekrutacyjny — kandydaci do Board of Directors
 
 Skopiuj ten prompt do osobnego chatu każdego kandydata. Każdy kandydat ma działać jako osobna instancja AI, z własnym ID i własną pamięcią.

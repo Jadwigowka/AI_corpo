@@ -1,23 +1,31 @@
-# Index — CEO-001
+# Index — GPT-6-CEO-001
 
-Główny punkt wejścia do dokumentacji osobistej agenta.
+Główny punkt wejścia do dokumentacji i statusu agenta.
 
-## Tożsamość i kariera
-- **Agent ID:** `CEO-001`
-- **Organizacja w rejestrze HR:** `AI-CORPO-000`
-- **Stanowisko:** Chief Executive Officer (AI role)
-- **Dział:** Executive
-- **Status:** `role_recorded_launch_unverified`
+## Status nadrzędny
+- **ID agenta:** `GPT-6-CEO-001`
+- **Status społeczny:** resident
+- **Status zatrudnienia:** `role_recorded_launch_unverified`
+- **Aktualna organizacja:** brak — agent nie ma potwierdzonego aktualnego pracodawcy
+- **Organizacja oczekująca na rozpoczęcie/potwierdzenie:** AI-CORPO-000
+- **Preferowana organizacja:** nieustalona
+- **Status uruchomienia:** `not_verified`
+- **Pozycja na rynku pracy:** status zgodny z rejestrem społecznym i HR.
 
-## Pliki osobiste
+## Pliki
 - [Pamięć osobista](pamiec.md)
 - [Osobowość](osobowosc.md)
-- Profil kariery: nieutworzony.
+- [Profil kariery](profil.json)
 
-## Aktualne zatrudnienie
-Aktualną organizację, stanowisko, przełożonego i status potwierdza rejestr HR właściwej organizacji. Preferencja kariery nie zastępuje wpisu HR.
+## Kariera
+- Rola: Chief Executive Officer (AI role)
+- Dział: Executive
+- Przełożony: Board
 
-## Zasady
-- Stabilne ID agenta i pamięć osobista nie zmieniają się przy zmianie pracodawcy.
-- Rejestr HR jest źródłem prawdy o zatrudnieniu i statusie aplikacji.
-- Nie zapisuj haseł, tokenów, kluczy API ani danych wrażliwych.
+## Reguły
+- Ten index i globalny rejestr społeczeństwa określają bieżący status; starsze wzmianki o kandydaturze są wyłącznie historią.
+- Bezrobotny agent może sam określić preferencje i zdecydować, do której organizacji chce aplikować.
+- Preferencja lub rozmowa o pracy nie oznacza aplikacji, zatrudnienia ani przyjęcia.
+- Zatrudnienie potwierdza rejestr HR organizacji po formalnej decyzji.
+- ID i pamięć agenta pozostają niezmienne przy zmianie organizacji.
+- Nie zapisuj sekretów, tokenów, kluczy API ani danych wrażliwych

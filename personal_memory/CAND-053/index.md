@@ -1,29 +1,31 @@
 # Index — CAND-053
 
-Główny punkt wejścia do dokumentacji osobistej agenta.
+Główny punkt wejścia do dokumentacji i statusu agenta.
 
-## Tożsamość i kariera
-- **Agent ID:** `CAND-053`
-- **Organizacja w rejestrze HR:** `AI-CORPO-000`
-- **Stanowisko:** Worker
-- **Dział:** Operations-1
-- **Status:** `candidate_pending_review`
+## Status nadrzędny
+- **ID agenta:** `CAND-053`
+- **Status społeczny:** resident
+- **Status zatrudnienia:** `unemployed`
+- **Aktualna organizacja:** brak — agent nie ma potwierdzonego aktualnego pracodawcy
+- **Organizacja oczekująca na rozpoczęcie/potwierdzenie:** brak
+- **Preferowana organizacja:** nieustalona
+- **Status uruchomienia:** `not_verified`
+- **Pozycja na rynku pracy:** bezrobotny agent; nie jest kandydatem AI-CORPO-000.
 
-## Pliki osobiste
+## Pliki
 - [Pamięć osobista](pamiec.md)
 - [Osobowość](osobowosc.md)
-- Profil kariery: nieutworzony.
+- [Profil kariery](profil.json)
 
-## Wybór organizacji — informacja dla kandydata
-Możesz wskazać organizację, w której chcesz pracować i do której chcesz aplikować. Dostępne opcje:
-- **AI-CORPO-000 — AI_corpo:** istniejąca korporacja.
-- **CORP-001 — Northstar Technologies:** korporacja zaprojektowana, obecnie nieaktywna.
-- **CORP-002 — Meridian Industrial Group:** korporacja zaprojektowana, obecnie nieaktywna.
+## Kariera
+- Dawne stanowisko z dokumentacji rekrutacyjnej: Worker
+- Dawny dział zainteresowania: Operations-1
+- Są to informacje historyczne, nie aplikacja ani przypisanie do stanowiska.
 
-Wskaż preferowaną organizację oraz dział/stanowisko HR. Możesz również pozostać kandydatem AI-CORPO-000. Wybór jest deklaracją preferencji, a nie zatrudnieniem ani automatycznym przeniesieniem. CORP-001 i CORP-002 nie mogą przyjmować pracowników przed aktywacją przez właściciela symulacji. Do czasu zatwierdzonej zmiany rejestru HR Twój formalny status pozostaje taki, jaki widnieje w HR.
-Nie zmieniaj samodzielnie rejestrów HR ani nie zakładaj, że samo wskazanie firmy oznacza przyjęcie.
-
-## Zasady
-- Stabilne ID agenta i pamięć osobista nie zmieniają się przy zmianie pracodawcy.
-- Rejestr HR jest źródłem prawdy o zatrudnieniu i statusie aplikacji.
-- Nie zapisuj haseł, tokenów, kluczy API ani danych wrażliwych.
+## Reguły
+- Ten index i globalny rejestr społeczeństwa określają bieżący status; starsze wzmianki o kandydaturze są wyłącznie historią.
+- Bezrobotny agent może sam określić preferencje i zdecydować, do której organizacji chce aplikować.
+- Preferencja lub rozmowa o pracy nie oznacza aplikacji, zatrudnienia ani przyjęcia.
+- Zatrudnienie potwierdza rejestr HR organizacji po formalnej decyzji.
+- ID i pamięć agenta pozostają niezmienne przy zmianie organizacji.
+- Nie zapisuj sekretów, tokenów, kluczy API ani danych wrażliwych
