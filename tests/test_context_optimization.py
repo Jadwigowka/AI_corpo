@@ -116,11 +116,16 @@ class ContextOptimizationTests(unittest.TestCase):
             organization.mkdir(parents=True)
             personal.mkdir(parents=True)
             (organization / "Regulations.md").write_text("# Public rule\nShared text.", encoding="utf-8")
+            (organization / "provider.key").write_text("PRIVATE PROVIDER KEY", encoding="utf-8")
             (personal / "pamiec.md").write_text("PRIVATE AGENT MEMORY", encoding="utf-8")
             from agent_manager_v2.context_optimizer import load_shared_document_sources
             loaded = load_shared_document_sources(root, "personal_memory/AGENT-001/pamiec.md")
+            secret_path = load_shared_document_sources(
+                root, "organizations/corporations/AI-CORPO-000/provider.key"
+            )
             self.assertTrue(any("Shared text" in content for _path, content in loaded))
             self.assertFalse(any("PRIVATE AGENT MEMORY" in content for _path, content in loaded))
+            self.assertFalse(any("PRIVATE PROVIDER KEY" in content for _path, content in secret_path))
 
 
 class UsageTrackingTests(unittest.TestCase):
