@@ -65,6 +65,8 @@ class PlatformAuditor:
         "economy_transactions": TRANSACTIONS_PATH,
         "economy_journal": JOURNAL_PATH,
         "economy_ledger_policy": "economy/ledger/README.md",
+        "simulator_reward_policy": "simulator_development/REWARD_POLICY.md",
+        "simulator_reward_register": "simulator_development/REWARDS.csv",
     }
 
     def __init__(self, root: str | Path):
@@ -124,6 +126,7 @@ class PlatformAuditor:
             "economy_accounts": ACCOUNTS_PATH,
             "economy_transactions": TRANSACTIONS_PATH,
             "economy_journal_entries": JOURNAL_PATH,
+            "simulator_development_rewards": "simulator_development/REWARDS.csv",
         }
         for label, relative in csv_paths.items():
             path = self.root / relative
