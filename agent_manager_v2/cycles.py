@@ -11,6 +11,7 @@ from .providers import ChatCompletionClient, ProviderError
 from .github_adapter import CHANGE_MARKER, GitHubAdapter, GitHubAdapterError
 from .registry import AuditReport
 from .runtime import AgentRuntimeGateway, RuntimeGateError
+from .development import DevelopmentProposalError, DevelopmentProposalStore
 
 MAX_CYCLE_HISTORY = 24
 
@@ -39,6 +40,7 @@ class CycleRunner:
         self.gateway = gateway
         self.client = client
         self.github = GitHubAdapter(root)
+        self.development_proposals = DevelopmentProposalStore(root)
         self.on_event = on_event or (lambda _kind, _agent, _message: None)
         self.stop_event = threading.Event()
         self.worker: threading.Thread | None = None
@@ -120,12 +122,17 @@ class CycleRunner:
                         f"PERSONAL MEMORY:\n{context.memory['pamiec.md']}\n"
                         f"SHARED CONTEXT:\n{shared}\n"
                         f"INBOX:\n{json.dumps(list(context.inbox), ensure_ascii=False)}\n"
-                        "GITHUB WORK RULES: You may edit only files included in repository context. "
-                        "Never change HR, personal_memory, agent_manager_data, manager code, laws, economy, "
-                        "world config, organization registries, secrets or workflows. Never invent file contents. "
-                        "If you have a concrete justified change, append GITHUB_CHANGES_JSON: followed by valid JSON "
-                        '{"files":[{"path":"relative/path","content":"complete file content"}]}. '
-                        "Maximum 5 files and 250 KB total. A commit is complete only after manager confirmation.\n"
+                        "SIMULATOR DEVELOPMENT PROJECT: AI-SOCIETY-SIMULATOR. You may help design and improve "
+                        "the AI Society simulator described in simulator/README.md. You may analyse, identify defects, "
+                        "write plans and prepare source proposals. You must not edit or commit code directly. "
+                        "Any source proposal must target simulator/ only and must include project_id, title, summary "
+                        "and complete file contents. The manager stores it in a local pending queue. Only the human "
+                        "owner can approve that exact proposal in the Control Center. No approval means no GitHub write. "
+                        "Do not touch the user's Orzeł game, Agent Manager, HR/Society data, personal memories, "
+                        "world configuration, laws, economy, government, banking, secrets, workflows or deployment. "
+                        "If you have a justified implementation proposal, append GITHUB_CHANGES_JSON: followed by valid JSON "
+                        '{"project_id":"AI-SOCIETY-SIMULATOR","title":"short proposal title","summary":"reason and expected effect","files":[{"path":"simulator/relative/path.py","content":"complete file content"}]}. '
+                        "The proposal is not an approval and is never committed automatically. Maximum 5 files and 250 KB total.\n"
                         f"BOARD:\n{board}\nREPOSITORY CONTEXT:\n{repository_context}"
                     )
                     hr = self.report.hr_records.get(agent.get("hr_employee_id", ""), {})
@@ -142,20 +149,27 @@ class CycleRunner:
                     status_text = answer
                     if CHANGE_MARKER in answer:
                         try:
-                            commit = self.github.commit_agent_changes(answer, agent_id, repository_head_sha)
-                            if commit:
-                                sha, paths = commit
-                                status_text = answer.split(CHANGE_MARKER, 1)[0].rstrip()
-                                status_text += f"\\n\\n[GitHub commit {sha[:12]} confirmed. Files: {paths}]"
-                        except GitHubAdapterError as exc:
+                            proposal = self.development_proposals.submit_from_answer(
+                                answer, agent_id, repository_head_sha
+                            )
                             status_text = answer.split(CHANGE_MARKER, 1)[0].rstrip()
-                            status_text += f"\\n\\n[GitHub update rejected or failed: {exc}]"
+                            status_text += (
+                                f"\\n\\n[Simulator proposal {proposal.proposal_id} queued for owner review. "
+                                "No repository changes were made.]"
+                            )
+                            self.on_event(
+                                "proposal", agent_id,
+                                f"Simulator proposal {proposal.proposal_id} awaits owner approval."
+                            )
+                        except DevelopmentProposalError as exc:
+                            status_text = answer.split(CHANGE_MARKER, 1)[0].rstrip()
+                            status_text += f"\\n\\n[Simulator proposal rejected: {exc}]"
                     history.extend([task, {"role": "assistant", "content": status_text}])
                     self._save_history(agent_id, history)
                     self._write_report(agent_id, status_text, model)
                     self._board_append(agent_id, hr.get("role", ""), status_text)
                     self.on_event("agent", agent_id, f"Cycle complete ({model}).")
-                except (CycleError, RuntimeGateError, ProviderError, GitHubAdapterError, OSError, ValueError) as exc:
+                except (CycleError, RuntimeGateError, ProviderError, GitHubAdapterError, DevelopmentProposalError, OSError, ValueError) as exc:
                     self.on_event("error", agent_id, str(exc))
             if once or self.stop_event.is_set():
                 break
