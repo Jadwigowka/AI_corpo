@@ -87,7 +87,7 @@ class ManualChatStoreTests(unittest.TestCase):
 
 
 class CycleGateTests(unittest.TestCase):
-    def test_cycle_runner_refuses_stopped_world(self):
+    def test_cycle_runner_allows_stopped_world(self):
         class Gateway:
             pass
         class Client:
@@ -101,8 +101,8 @@ class CycleGateTests(unittest.TestCase):
             }), encoding="utf-8")
             report = AuditReport(agents=[{"agent_id": "AGENT-001"}], launchable_agents=["AGENT-001"])
             runner = CycleRunner(root, report, Gateway(), Client())
-            with self.assertRaises(CycleError):
-                runner.validate_targets(["AGENT-001"])
+            targets = runner.validate_targets(["AGENT-001"])
+            self.assertEqual([row["agent_id"] for row in targets], ["AGENT-001"])
 
     def test_cycle_runner_refuses_unverified_or_ineligible_agents(self):
         class Gateway:
