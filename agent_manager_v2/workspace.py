@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import csv
+import io
 import os
 import queue
 import tkinter as tk
@@ -13,6 +15,7 @@ from .registry import AuditReport
 from .runtime import AgentRuntimeGateway
 from .sessions import ManualChatService, ManualChatStore, SessionError
 from .domain_validation import validate_application_registries
+from .employment_validation import validate_hired_employment_consistency
 from .github_data_adapter import GitHubDataAdapter, UrllibGitHubTransport
 from .github_snapshot import GitHubSnapshotReader
 from .authorization import AuthorizationPolicy
@@ -129,7 +132,7 @@ class AgentManagerWorkspace:
     def _build_domain_tab(self):
         """Cross-domain Control Center. All world-changing controls remain gated."""
         audit_frame = ttk.LabelFrame(self.domain_tab, text="AI Society — przegląd systemu", padding=8)
-        audit_frame.pack(fill="both", expand=True)
+        audit_frame.pack(fill="x")
         toolbar = ttk.Frame(audit_frame)
         toolbar.pack(fill="x")
         ttk.Button(toolbar, text="Uruchom pełny audyt platformy", command=self._run_platform_audit).pack(side="left")
@@ -169,6 +172,44 @@ class AgentManagerWorkspace:
                  "transakcji i nie uruchamia agentów. Emisja SRT pozostaje zablokowana.",
             wraplength=1100,
         ).pack(anchor="w", pady=(6, 0))
+
+        employment_frame = ttk.LabelFrame(
+            self.domain_tab,
+            text="Pracownicy — HR i Society (podgląd tylko do odczytu)",
+            padding=8,
+        )
+        employment_frame.pack(fill="both", expand=True, pady=(8, 0))
+        employment_columns = (
+            "agent_id", "organization", "department", "role",
+            "society_status", "hr_status", "start_date", "runtime",
+        )
+        self.employment_tree = ttk.Treeview(
+            employment_frame,
+            columns=employment_columns,
+            show="headings",
+            height=9,
+        )
+        employment_specs = {
+            "agent_id": ("Agent ID", 145),
+            "organization": ("Organizacja", 180),
+            "department": ("Dział", 130),
+            "role": ("Stanowisko", 210),
+            "society_status": ("Status Society", 175),
+            "hr_status": ("Status HR / zgodność", 190),
+            "start_date": ("Data startu", 110),
+            "runtime": ("Runtime", 110),
+        }
+        for column, (heading, width) in employment_specs.items():
+            self.employment_tree.heading(column, text=heading)
+            self.employment_tree.column(column, width=width, minwidth=90, anchor="w")
+        employment_scroll = ttk.Scrollbar(
+            employment_frame, orient="vertical", command=self.employment_tree.yview
+        )
+        self.employment_tree.configure(yscrollcommand=employment_scroll.set)
+        self.employment_tree.pack(side="left", fill="both", expand=True)
+        employment_scroll.pack(side="right", fill="y")
+        self.employment_summary = tk.StringVar(value="Dane pracowników pojawią się po odczycie snapshotu.")
+        ttk.Label(self.domain_tab, textvariable=self.employment_summary).pack(anchor="w", pady=(4, 0))
 
     def _run_platform_audit(self):
         report = PlatformAuditor(self.root_path).run()
@@ -228,11 +269,89 @@ class AgentManagerWorkspace:
         )
         return reader
 
+    def _render_employment_snapshot(self, files):
+        for item in self.employment_tree.get_children():
+            self.employment_tree.delete(item)
+
+        organization_names = {}
+        for row in csv.DictReader(io.StringIO(files["organizations/REGISTRY.csv"])):
+            organization_names[row.get("organization_id", "")] = row.get("name", "")
+
+        hr_by_id = {}
+        for path, content in files.items():
+            if not path.startswith("organizations/corporations/") or not path.endswith("/HR/pracownicy.csv"):
+                continue
+            organization_id = path.split("/")[2]
+            for row in csv.DictReader(io.StringIO(content)):
+                employee_id = (row.get("employee_id") or "").strip()
+                if employee_id:
+                    hr_by_id[employee_id] = (organization_id, row)
+
+        statuses = {
+            "active_working_assignment",
+            "accepted_pending_start",
+            "accepted_conditional_pending_start",
+            "role_recorded_launch_unverified",
+        }
+        counts = {}
+        mismatches = 0
+        displayed = 0
+        for agent in csv.DictReader(io.StringIO(files["society/registry/agents.csv"])):
+            society_status = (agent.get("employment_status") or "").strip()
+            if society_status not in statuses:
+                continue
+            agent_id = (agent.get("agent_id") or "").strip()
+            employee_id = (agent.get("hr_employee_id") or "").strip()
+            linked = hr_by_id.get(employee_id)
+            if linked is None:
+                organization_id = agent.get("current_organization_id") or agent.get("pending_organization_id") or ""
+                department = agent.get("current_department") or ""
+                role = agent.get("current_role") or ""
+                hr_status = "BRAK REKORDU HR"
+                start_date = ""
+                mismatches += 1
+            else:
+                organization_id, employee = linked
+                department = agent.get("current_department") or employee.get("department") or ""
+                role = agent.get("current_role") or employee.get("role") or ""
+                hr_status_value = (employee.get("employment_status") or "").strip()
+                start_date = employee.get("start_date", "")
+                if hr_status_value == society_status:
+                    hr_status = "ZGODNY"
+                else:
+                    hr_status = f"NIEZGODNY: {hr_status_value}"
+                    mismatches += 1
+            counts[society_status] = counts.get(society_status, 0) + 1
+            displayed += 1
+            self.employment_tree.insert(
+                "",
+                "end",
+                values=(
+                    agent_id,
+                    organization_names.get(organization_id, organization_id),
+                    department,
+                    role,
+                    society_status,
+                    hr_status,
+                    start_date,
+                    agent.get("runtime_status", ""),
+                ),
+            )
+
+        status_text = ", ".join(f"{key}: {value}" for key, value in sorted(counts.items()))
+        self.employment_summary.set(
+            f"Pracownicy: {displayed} | Rozbieżności Society/HR: {mismatches}"
+            + (f" | {status_text}" if status_text else "")
+            + " | Runtime agentów nie jest uruchamiany."
+        )
+
     def _load_domain_snapshot(self):
         try:
             reader = self._domain_components()
             snapshot = reader.read_snapshot()
-            validate_application_registries(snapshot.files)
+            validate_application_registries(snapshot.files, allow_hired=True)
+            validate_hired_employment_consistency(snapshot.files)
+            self._render_employment_snapshot(snapshot.files)
             import csv
             import io
             application_count = sum(1 for _ in csv.DictReader(
@@ -248,6 +367,7 @@ class AgentManagerWorkspace:
                 f"Commit snapshotu: {snapshot.commit_sha}\n"
                 f"Aplikacje: {application_count}\n"
                 f"Nabory: {opening_count}\n"
+                f"HIRED: {sum(1 for row in csv.DictReader(io.StringIO(snapshot.files['society/applications/APPLICATIONS.csv'])) if row.get('status') == 'HIRED')}\n"
                 "Walidacja całych rejestrów: OK\n"
                 "DomainWriteService: skonfigurowany\n"
                 "Granty operacyjne: brak\n"
