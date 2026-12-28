@@ -234,16 +234,16 @@ class RegistrySourceRefreshTests(unittest.TestCase):
             organizations_dir.mkdir(parents=True)
             hr_dir.mkdir(parents=True)
 
-            (society_dir / "agents.csv").write_text("agent_id\\nA-001\\n", encoding="utf-8")
-            (organizations_dir / "REGISTRY.csv").write_text("organization_id\\nCORP-777\\n", encoding="utf-8")
+            (society_dir / "agents.csv").write_text("agent_id\nA-001\n", encoding="utf-8")
+            (organizations_dir / "REGISTRY.csv").write_text("organization_id\nCORP-777\n", encoding="utf-8")
             hr_file = hr_dir / "pracownicy.csv"
-            hr_file.write_text("employee_id\\nHR-001\\n", encoding="utf-8")
+            hr_file.write_text("employee_id\nHR-001\n", encoding="utf-8")
 
             workspace = AgentManagerWorkspace.__new__(AgentManagerWorkspace)
             workspace.root_path = root
             first_signature = workspace._registry_source_signature()
 
-            hr_file.write_text("employee_id\\nHR-001\\nHR-002\\n", encoding="utf-8")
+            hr_file.write_text("employee_id\nHR-001\nHR-002\n", encoding="utf-8")
             second_signature = workspace._registry_source_signature()
 
             self.assertNotEqual(first_signature, second_signature)
@@ -257,9 +257,9 @@ class RegistrySourceRefreshTests(unittest.TestCase):
             society_dir.mkdir(parents=True)
             organizations_dir.mkdir(parents=True)
             first_hr_dir.mkdir(parents=True)
-            (society_dir / "agents.csv").write_text("agent_id\\nA-001\\n", encoding="utf-8")
-            (organizations_dir / "REGISTRY.csv").write_text("organization_id\\nCORP-001\\n", encoding="utf-8")
-            (first_hr_dir / "pracownicy.csv").write_text("employee_id\\nHR-001\\n", encoding="utf-8")
+            (society_dir / "agents.csv").write_text("agent_id\nA-001\n", encoding="utf-8")
+            (organizations_dir / "REGISTRY.csv").write_text("organization_id\nCORP-001\n", encoding="utf-8")
+            (first_hr_dir / "pracownicy.csv").write_text("employee_id\nHR-001\n", encoding="utf-8")
 
             workspace = AgentManagerWorkspace.__new__(AgentManagerWorkspace)
             workspace.root_path = root
@@ -267,7 +267,7 @@ class RegistrySourceRefreshTests(unittest.TestCase):
 
             second_hr_dir = root / "organizations/corporations/CORP-002/HR"
             second_hr_dir.mkdir(parents=True)
-            (second_hr_dir / "pracownicy.csv").write_text("employee_id\\nHR-002\\n", encoding="utf-8")
+            (second_hr_dir / "pracownicy.csv").write_text("employee_id\nHR-002\n", encoding="utf-8")
             second_signature = workspace._registry_source_signature()
 
             self.assertNotEqual(first_signature, second_signature)
