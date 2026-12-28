@@ -10,7 +10,7 @@ from .providers import ChatCompletionClient, ModelAssignments, ProviderError
 from .runtime import AgentRuntimeGateway, RuntimeGateError
 from .context_optimizer import (
     CORE_SYSTEM_PROMPT, MANUAL_CHAT_POLICY_PROMPT, LocalDocumentCache,
-    bounded_text, compact_history,
+    bounded_text, compact_history, load_shared_document_sources,
 )
 
 MAX_HISTORY_MESSAGES = 24
@@ -134,23 +134,24 @@ class ManualChatService:
         hr = self.gateway.report.hr_records.get(agent_row.get("hr_employee_id", ""), {})
         organization_id = agent_row.get("current_organization_id", "")
         organization = self.gateway.report.organizations.get(organization_id, {})
-        shared_parts = []
-        shared_paths = [
-            self.gateway.root / "organizations/corporations/AI-CORPO-000/Structure",
-            self.gateway.root / "organizations/corporations/AI-CORPO-000/Regulations.md",
-            self.gateway.root / "organizations/corporations/AI-CORPO-000/Procedures.md",
-        ]
-        if organization.get("profile_path"):
-            shared_paths.append(self.gateway.root / organization.get("profile_path", ""))
-        for path in shared_paths:
-            if path.is_file() and self.gateway.root in path.resolve().parents:
-                relative = path.relative_to(self.gateway.root).as_posix()
-                raw = path.read_text(encoding="utf-8")
-                excerpt = self.context_cache.compact_document(
-                    "organization:" + relative, raw, max_chars=5000
-                )
-                shared_parts.append(f"### {relative}\n{excerpt}")
-        shared_context = "\n\n".join(shared_parts)
+        shared_sources = load_shared_document_sources(
+            self.gateway.root, organization.get("profile_path")
+        )
+        retrieval_query = "\n".join([
+            user_text.strip(),
+            "\n".join(
+                str(item.get("content", ""))[-1200:]
+                for item in history[-4:]
+            ),
+            str(hr.get("role", "")),
+            str(hr.get("department", "")),
+        ])
+        shared_context = self.context_cache.retrieve_relevant_documents(
+            [("organization:" + path, content) for path, content in shared_sources],
+            retrieval_query,
+            max_chars=5000,
+            max_chunks=7,
+        )
         agent_prompt = (
             f"AGENT ID: {agent_id}\nORGANIZATION: {organization_id}\n"
             f"ROLE: {hr.get('role', '')}\nDEPARTMENT: {hr.get('department', '')}\n"
