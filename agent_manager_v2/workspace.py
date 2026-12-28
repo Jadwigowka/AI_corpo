@@ -18,6 +18,7 @@ from .github_snapshot import GitHubSnapshotReader
 from .authorization import AuthorizationPolicy
 from .domain_write_service import DomainWriteService
 from .write_api import DomainWritePlanner
+from .platform_audit import PlatformAuditor
 
 
 class AgentManagerWorkspace:
@@ -126,37 +127,87 @@ class AgentManagerWorkspace:
         self.log.pack(fill="x")
 
     def _build_domain_tab(self):
-        """Read-only GUI integration for the gated domain-write service."""
-        status = ttk.LabelFrame(self.domain_tab, text="Platforma zapisu domenowego", padding=10)
-        status.pack(fill="x")
-        ttk.Label(
-            status,
-            text="Panel połączony z GitHub Snapshot Reader i DomainWriteService. "
-                 "Odczyt i walidacja są dostępne; zapisy pozostają wyłączone.",
-            wraplength=1000,
-        ).pack(anchor="w")
-        self.domain_status = tk.StringVar(value="Status: nie sprawdzono połączenia")
-        ttk.Label(status, textvariable=self.domain_status).pack(anchor="w", pady=(8, 2))
-        controls = ttk.Frame(status)
-        controls.pack(fill="x", pady=(8, 0))
+        """Cross-domain Control Center. All world-changing controls remain gated."""
+        audit_frame = ttk.LabelFrame(self.domain_tab, text="AI Society — przegląd systemu", padding=8)
+        audit_frame.pack(fill="both", expand=True)
+        toolbar = ttk.Frame(audit_frame)
+        toolbar.pack(fill="x")
+        ttk.Button(toolbar, text="Uruchom pełny audyt platformy", command=self._run_platform_audit).pack(side="left")
+        self.platform_status = tk.StringVar(value="Audyt platformy: nie wykonano")
+        ttk.Label(toolbar, textvariable=self.platform_status).pack(side="left", padx=12)
+
+        columns = ("module", "status", "detail")
+        self.platform_tree = ttk.Treeview(audit_frame, columns=columns, show="headings", height=11)
+        self.platform_tree.heading("module", text="Moduł")
+        self.platform_tree.heading("status", text="Status")
+        self.platform_tree.heading("detail", text="Opis / ograniczenia")
+        self.platform_tree.column("module", width=210, minwidth=150)
+        self.platform_tree.column("status", width=190, minwidth=130)
+        self.platform_tree.column("detail", width=760, minwidth=300)
+        self.platform_tree.pack(fill="both", expand=True, pady=(8, 6))
+
+        self.platform_counts = tk.StringVar(value="Liczby rejestrów pojawią się po audycie.")
+        ttk.Label(audit_frame, textvariable=self.platform_counts, wraplength=1100).pack(anchor="w")
+        self.platform_errors = tk.Text(audit_frame, height=5, wrap="word", state="disabled")
+        self.platform_errors.pack(fill="x", pady=(6, 0))
+
+        github_frame = ttk.LabelFrame(self.domain_tab, text="Snapshot rejestrów na GitHub", padding=8)
+        github_frame.pack(fill="x", pady=(8, 0))
         ttk.Button(
-            controls,
-            text="Odczytaj i zweryfikuj rejestry",
+            github_frame,
+            text="Odczytaj i zweryfikuj rejestry GitHub",
             command=self._load_domain_snapshot,
         ).pack(side="left")
-        ttk.Label(controls, text="Zapisy: WYŁĄCZONE", foreground="#a33").pack(side="left", padx=14)
-
-        details = ttk.LabelFrame(self.domain_tab, text="Snapshot GitHub", padding=10)
-        details.pack(fill="both", expand=True, pady=10)
-        self.domain_snapshot_text = tk.Text(details, height=18, wrap="word", state="disabled")
-        self.domain_snapshot_text.pack(fill="both", expand=True)
+        self.domain_status = tk.StringVar(value="GitHub: nie sprawdzono")
+        ttk.Label(github_frame, textvariable=self.domain_status).pack(side="left", padx=12)
+        self.domain_snapshot_text = tk.Text(github_frame, height=6, wrap="word", state="disabled")
+        self.domain_snapshot_text.pack(fill="x", pady=(6, 0))
         ttk.Label(
             self.domain_tab,
-            text="Panel nie uruchamia agentów, nie zmienia HR/Society, nie otwiera naborów "
-                 "i nie wykonuje operacji finansowych. Włączenie zapisów wymaga osobnej decyzji "
-                 "oraz zaufanej konfiguracji uprawnień.",
-            wraplength=1000,
-        ).pack(anchor="w")
+            text="Panel jest na razie kontrolno-audytowy. Nie zapisuje aplikacji ani HR, "
+                 "nie zmienia zatrudnienia, nie aktywuje organizacji lub rządu, nie wykonuje "
+                 "transakcji i nie uruchamia agentów. Emisja SRT pozostaje zablokowana.",
+            wraplength=1100,
+        ).pack(anchor="w", pady=(6, 0))
+
+    def _run_platform_audit(self):
+        report = PlatformAuditor(self.root_path).run()
+        for item in self.platform_tree.get_children():
+            self.platform_tree.delete(item)
+        for module in report.modules:
+            self.platform_tree.insert(
+                "",
+                "end",
+                values=(module.label, module.status, module.detail),
+            )
+        counts = report.counts
+        self.platform_counts.set(
+            " | ".join(
+                f"{label}: {counts.get(key, 0)}"
+                for key, label in (
+                    ("agents", "Agenci"),
+                    ("organizations", "Organizacje"),
+                    ("hr_records", "HR"),
+                    ("applications", "Aplikacje"),
+                    ("recruitment_openings", "Nabory"),
+                )
+            )
+        )
+        self.platform_status.set(
+            "AUDYT OK — bez błędów" if report.ok
+            else f"AUDYT BŁĘDY — {len(report.errors)}"
+        )
+        messages = []
+        if report.errors:
+            messages.append("BŁĘDY:\n" + "\n".join("- " + item for item in report.errors))
+        if report.warnings:
+            messages.append("OSTRZEŻENIA:\n" + "\n".join("- " + item for item in report.warnings))
+        if not messages:
+            messages.append("Nie wykryto naruszeń sprawdzanych niezmienników.")
+        self.platform_errors.configure(state="normal")
+        self.platform_errors.delete("1.0", tk.END)
+        self.platform_errors.insert("1.0", "\n\n".join(messages))
+        self.platform_errors.configure(state="disabled")
 
     def _domain_components(self):
         load_env_file(self.root_path)
