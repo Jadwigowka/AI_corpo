@@ -93,10 +93,13 @@ def create_application(
     for value, label in (
         (item.agent_id, "agent_id"),
         (item.organization_id, "organization_id"),
-        (item.opening_id, "opening_id"),
         (item.position_id, "position_id"),
     ):
         _validate_id(value, label)
+    if item.opening_id:
+        _validate_id(item.opening_id, "opening_id")
+    if item.status == "SUBMITTED" and not item.opening_id:
+        raise DomainCommandError("SUBMITTED requires an opening_id.")
     if item.status not in {"DRAFT", "SUBMITTED"}:
         raise DomainCommandError("New applications may only be created as DRAFT or SUBMITTED.")
     if not item.position_title_snapshot.strip():
