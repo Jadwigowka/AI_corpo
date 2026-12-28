@@ -196,3 +196,240 @@ def validate_hired_employment_consistency(files: Mapping[str, str]) -> None:
             raise DomainValidationError(
                 f"HIRED application {application_id}: position occupancy does not match the hired employee."
             )
+
+
+
+def _index_unique(rows: list[dict[str, str]], key: str, label: str) -> dict[str, dict[str, str]]:
+    result = {}
+    for row in rows:
+        value = row.get(key, "").strip()
+        if not value or value in result:
+            raise DomainValidationError(f"{label}: empty or duplicate {key}.")
+        result[value] = row
+    return result
+
+
+def validate_no_unapproved_hire_transition(
+    before_files: Mapping[str, str],
+    proposed_files: Mapping[str, str],
+) -> None:
+    """Non-HIRE commands may not create, change or remove a HIRED application."""
+    before = _index_unique(
+        _read_csv(APPLICATIONS_PATH, before_files[APPLICATIONS_PATH], APPLICATION_FIELDS),
+        "application_id",
+        APPLICATIONS_PATH,
+    )
+    after = _index_unique(
+        _read_csv(APPLICATIONS_PATH, proposed_files[APPLICATIONS_PATH], APPLICATION_FIELDS),
+        "application_id",
+        APPLICATIONS_PATH,
+    )
+    for application_id, old_row in before.items():
+        new_row = after.get(application_id)
+        if old_row["status"] == "HIRED" and new_row != old_row:
+            raise DomainValidationError(
+                f"Application {application_id}: HIRED records can only be changed through an authorized employment workflow."
+            )
+    for application_id, new_row in after.items():
+        if new_row["status"] == "HIRED" and application_id not in before:
+            raise DomainValidationError(
+                f"Application {application_id}: a new HIRED record requires HIRE_AGENT."
+            )
+        old_row = before.get(application_id)
+        if old_row is not None and new_row["status"] == "HIRED" and old_row["status"] != "HIRED":
+            raise DomainValidationError(
+                f"Application {application_id}: transition to HIRED requires HIRE_AGENT."
+            )
+
+
+def validate_hire_transition(
+    before_files: Mapping[str, str],
+    proposed_files: Mapping[str, str],
+    *,
+    actor_id: str,
+    organization_id: str,
+) -> None:
+    """Validate that HIRE_AGENT performs exactly one accepted-to-hired transition and four coordinated changes."""
+    applications_path = APPLICATIONS_PATH
+    employees_path = f"organizations/corporations/{organization_id}/HR/pracownicy.csv"
+    positions_path = f"organizations/corporations/{organization_id}/HR/stanowiska.csv"
+    expected_paths = {
+        applications_path,
+        SOCIETY_REGISTRY_PATH,
+        employees_path,
+        positions_path,
+    }
+    if set(proposed_files) != expected_paths:
+        raise DomainValidationError(
+            "HIRE_AGENT must provide exactly the application, Society, HR employees and positions files."
+        )
+    for path in expected_paths:
+        if path not in before_files:
+            raise DomainValidationError(f"HIRE_AGENT snapshot is missing {path}.")
+
+    old_apps = _index_unique(
+        _read_csv(applications_path, before_files[applications_path], APPLICATION_FIELDS),
+        "application_id",
+        applications_path,
+    )
+    new_apps = _index_unique(
+        _read_csv(applications_path, proposed_files[applications_path], APPLICATION_FIELDS),
+        "application_id",
+        applications_path,
+    )
+    changed_apps = [
+        app_id for app_id in set(old_apps) | set(new_apps)
+        if old_apps.get(app_id) != new_apps.get(app_id)
+    ]
+    if len(changed_apps) != 1:
+        raise DomainValidationError("HIRE_AGENT must modify exactly one application.")
+    application_id = changed_apps[0]
+    old_app = old_apps.get(application_id)
+    new_app = new_apps.get(application_id)
+    if old_app is None or new_app is None:
+        raise DomainValidationError("HIRE_AGENT cannot create or delete an application.")
+    if old_app["status"] != "ACCEPTED_PENDING_HR" or new_app["status"] != "HIRED":
+        raise DomainValidationError("HIRE_AGENT must transition ACCEPTED_PENDING_HR to HIRED.")
+    if new_app["decision_by"] != actor_id:
+        raise DomainValidationError("HIRE_AGENT decision_by must match the authenticated actor.")
+    permitted_app_changes = {"status", "status_updated_at", "decision_by", "decision_note"}
+    changed_fields = {key for key in APPLICATION_FIELDS if old_app[key] != new_app[key]}
+    if changed_fields - permitted_app_changes:
+        raise DomainValidationError("HIRE_AGENT cannot alter the accepted application identity, offer or position.")
+    try:
+        approval_date = date.fromisoformat(new_app["status_updated_at"])
+        offer_expiry = date.fromisoformat(old_app["expires_at"])
+    except (TypeError, ValueError) as exc:
+        raise DomainValidationError("HIRE_AGENT requires valid approval and offer-expiry dates.") from exc
+    if offer_expiry < approval_date:
+        raise DomainValidationError("HIRE_AGENT cannot execute an expired offer.")
+    if old_app["organization_id"] != organization_id:
+        raise DomainValidationError("HIRE_AGENT application belongs to a different organization.")
+
+    old_agents = _index_unique(
+        _rows(SOCIETY_REGISTRY_PATH, before_files[SOCIETY_REGISTRY_PATH], SOCIETY_FIELDS),
+        "agent_id",
+        SOCIETY_REGISTRY_PATH,
+    )
+    new_agents = _index_unique(
+        _rows(SOCIETY_REGISTRY_PATH, proposed_files[SOCIETY_REGISTRY_PATH], SOCIETY_FIELDS),
+        "agent_id",
+        SOCIETY_REGISTRY_PATH,
+    )
+    changed_agents = [
+        agent_id for agent_id in set(old_agents) | set(new_agents)
+        if old_agents.get(agent_id) != new_agents.get(agent_id)
+    ]
+    agent_id = old_app["agent_id"]
+    if changed_agents != [agent_id] and set(changed_agents) != {agent_id}:
+        raise DomainValidationError("HIRE_AGENT must modify exactly the applicant's Society record.")
+    old_agent = old_agents.get(agent_id)
+    new_agent = new_agents.get(agent_id)
+    if old_agent is None or new_agent is None:
+        raise DomainValidationError("HIRE_AGENT applicant is missing from Society.")
+    if (
+        old_agent["social_status"] != "resident"
+        or old_agent["employment_status"] != "unemployed"
+        or old_agent["current_organization_id"]
+        or old_agent["pending_organization_id"]
+    ):
+        raise DomainValidationError("HIRE_AGENT applicant must be an unassigned unemployed resident.")
+    permitted_agent_changes = {
+        "hr_employee_id", "employment_status", "current_organization_id",
+        "pending_organization_id", "current_department", "current_role",
+        "manager_id", "source_reference",
+    }
+    agent_changes = {
+        key for key in SOCIETY_FIELDS if old_agent[key] != new_agent[key]
+    }
+    if agent_changes - permitted_agent_changes:
+        raise DomainValidationError("HIRE_AGENT cannot alter the applicant's identity, memory or runtime status.")
+    if (
+        new_agent["employment_status"] != "active_working_assignment"
+        or new_agent["current_organization_id"] != organization_id
+        or new_agent["pending_organization_id"]
+        or not new_agent["hr_employee_id"].strip()
+        or new_agent["hr_employee_id"] != (old_agent["hr_employee_id"].strip() or agent_id)
+    ):
+        raise DomainValidationError("HIRE_AGENT Society employment update is incomplete or inconsistent.")
+
+    old_hr_rows = _rows(employees_path, before_files[employees_path], HR_EMPLOYEE_FIELDS)
+    new_hr_rows = _rows(employees_path, proposed_files[employees_path], HR_EMPLOYEE_FIELDS)
+    old_hr = _index_unique(old_hr_rows, "employee_id", employees_path)
+    new_hr = _index_unique(new_hr_rows, "employee_id", employees_path)
+    if len(new_hr) != len(old_hr) + 1 or any(new_hr.get(key) != row for key, row in old_hr.items()):
+        raise DomainValidationError("HIRE_AGENT must append exactly one new HR employee and preserve existing HR rows.")
+    employee_id = new_agent["hr_employee_id"]
+    if employee_id in old_hr or employee_id not in new_hr:
+        raise DomainValidationError("HIRE_AGENT HR employee ID must be new and match Society.")
+    employee = new_hr[employee_id]
+    if (
+        employee["employment_status"] != "active_working_assignment"
+        or employee["verification_status"] != "employment_confirmed"
+        or employee["role"] != new_app["position_title_snapshot"]
+        or employee["role"] != new_agent["current_role"]
+        or employee["department"] != new_agent["current_department"]
+        or employee["manager_id"] != new_agent["manager_id"]
+        or not employee["department"]
+    ):
+        raise DomainValidationError("HIRE_AGENT new HR employee record does not match Society and the application.")
+    manager_id = employee["manager_id"]
+    if manager_id == employee_id:
+        raise DomainValidationError("An employee cannot manage themselves.")
+    if manager_id != "BOARD":
+        manager = old_hr.get(manager_id)
+        if manager is None or manager["employment_status"] not in {
+            "active_working_assignment", "role_recorded_launch_unverified"
+        }:
+            raise DomainValidationError("HIRE_AGENT manager must have an active HR assignment.")
+    try:
+        employment_start = date.fromisoformat(employee["start_date"])
+    except (TypeError, ValueError) as exc:
+        raise DomainValidationError("HIRE_AGENT requires a valid HR start_date.") from exc
+    if employment_start < approval_date:
+        raise DomainValidationError("HIRE_AGENT start_date cannot precede approval.")
+
+    old_positions = _rows(positions_path, before_files[positions_path], HR_POSITION_FIELDS)
+    new_positions = _rows(positions_path, proposed_files[positions_path], HR_POSITION_FIELDS)
+    old_position_map = _index_unique(old_positions, "position_id", positions_path)
+    new_position_map = _index_unique(new_positions, "position_id", positions_path)
+    changed_positions = [
+        position_id for position_id in set(old_position_map) | set(new_position_map)
+        if old_position_map.get(position_id) != new_position_map.get(position_id)
+    ]
+    position_id = old_app["position_id"]
+    if set(changed_positions) != {position_id}:
+        raise DomainValidationError("HIRE_AGENT must update exactly the position assigned to the applicant.")
+    old_position = old_position_map.get(position_id)
+    new_position = new_position_map.get(position_id)
+    if old_position is None or new_position is None:
+        raise DomainValidationError("HIRE_AGENT position cannot be created or deleted.")
+    permitted_position_changes = {"occupancy_status", "verification_status", "notes"}
+    position_changes = {
+        key for key in HR_POSITION_FIELDS
+        if old_position[key] != new_position[key]
+    }
+    if position_changes - permitted_position_changes:
+        raise DomainValidationError("HIRE_AGENT cannot change the approved position definition.")
+    if (
+        old_position["occupancy_status"].lower() != "vacant"
+        or new_position["occupancy_status"] != f"occupied:{employee_id}"
+        or new_position["verification_status"] != "employment_confirmed"
+        or new_position["role"] != employee["role"]
+        or new_position["department"] != employee["department"]
+    ):
+        raise DomainValidationError("HIRE_AGENT position occupancy must move from vacant to the new employee.")
+
+    if ORGANIZATIONS_REGISTRY_PATH not in before_files:
+        raise DomainValidationError("HIRE_AGENT organization registry snapshot is missing.")
+    organizations = _rows(
+        ORGANIZATIONS_REGISTRY_PATH,
+        before_files[ORGANIZATIONS_REGISTRY_PATH],
+        ORGANIZATION_FIELDS,
+    )
+    target_org = next(
+        (row for row in organizations if row["organization_id"] == organization_id),
+        None,
+    )
+    if target_org is None or target_org["type"] != "CORPORATION" or target_org["status"] not in {"EXISTING", "ACTIVE"}:
+        raise DomainValidationError("HIRE_AGENT target corporation must exist and be operationally registered.")
