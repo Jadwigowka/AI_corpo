@@ -65,6 +65,7 @@ class CommunicationTests(unittest.TestCase):
             {"agent_id": "AGENT-001", "current_organization_id": "ORG-001"},
             {"agent_id": "AGENT-002", "current_organization_id": "ORG-001"},
             {"agent_id": "AGENT-003", "current_organization_id": ""},
+            {"agent_id": "AGENT-004", "current_organization_id": "ORG-002"},
         ]
 
     def tearDown(self):
@@ -93,6 +94,13 @@ class CommunicationTests(unittest.TestCase):
         service.send("AGENT-001", None, "Notice", "Public notice", "PUBLIC", "PUBLIC")
         self.assertEqual(len(service.inbox("AGENT-002")), 1)
         self.assertEqual(len(service.inbox("AGENT-003")), 1)
+
+    def test_official_message_requires_organization_membership(self):
+        service = CommunicationService(self.root, self.agents, enabled=True)
+        sent = service.send("AGENT-001", ["AGENT-004"], "Formal notice", "Cross-organization message", "OFFICIAL")
+        self.assertEqual(sent["classification"], "ORGANIZATION")
+        with self.assertRaises(CommunicationError):
+            service.send("AGENT-003", ["AGENT-004"], "No authority", "No current organization", "OFFICIAL")
 
     def test_agent_mailbox_binds_sender_identity(self):
         service = CommunicationService(self.root, self.agents, enabled=True)
