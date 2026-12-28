@@ -5,10 +5,11 @@ from pathlib import Path
 
 from agent_manager_v2.communication import AgentMailbox, CommunicationError, CommunicationService
 from agent_manager_v2.registry import RegistryLoader
+from agent_manager_v2.runtime import AgentRuntimeGateway, RuntimeGateError
 
 
 class RegistryLoaderTests(unittest.TestCase):
-    def make_root(self, root: Path) -> None:
+    def make_root(self, root: Path, runtime_status: str = "not_verified") -> None:
         (root / "society/registry").mkdir(parents=True)
         (root / "organizations").mkdir()
         (root / "core").mkdir()
@@ -20,7 +21,7 @@ class RegistryLoaderTests(unittest.TestCase):
         (memory / "profil.json").write_text(json.dumps({"agent_id": "AGENT-001"}), encoding="utf-8")
         (root / "society/registry/agents.csv").write_text(
             "agent_id,hr_employee_id,employment_status,current_organization_id,pending_organization_id,runtime_status,memory_path\n"
-            "AGENT-001,FORMER-001,unemployed,,,,personal_memory/AGENT-001/\n",
+            f"AGENT-001,FORMER-001,unemployed,,,,{runtime_status},personal_memory/AGENT-001/\n",
             encoding="utf-8",
         )
         (root / "organizations/REGISTRY.csv").write_text(
@@ -124,6 +125,31 @@ class CommunicationTests(unittest.TestCase):
         service = CommunicationService(self.root, self.agents, enabled=True)
         with self.assertRaises(CommunicationError):
             service.send("AGENT-001", ["AGENT-002"], "Secret", "Do not store", classification="SECRET")
+
+
+class RuntimeGatewayTests(unittest.TestCase):
+    def test_unverified_agent_cannot_receive_runtime_context(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            RegistryLoaderTests().make_root(root)
+            report = RegistryLoader(root).load()
+            service = CommunicationService(root, report.agents, enabled=True)
+            gateway = AgentRuntimeGateway(root, report, service)
+            with self.assertRaises(RuntimeGateError):
+                gateway.build_context("AGENT-001")
+
+    def test_runtime_context_uses_authenticated_id_and_local_inbox(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            RegistryLoaderTests().make_root(root, runtime_status="verified")
+            report = RegistryLoader(root).load()
+            service = CommunicationService(root, report.agents, enabled=True)
+            service.send("AGENT-001", ["AGENT-001"], "Self test", "Local message", "PUBLIC", "PUBLIC")
+            gateway = AgentRuntimeGateway(root, report, service)
+            context = gateway.build_context("AGENT-001")
+            self.assertEqual(context.agent_id, "AGENT-001")
+            self.assertIn("osobowosc.md", context.memory)
+            self.assertEqual(len(context.inbox), 1)
 
 
 if __name__ == "__main__":
