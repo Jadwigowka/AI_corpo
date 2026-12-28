@@ -11,7 +11,10 @@ from agent_manager_v2.write_api import DomainCommand, DomainCommandType
 from agent_manager_v2.employment import (
     EmploymentCommandError,
     HireInput,
+    StartEmploymentInput,
+    build_employment_start_command,
     build_hire_command,
+    create_employment_start_proposal,
     create_hire_proposal,
 )
 from agent_manager_v2.employment_validation import (
@@ -245,6 +248,126 @@ class AtomicEmploymentTests(unittest.TestCase):
         self.assertEqual(applicant["runtime_status"], "not_verified")
         self.assertEqual(hired_employee["employment_status"], "active_working_assignment")
         self.assertEqual(position["occupancy_status"], "occupied:AGENT-0001")
+
+    def make_pending_hire_snapshot(self):
+        original = self.make_snapshot()
+        proposed = create_hire_proposal(original.files, hire_input())
+        files = dict(original.files)
+        files.update(proposed)
+        versions = {
+            "agent:AGENT-0001": "4" * 64,
+            f"employee:{ORG}:AGENT-0001": "5" * 64,
+            f"position:{ORG}:POS-0001": "6" * 64,
+        }
+        return DomainSnapshot(HEAD, files, versions)
+
+    def test_confirm_employment_start_updates_three_registers_without_starting_runtime(self):
+        snapshot = self.make_pending_hire_snapshot()
+        item = StartEmploymentInput(
+            agent_id="AGENT-0001",
+            organization_id=ORG,
+            effective_date="2026-12-29",
+            confirmed_by="MANAGER-1",
+            confirmation_reference="START-DEC-0001",
+        )
+        proposal = create_employment_start_proposal(snapshot.files, item)
+        self.assertEqual(set(proposal), {SOCIETY_REGISTRY_PATH, HR_PATH, POSITIONS_PATH})
+
+        complete = dict(snapshot.files)
+        complete.update(proposal)
+        validate_hired_employment_consistency(complete)
+
+        agent = next(
+            row for row in csv.DictReader(io.StringIO(proposal[SOCIETY_REGISTRY_PATH]))
+            if row["agent_id"] == "AGENT-0001"
+        )
+        employee = next(
+            row for row in csv.DictReader(io.StringIO(proposal[HR_PATH]))
+            if row["employee_id"] == "AGENT-0001"
+        )
+        position = next(csv.DictReader(io.StringIO(proposal[POSITIONS_PATH])))
+
+        self.assertEqual(agent["employment_status"], "active_working_assignment")
+        self.assertEqual(agent["current_organization_id"], ORG)
+        self.assertEqual(agent["pending_organization_id"], "")
+        self.assertEqual(agent["runtime_status"], "not_verified")
+        self.assertEqual(employee["verification_status"], "employment_confirmed")
+        self.assertIn("start_confirmation_reference=START-DEC-0001", employee["notes"])
+        self.assertEqual(position["occupancy_status"], "occupied:AGENT-0001")
+
+    def test_confirm_start_is_rejected_before_planned_start_date(self):
+        snapshot = self.make_pending_hire_snapshot()
+        item = StartEmploymentInput(
+            agent_id="AGENT-0001",
+            organization_id=ORG,
+            effective_date="2026-12-28",
+            confirmed_by="MANAGER-1",
+            confirmation_reference="START-TOO-EARLY",
+        )
+        with self.assertRaises(EmploymentCommandError):
+            create_employment_start_proposal(snapshot.files, item)
+
+    def test_start_confirmation_command_and_service_are_authorized_and_gated(self):
+        snapshot = self.make_pending_hire_snapshot()
+        authenticator = ActorAuthenticator("atomic-employment-test-secret-over-32-bytes")
+        actor = authenticator.authenticate("MANAGER-1", ORG)
+        item = StartEmploymentInput(
+            agent_id="AGENT-0001",
+            organization_id=ORG,
+            effective_date="2026-12-29",
+            confirmed_by="MANAGER-1",
+            confirmation_reference="START-DEC-0002",
+        )
+        command, proposal = build_employment_start_command(
+            snapshot, item, actor,
+            operation_id="OP-START-0001",
+            reason="Manager confirmed the employee's first working day.",
+        )
+        self.assertEqual(command.command_type.value, "CONFIRM_EMPLOYMENT_START")
+        self.assertEqual(len(DomainWritePlanner().build_plan(command, snapshot, proposal).changes), 3)
+
+        service = DomainWriteService(
+            planner=DomainWritePlanner(),
+            authorization=AuthorizationPolicy({
+                (ORG, "employment_start_confirm"): frozenset({"MANAGER-1"}),
+            }, authenticator),
+            adapter=GitHubDataAdapter(FakeTransport(), "Jadwigowka/AI_corpo", "main"),
+        )
+        prepared = service.prepare(actor, command, snapshot, proposal)
+        self.assertEqual(prepared.command_type.value, "CONFIRM_EMPLOYMENT_START")
+        with self.assertRaises(DomainWritesDisabled):
+            service.execute(
+                actor, command, snapshot, proposal,
+                timestamp="2026-12-29T08:00:00Z",
+            )
+
+    def test_start_confirmation_adapter_commits_three_registers_with_audit(self):
+        snapshot = self.make_pending_hire_snapshot()
+        authenticator = ActorAuthenticator("atomic-employment-test-secret-over-32-bytes")
+        actor = authenticator.authenticate("MANAGER-1", ORG)
+        item = StartEmploymentInput(
+            agent_id="AGENT-0001",
+            organization_id=ORG,
+            effective_date="2026-12-29",
+            confirmed_by="MANAGER-1",
+            confirmation_reference="START-DEC-0003",
+        )
+        command, proposal = build_employment_start_command(
+            snapshot, item, actor,
+            operation_id="OP-START-0002",
+            reason="Test one-commit start confirmation.",
+        )
+        plan = DomainWritePlanner().build_plan(command, snapshot, proposal)
+        transport = FakeTransport()
+        result = GitHubDataAdapter(
+            transport, "Jadwigowka/AI_corpo", "main"
+        ).commit(plan, operation_ledger='{"operation_id":"x"}\n', audit_log='{"event":"start"}\n')
+        self.assertEqual(
+            {entry["path"] for entry in transport.tree_entries},
+            {SOCIETY_REGISTRY_PATH, HR_PATH, POSITIONS_PATH,
+             "audit/DOMAIN_OPERATIONS.jsonl", "audit/DOMAIN_EVENTS.jsonl"},
+        )
+        self.assertEqual(result.commit_sha, transport.commit_sha)
 
     def test_hire_requires_accepted_pending_hr_application(self):
         files, _ = fixtures()
