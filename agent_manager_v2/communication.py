@@ -1,0 +1,160 @@
+from __future__ import annotations
+
+import fcntl
+import json
+import os
+import uuid
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+ALLOWED_TYPES = {"DIRECT", "INTERNAL", "OFFICIAL", "PUBLIC"}
+ALLOWED_CLASSIFICATIONS = {"PUBLIC", "ORGANIZATION", "PRIVATE"}
+MAX_SUBJECT = 180
+MAX_BODY = 12000
+
+
+class CommunicationError(ValueError):
+    pass
+
+
+class CommunicationService:
+    """Append-only local mailbox service.
+
+    Messages are deliberately stored outside GitHub. This is logical isolation
+    enforced by the manager, not OS-level encryption or protection from the host.
+    """
+
+    def __init__(self, root: Path, agents: list[dict[str, str]], enabled: bool = False):
+        self.root = Path(root).resolve()
+        self.agents = {row["agent_id"]: row for row in agents if row.get("agent_id")}
+        self.enabled = enabled
+        self.mailbox_dir = self.root / "agent_manager_data" / "communication"
+        self.mailbox_file = self.mailbox_dir / "messages.jsonl"
+
+    @staticmethod
+    def _organization(agent: dict[str, str]) -> str:
+        return (agent.get("current_organization_id") or "").strip()
+
+    def send(
+        self,
+        sender_id: str,
+        recipient_ids: list[str] | None,
+        subject: str,
+        body: str,
+        message_type: str = "DIRECT",
+        classification: str = "PRIVATE",
+        recipient_organization: str | None = None,
+        reply_to: str | None = None,
+    ) -> dict[str, Any]:
+        if not self.enabled:
+            raise CommunicationError("Communication is disabled. Enable it explicitly in the manager.")
+        if sender_id not in self.agents:
+            raise CommunicationError("Unknown sender ID.")
+        if message_type not in ALLOWED_TYPES:
+            raise CommunicationError("Unsupported message type.")
+        if classification not in ALLOWED_CLASSIFICATIONS:
+            raise CommunicationError("SECRET/CONFIDENTIAL data must not be stored in this mailbox.")
+        subject = subject.strip()
+        body = body.strip()
+        if not subject or len(subject) > MAX_SUBJECT:
+            raise CommunicationError(f"Subject must contain 1-{MAX_SUBJECT} characters.")
+        if not body or len(body) > MAX_BODY:
+            raise CommunicationError(f"Body must contain 1-{MAX_BODY} characters.")
+        if any(secret in body.lower() for secret in ("api_key=", "bearer ", "password=", "token=")):
+            raise CommunicationError("The message appears to contain a credential. Do not send secrets.")
+
+        sender = self.agents[sender_id]
+        recipients = sorted(set(recipient_ids or []))
+        if message_type == "PUBLIC":
+            if recipients or recipient_organization:
+                raise CommunicationError("PUBLIC messages do not take explicit recipients.")
+            classification = "PUBLIC"
+            recipients = sorted(self.agents)
+        elif message_type == "INTERNAL":
+            organization = self._organization(sender)
+            if not organization:
+                raise CommunicationError("An agent without a current organization cannot send INTERNAL messages.")
+            if recipient_organization and recipient_organization != organization:
+                raise CommunicationError("INTERNAL messages cannot cross organization boundaries.")
+            if recipients:
+                for recipient_id in recipients:
+                    recipient = self.agents.get(recipient_id)
+                    if not recipient or self._organization(recipient) != organization:
+                        raise CommunicationError("Every INTERNAL recipient must belong to the sender's current organization.")
+            else:
+                recipients = sorted(
+                    agent_id for agent_id, agent in self.agents.items()
+                    if self._organization(agent) == organization and agent_id != sender_id
+                )
+            recipient_organization = organization
+            classification = "ORGANIZATION"
+        else:
+            if not recipients:
+                raise CommunicationError("At least one recipient is required.")
+            unknown = [item for item in recipients if item not in self.agents]
+            if unknown:
+                raise CommunicationError("Unknown recipient IDs: " + ", ".join(unknown))
+            if sender_id in recipients:
+                raise CommunicationError("A sender cannot address a message to itself.")
+            if message_type == "DIRECT":
+                classification = "PRIVATE"
+            elif message_type == "OFFICIAL":
+                classification = "ORGANIZATION" if self._organization(sender) else "PRIVATE"
+
+        message = {
+            "message_id": str(uuid.uuid4()),
+            "thread_id": reply_to or str(uuid.uuid4()),
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+            "sender_id": sender_id,
+            "sender_organization": self._organization(sender) or None,
+            "recipient_ids": recipients,
+            "recipient_organization": recipient_organization,
+            "type": message_type,
+            "subject": subject,
+            "body": body,
+            "classification": classification,
+            "status": "SENT",
+            "reply_to": reply_to,
+            "attachments": [],
+        }
+        self.mailbox_dir.mkdir(parents=True, exist_ok=True)
+        with self.mailbox_file.open("a", encoding="utf-8") as stream:
+            fcntl.flock(stream.fileno(), fcntl.LOCK_EX)
+            stream.write(json.dumps(message, ensure_ascii=False) + "\n")
+            stream.flush()
+            os.fsync(stream.fileno())
+            fcntl.flock(stream.fileno(), fcntl.LOCK_UN)
+        return message
+
+    def inbox(self, agent_id: str) -> list[dict[str, Any]]:
+        if agent_id not in self.agents:
+            raise CommunicationError("Unknown recipient ID.")
+        if not self.mailbox_file.exists():
+            return []
+        messages: list[dict[str, Any]] = []
+        with self.mailbox_file.open("r", encoding="utf-8") as stream:
+            for line in stream:
+                try:
+                    message = json.loads(line)
+                except json.JSONDecodeError:
+                    continue
+                if agent_id in message.get("recipient_ids", []):
+                    messages.append(message)
+        return messages
+
+    def sent(self, agent_id: str) -> list[dict[str, Any]]:
+        if agent_id not in self.agents:
+            raise CommunicationError("Unknown sender ID.")
+        if not self.mailbox_file.exists():
+            return []
+        result = []
+        with self.mailbox_file.open("r", encoding="utf-8") as stream:
+            for line in stream:
+                try:
+                    message = json.loads(line)
+                except json.JSONDecodeError:
+                    continue
+                if message.get("sender_id") == agent_id:
+                    result.append(message)
+        return result
