@@ -368,14 +368,18 @@ class UnemployedPlacementTests(unittest.TestCase):
             workspace.tree.roots,
             ["unit::corporations", unemployed_group, "unit::government"],
         )
+        department_node = "unit::unemployed::department::Engineering"
+        role_node = f"{department_node}::role::Programmer"
         self.assertEqual(
-            workspace.tree.nodes["UNEMPLOYED-001"]["parent"],
+            workspace.tree.nodes[department_node]["parent"],
             unemployed_group,
         )
-        self.assertEqual(
-            workspace.tree.get_children(unemployed_group),
-            ["UNEMPLOYED-001"],
-        )
+        self.assertEqual(workspace.tree.nodes[role_node]["parent"], department_node)
+        self.assertEqual(workspace.tree.nodes["UNEMPLOYED-001"]["parent"], role_node)
+        self.assertEqual(workspace.tree.get_children(unemployed_group), [department_node])
+        self.assertEqual(workspace.tree.get_children(department_node), [role_node])
+        self.assertEqual(workspace.tree.get_children(role_node), ["UNEMPLOYED-001"])
+        self.assertEqual(workspace._selected_candidates() if not hasattr(workspace.tree, "selection") else [], [])
         self.assertEqual(workspace.tree.nodes[unemployed_group]["text"], "Bezrobotni")
         self.assertEqual(
             workspace.tree.nodes["unit::government"]["text"],
@@ -388,6 +392,34 @@ class UnemployedPlacementTests(unittest.TestCase):
         self.assertEqual(
             workspace.tree.nodes["unit::government::executive::prime-minister::cabinet"]["text"],
             "Rada Ministrów",
+        )
+
+
+class UnemployedRoleGroupingTests(unittest.TestCase):
+    def test_legacy_candidate_fields_are_interpreted_as_department_and_role(self):
+        self.assertEqual(
+            AgentManagerWorkspace._unemployed_interest({
+                "manager_id": "Operations-1",
+                "career_interest_department": "Assistant",
+            }),
+            ("Operations-1", "Assistant"),
+        )
+
+    def test_preferred_department_and_role_override_career_interest(self):
+        self.assertEqual(
+            AgentManagerWorkspace._unemployed_interest({
+                "career_interest_department": "Technical",
+                "career_interest_role": "Programmer",
+                "preferred_department": "Finance",
+                "preferred_role": "Analyst",
+            }),
+            ("Finance", "Analyst"),
+        )
+
+    def test_missing_preferences_are_placed_in_explicit_unknown_groups(self):
+        self.assertEqual(
+            AgentManagerWorkspace._unemployed_interest({}),
+            ("Dział nieokreślony", "Stanowisko nieokreślone"),
         )
 
 
