@@ -94,7 +94,7 @@ OPS3-MID2-LOW2-WORK4,Operations-3,Worker,1,vacant,not_filled,Structure; HR recru
 OPS3-MID2-LOW2-WORK5,Operations-3,Worker,1,vacant,not_filled,Structure; HR recruitment batch 2026-12-28,Brak przypisanej osoby. Rejestr agentów społeczeństwa nie oznacza kandydatury do tego stanowiska.
 SPECIAL-HLE,Specialist Divisions,High Level Executive,1,vacant,not_filled,Structure; HR recruitment batch 2026-12-28,Brak przypisanej osoby. Rejestr agentów społeczeństwa nie oznacza kandydatury do tego stanowiska.
 HR-ASSIST,HR,Assistant,1,vacant,not_filled,Structure; HR recruitment batch 2026-12-28,Brak przypisanej osoby. Rejestr agentów społeczeństwa nie oznacza kandydatury do tego stanowiska.
-HR-LOW,HR,Low Level Executive,1,obsadzone_wstepnie:GPT-6-HR-001,do_potwierdzenia,Structure; HR recruitment batch 2026-12-28,Obecny HR Manager jest tymczasowo przypisany do kierowniczego miejsca HR; wymaga formalnego potwierdzenia zakresu. Brak nowych kandydatów — miejsce wstępnie obsadzone.
+HR-LOW,HR,Low Level Executive,1,vacant,not_filled,Structure; HR recruitment batch 2026-12-28,Stanowisko pozostaje wolne; GPT-6-HR-001 zajmuje odrębne stanowisko HR-MANAGER.
 HR-WORK1,HR,Worker,1,vacant,not_filled,Structure; HR recruitment batch 2026-12-28,Brak przypisanej osoby. Rejestr agentów społeczeństwa nie oznacza kandydatury do tego stanowiska.
 HR-WORK2,HR,Worker,1,vacant,not_filled,Structure; HR recruitment batch 2026-12-28,Brak przypisanej osoby. Rejestr agentów społeczeństwa nie oznacza kandydatury do tego stanowiska.
 HR-WORK3,HR,Worker,1,vacant,not_filled,Structure; HR recruitment batch 2026-12-28,Brak przypisanej osoby. Rejestr agentów społeczeństwa nie oznacza kandydatury do tego stanowiska.
@@ -121,3 +121,5 @@ Legal-WORK2,Legal,Worker,1,vacant,not_filled,Structure; HR recruitment batch 202
 Legal-WORK3,Legal,Worker,1,vacant,not_filled,Structure; HR recruitment batch 2026-12-28,Brak przypisanej osoby. Rejestr agentów społeczeństwa nie oznacza kandydatury do tego stanowiska.
 Legal-WORK4,Legal,Worker,1,vacant,not_filled,Structure; HR recruitment batch 2026-12-28,Brak przypisanej osoby. Rejestr agentów społeczeństwa nie oznacza kandydatury do tego stanowiska.
 Legal-WORK5,Legal,Worker,1,vacant,not_filled,Structure; HR recruitment batch 2026-12-28,Brak przypisanej osoby. Rejestr agentów społeczeństwa nie oznacza kandydatury do tego stanowiska.
+EXEC-CEO,Executive,Chief Executive Officer (AI role),1,occupied:GPT-6-CEO-001,owner_approved,Owner appointment approval 2026-12-29,Formal CEO appointment approved; start date not supplied.
+HR-MANAGER,HR,HR Manager,1,occupied:GPT-6-HR-001,owner_approved,Owner appointment approval 2026-12-29,Formal HR Manager appointment approved; start date not supplied.
