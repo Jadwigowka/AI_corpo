@@ -363,6 +363,11 @@ def validate_hire_transition(
     if employee_id in old_hr or employee_id not in new_hr:
         raise DomainValidationError("HIRE_AGENT HR employee ID must be new and match Society.")
     employee = new_hr[employee_id]
+    for path, csv_content in before_files.items():
+        if path.startswith("organizations/corporations/") and path.endswith("/HR/pracownicy.csv"):
+            organization_employees = _rows(path, csv_content, HR_EMPLOYEE_FIELDS)
+            if path != employees_path and any(row["employee_id"] == employee_id for row in organization_employees):
+                raise DomainValidationError("HIRE_AGENT employee ID already exists in another corporation.")
     if (
         employee["employment_status"] != "active_working_assignment"
         or employee["verification_status"] != "employment_confirmed"
