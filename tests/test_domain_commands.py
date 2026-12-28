@@ -36,6 +36,18 @@ class DomainCommandTests(unittest.TestCase):
         self.assertEqual(rows[0]["status"], "DRAFT")
         self.assertEqual(rows[0]["approved_by"], "")
 
+    def test_create_draft_application_without_selected_opening(self):
+        item = ApplicationInput(
+            "APP-001", "AGENT-001", "AI-CORPO-000", "",
+            "POS-001", "Engineer", "DRAFT",
+        )
+        result = create_application(
+            APP_EMPTY, OPEN_EMPTY, item, applicant_employment_status="unemployed",
+        )
+        row = next(csv.DictReader(io.StringIO(result)))
+        self.assertEqual(row["status"], "DRAFT")
+        self.assertEqual(row["opening_id"], "")
+
     def test_opening_cannot_start_open_without_approval(self):
         with self.assertRaises(DomainCommandError):
             create_recruitment_opening(
