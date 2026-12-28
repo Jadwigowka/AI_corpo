@@ -50,15 +50,18 @@ The domain write platform is implemented as a gated foundation. It supports plan
 
 - `write_api.py`: immutable command/snapshot/plan models and strict command-to-path allowlists.
 - `authorization.py`: fail-closed permission checks; grants must be supplied by trusted local manager configuration and actor identity must be authenticated outside the command payload.
-- `domain_validation.py`: validates both canonical recruitment registries, status values, unique IDs, opening approval metadata, duplicate open positions and application-to-opening consistency.
+- `domain_validation.py`: validates both canonical recruitment registries, including DRAFT openings, status values, unique IDs, opening approval metadata, duplicate open positions and application-to-opening consistency.
+- `domain_commands.py`: pure proposal builders for application creation, recruitment creation, and allowed status transitions. They return proposed CSV text only; every proposal must still pass authorization, planning and full-snapshot validation before a future write.
 - `operation_ledger.py`: append-only operation records with deterministic hashes and duplicate-operation protection.
 - `github_snapshot.py`: reads one commit tree and derives record versions from canonical CSV rows.
 - `github_data_adapter.py`: writes domain data, operation ledger and audit event in one Git Data API commit; branch updates are non-force, conflicts fail closed, and file/commit payloads have size limits.
 - `domain_write_service.py`: coordinates authorization, planning, validation, idempotency and the single-commit adapter.
 - `backup_restore.py`: builds checksummed text snapshots and restores only into an empty destination.
 - `tests/test_domain_write_platform.py`: tests these safety boundaries with temporary directories and a fake GitHub transport.
+- `platform_audit.py`: read-only cross-domain audit of module states, registry counts, required policy files and global safety invariants.
+- `tests/test_platform_audit.py` and `tests/test_domain_commands.py`: test platform safety checks and recruitment proposal transitions.
 
-The Tkinter Control Center now includes a **Rejestry i operacje** tab. It constructs the snapshot reader, GitHub adapter and `DomainWriteService` using the local runtime token, then offers a read-only snapshot fetch and full-registry validation. The GUI displays the commit SHA, application/opening counts and validation result. It does not expose a write action. The service is always created with `writes_enabled=False` and an empty trusted-grant set; a successful read does not authorize or perform a write.
+The Tkinter Control Center now includes a **Rejestry i operacje** tab with a cross-domain module dashboard, registry counters, safety-invariant audit and optional GitHub snapshot validation. The CLI also supports `python -m agent_manager_v2 --platform-audit`. `platform_audit.py` is read-only and reports Core, Organizations, Society/HR, Recruitment, Government, Economy, Banking, Politics, Communication, Shared Memory and Audit. It fails the audit if required global safety invariants are changed. The GUI does not expose a write action. The service is always created with `writes_enabled=False` and an empty trusted-grant set; a successful read does not authorize or perform a write.
 
 **Writes remain disabled by default** (`writes_enabled=False`). The implementation does not enable HR or Society employment writes, agent execution, organization activation, government operations, banking, finance or SRT issuance. No live GitHub write has been performed by this service. A caller must explicitly supply authenticated identity, trusted grants, a runtime token and an enabled service; the repository configuration remains STOPPED.
 
@@ -75,6 +78,7 @@ Or:
 ```bash
 python -m agent_manager_v2 --gui --enable-communication
 python -m agent_manager_v2 --audit
+python -m agent_manager_v2 --platform-audit
 python -m agent_manager_v2 --dry-run
 python -m unittest discover -s tests -v
 ```
