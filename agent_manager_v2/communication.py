@@ -36,6 +36,25 @@ class CommunicationService:
     def _organization(agent: dict[str, str]) -> str:
         return (agent.get("current_organization_id") or "").strip()
 
+    def _reply_thread(self, sender_id: str, reply_to: str | None) -> str | None:
+        if not reply_to:
+            return None
+        if not self.mailbox_file.is_file():
+            raise CommunicationError("The message being replied to does not exist.")
+        with self.mailbox_file.open("r", encoding="utf-8") as stream:
+            for line in stream:
+                try:
+                    original = json.loads(line)
+                except json.JSONDecodeError:
+                    continue
+                if original.get("message_id") != reply_to:
+                    continue
+                allowed = sender_id == original.get("sender_id") or sender_id in original.get("recipient_ids", [])
+                if not allowed:
+                    raise CommunicationError("Only the original sender or a recipient may reply to this message.")
+                return original.get("thread_id") or original.get("message_id")
+        raise CommunicationError("The message being replied to does not exist.")
+
     def send(
         self,
         sender_id: str,
@@ -102,9 +121,10 @@ class CommunicationService:
             elif message_type == "OFFICIAL":
                 classification = "ORGANIZATION" if self._organization(sender) else "PRIVATE"
 
+        thread_id = self._reply_thread(sender_id, reply_to) if reply_to else str(uuid.uuid4())
         message = {
             "message_id": str(uuid.uuid4()),
-            "thread_id": reply_to or str(uuid.uuid4()),
+            "thread_id": thread_id,
             "timestamp": datetime.now(timezone.utc).isoformat(),
             "sender_id": sender_id,
             "sender_organization": self._organization(sender) or None,
