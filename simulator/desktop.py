@@ -59,12 +59,14 @@ class CompanySimulationWindow:
         project_tab = ttk.Frame(tabs, padding=8)
         resource_tab = ttk.Frame(tabs, padding=8)
         product_tab = ttk.Frame(tabs, padding=8)
+        production_tab = ttk.Frame(tabs, padding=8)
         alerts_tab = ttk.Frame(tabs, padding=8)
         tabs.add(company_tab, text="Firmy i zatrudnienie")
         tabs.add(work_tab, text="Zadania firmowe")
         tabs.add(project_tab, text="Projekty")
         tabs.add(resource_tab, text="Zasoby")
         tabs.add(product_tab, text="Produkty i usługi")
+        tabs.add(production_tab, text="Produkcja")
         tabs.add(alerts_tab, text="Alerty")
 
         self.company_tree = ttk.Treeview(
@@ -242,12 +244,13 @@ class CompanySimulationWindow:
         product_toolbar.pack(fill="x", pady=(0, 6))
         ttk.Button(product_toolbar, text="Nowy produkt / usługa", command=self.create_product).pack(side="left", padx=(0, 4))
         ttk.Button(product_toolbar, text="Status produktu", command=self.change_product_status).pack(side="left", padx=4)
+        ttk.Button(product_toolbar, text="Ustaw recepturę", command=self.set_product_recipe).pack(side="left", padx=4)
 
         product_frame = ttk.LabelFrame(product_tab, text="Katalog produktów i usług", padding=4)
         product_frame.pack(fill="both", expand=True)
         self.product_tree = ttk.Treeview(
             product_frame,
-            columns=("id", "organization", "name", "type", "status", "project", "version"),
+            columns=("id", "organization", "name", "type", "status", "project", "version", "stock", "recipe"),
             show="headings",
             height=16,
         )
@@ -259,6 +262,8 @@ class CompanySimulationWindow:
             "status": ("Status", 120),
             "project": ("Projekt", 160),
             "version": ("Wersja", 80),
+            "stock": ("Stan", 70),
+            "recipe": ("Receptura", 85),
         }
         for column, (heading, width) in product_columns.items():
             self.product_tree.heading(column, text=heading)
@@ -267,6 +272,38 @@ class CompanySimulationWindow:
         self.product_tree.configure(yscrollcommand=product_scroll.set)
         self.product_tree.pack(side="left", fill="both", expand=True)
         product_scroll.pack(side="right", fill="y")
+
+        production_toolbar = ttk.Frame(production_tab)
+        production_toolbar.pack(fill="x", pady=(0, 6))
+        ttk.Button(production_toolbar, text="Nowe zlecenie", command=self.create_production_order).pack(side="left", padx=(0, 4))
+        ttk.Button(production_toolbar, text="Rozpocznij", command=self.start_production_order).pack(side="left", padx=4)
+        ttk.Button(production_toolbar, text="Ukończ / przyjmij", command=self.complete_production_order).pack(side="left", padx=4)
+        ttk.Button(production_toolbar, text="Anuluj", command=self.cancel_production_order).pack(side="left", padx=4)
+
+        production_frame = ttk.LabelFrame(production_tab, text="Zlecenia produkcyjne", padding=4)
+        production_frame.pack(fill="both", expand=True)
+        self.production_tree = ttk.Treeview(
+            production_frame,
+            columns=("id", "product", "quantity", "status", "recipe", "project", "created"),
+            show="headings",
+            height=16,
+        )
+        production_columns = {
+            "id": ("Zlecenie", 180),
+            "product": ("Produkt", 220),
+            "quantity": ("Ilość", 80),
+            "status": ("Status", 120),
+            "recipe": ("Wersja receptury", 120),
+            "project": ("Projekt", 170),
+            "created": ("Utworzono UTC", 170),
+        }
+        for column, (heading, width) in production_columns.items():
+            self.production_tree.heading(column, text=heading)
+            self.production_tree.column(column, width=width, minwidth=55, anchor="w")
+        production_scroll = ttk.Scrollbar(production_frame, orient="vertical", command=self.production_tree.yview)
+        self.production_tree.configure(yscrollcommand=production_scroll.set)
+        self.production_tree.pack(side="left", fill="both", expand=True)
+        production_scroll.pack(side="right", fill="y")
 
         alert_frame = ttk.LabelFrame(alerts_tab, text="Bieżące alerty operacyjne", padding=4)
         alert_frame.pack(fill="both", expand=True)
@@ -433,6 +470,25 @@ class CompanySimulationWindow:
                         product["status"],
                         product.get("project_id") or "—",
                         product["version"],
+                        product.get("stock_quantity", 0),
+                        product.get("recipe_version", 0),
+                    ),
+                )
+            for item in self.production_tree.get_children():
+                self.production_tree.delete(item)
+            for order in self.company.list_production_orders():
+                self.production_tree.insert(
+                    "",
+                    "end",
+                    iid=order["production_order_id"],
+                    values=(
+                        order["production_order_id"],
+                        order["product_name"],
+                        order["quantity"],
+                        order["status"],
+                        order["recipe_version"],
+                        order.get("project_id") or "—",
+                        order["created_at"],
                     ),
                 )
             totals = report["totals"]
@@ -448,6 +504,169 @@ class CompanySimulationWindow:
             )
         except (SimulationError, IntegrityError, OSError, ValueError) as exc:
             messagebox.showerror("Błąd symulatora", str(exc), parent=self.window)
+
+    def _selected_production_order_id(self) -> str | None:
+        selection = self.production_tree.selection()
+        return selection[0] if selection else None
+
+    def set_product_recipe(self) -> None:
+        product_id = self._selected_product_id()
+        if not product_id:
+            messagebox.showwarning("Wybór produktu", "Najpierw wybierz produkt fizyczny.", parent=self.window)
+            return
+        product = self.company._get_product(product_id)
+        if product["product_type"] != "PHYSICAL_PRODUCT":
+            messagebox.showwarning(
+                "Receptura niedostępna",
+                "Receptury materiałowe są obecnie dostępne wyłącznie dla produktów fizycznych.",
+                parent=self.window,
+            )
+            return
+        resources = self.company.list_resources(product["organization_id"])
+        if not resources:
+            messagebox.showwarning("Brak zasobów", "Najpierw zarejestruj zasoby firmy.", parent=self.window)
+            return
+        existing = self.company.get_product_recipe(product_id)
+        components = list(existing["components"]) if existing else []
+        while True:
+            choices = "\n".join(
+                f"{item['resource_id']} — {item['name']} ({item['available']} {item['unit']} dostępne)"
+                for item in resources
+            )
+            resource_id = simpledialog.askstring(
+                "Receptura produktu",
+                "Podaj ID zasobu, który ma wejść do jednej sztuki produktu:\n" + choices,
+                parent=self.window,
+            )
+            if not resource_id:
+                break
+            quantity = simpledialog.askinteger(
+                "Receptura produktu",
+                "Ilość tego zasobu na jedną sztukę produktu:",
+                minvalue=1,
+                parent=self.window,
+            )
+            if quantity is None:
+                break
+            components = [
+                item for item in components
+                if item["resource_id"] != resource_id.strip()
+            ]
+            components.append({
+                "resource_id": resource_id.strip(),
+                "quantity_per_unit": quantity,
+            })
+            if not messagebox.askyesno(
+                "Receptura produktu",
+                "Dodać kolejny składnik?",
+                parent=self.window,
+            ):
+                break
+        if not components:
+            return
+        try:
+            recipe = self.company.set_product_recipe(product_id, components)
+            self.refresh()
+            messagebox.showinfo(
+                "Receptura zapisana",
+                f"Zapisano wersję receptury {recipe['version']} z {len(recipe['components'])} składnikami.",
+                parent=self.window,
+            )
+        except SimulationError as exc:
+            messagebox.showerror("Nie zapisano receptury", str(exc), parent=self.window)
+
+    def create_production_order(self) -> None:
+        product_id = self._selected_product_id()
+        if not product_id:
+            messagebox.showwarning("Wybór produktu", "Wybierz produkt, który chcesz wytworzyć.", parent=self.window)
+            return
+        quantity = simpledialog.askinteger(
+            "Nowe zlecenie produkcyjne",
+            "Ile sztuk wyprodukować?",
+            minvalue=1,
+            parent=self.window,
+        )
+        if quantity is None:
+            return
+        project_id = simpledialog.askstring(
+            "Nowe zlecenie produkcyjne",
+            "ID aktywnego projektu (opcjonalnie):",
+            parent=self.window,
+        ) or ""
+        reason = simpledialog.askstring(
+            "Nowe zlecenie produkcyjne",
+            "Cel / uwagi do produkcji:",
+            parent=self.window,
+        ) or ""
+        try:
+            order = self.company.create_production_order(
+                product_id,
+                quantity,
+                project_id=project_id.strip() or None,
+                reason=reason,
+            )
+            self.refresh()
+            messagebox.showinfo(
+                "Zlecenie utworzone",
+                f"{order['production_order_id']} — zarezerwowano wszystkie materiały.",
+                parent=self.window,
+            )
+        except SimulationError as exc:
+            messagebox.showerror("Nie utworzono zlecenia", str(exc), parent=self.window)
+
+    def start_production_order(self) -> None:
+        order_id = self._selected_production_order_id()
+        if not order_id:
+            messagebox.showwarning("Wybór zlecenia", "Najpierw wybierz zlecenie produkcyjne.", parent=self.window)
+            return
+        try:
+            self.company.start_production_order(order_id)
+            self.refresh()
+        except SimulationError as exc:
+            messagebox.showerror("Nie rozpoczęto produkcji", str(exc), parent=self.window)
+
+    def complete_production_order(self) -> None:
+        order_id = self._selected_production_order_id()
+        if not order_id:
+            messagebox.showwarning("Wybór zlecenia", "Najpierw wybierz zlecenie produkcyjne.", parent=self.window)
+            return
+        if not messagebox.askyesno(
+            "Przyjęcie produkcji",
+            "Potwierdź ukończenie. Materiały zostaną zużyte, a ilość gotowego produktu zwiększona.",
+            parent=self.window,
+        ):
+            return
+        note = simpledialog.askstring(
+            "Przyjęcie produkcji",
+            "Notatka z kontroli jakości (opcjonalnie):",
+            parent=self.window,
+        ) or ""
+        try:
+            self.company.complete_production_order(
+                order_id,
+                result_note=note,
+            )
+            self.refresh()
+        except SimulationError as exc:
+            messagebox.showerror("Nie ukończono produkcji", str(exc), parent=self.window)
+
+    def cancel_production_order(self) -> None:
+        order_id = self._selected_production_order_id()
+        if not order_id:
+            messagebox.showwarning("Wybór zlecenia", "Najpierw wybierz zlecenie produkcyjne.", parent=self.window)
+            return
+        reason = simpledialog.askstring(
+            "Anulowanie produkcji",
+            "Powód anulowania:",
+            parent=self.window,
+        )
+        if not reason:
+            return
+        try:
+            self.company.cancel_production_order(order_id, reason)
+            self.refresh()
+        except SimulationError as exc:
+            messagebox.showerror("Nie anulowano produkcji", str(exc), parent=self.window)
 
     def _selected_product_id(self) -> str | None:
         selection = self.product_tree.selection()
