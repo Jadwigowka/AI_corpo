@@ -197,6 +197,8 @@ class AgentMailbox:
     def __init__(self, service: CommunicationService, authenticated_agent_id: str):
         if authenticated_agent_id not in service.agents:
             raise CommunicationError("Unknown authenticated agent ID.")
+        if service.agents[authenticated_agent_id].get("runtime_status", "").strip() != "verified":
+            raise CommunicationError("Agent identity is not runtime-verified; mailbox cannot be bound.")
         self.service = service
         self.agent_id = authenticated_agent_id
 
