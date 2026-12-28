@@ -151,6 +151,12 @@ class WorkspaceHierarchyIntegrationTests(unittest.TestCase):
                     "employment_status": "role_recorded_launch_unverified",
                 },
                 {
+                    "agent_id": "GPT-6-HR-001",
+                    "hr_employee_id": "GPT-6-HR-001",
+                    "current_organization_id": "AI-CORPO-000",
+                    "employment_status": "active_working_assignment",
+                },
+                {
                     "agent_id": "GPT-6-CAND-006",
                     "hr_employee_id": "CAND-006",
                     "pending_organization_id": "AI-CORPO-000",
@@ -186,6 +192,12 @@ class WorkspaceHierarchyIntegrationTests(unittest.TestCase):
                     "role": "Chief Executive Officer (AI role)",
                     "department": "Executive",
                     "manager_id": "Board",
+                    "_organization_id": "AI-CORPO-000",
+                },
+                "GPT-6-HR-001": {
+                    "role": "HR Manager (working assignment)",
+                    "department": "HR",
+                    "manager_id": "CEO-001",
                     "_organization_id": "AI-CORPO-000",
                 },
                 "CAND-006": {
@@ -233,6 +245,8 @@ class WorkspaceHierarchyIntegrationTests(unittest.TestCase):
         workspace._refresh()
 
         ceo_role = "org::AI-CORPO-000::team::Executive::role::Chief Executive Officer (AI role)::manager::Board"
+        hr_department = "org::AI-CORPO-000::team::HR"
+        hr_role = "org::AI-CORPO-000::team::HR::role::HR Manager (working assignment)::manager::CEO-001"
         technical_department = "org::AI-CORPO-000::team::Technical"
         technical_team_1 = f"{technical_department}::team::CAND-006"
         technical_team_2 = f"{technical_department}::team::CAND-007"
@@ -240,6 +254,10 @@ class WorkspaceHierarchyIntegrationTests(unittest.TestCase):
         programmer_role_2 = f"{technical_department}::role::Programmer::manager::CAND-007"
 
         self.assertTrue(workspace.tree.nodes[ceo_role]["open"])
+        self.assertEqual(workspace.tree.nodes[hr_department]["parent"], "GPT-6-CEO-001")
+        self.assertEqual(workspace.tree.nodes[hr_role]["parent"], hr_department)
+        self.assertEqual(workspace.tree.nodes["GPT-6-HR-001"]["parent"], hr_role)
+        self.assertNotEqual(workspace.tree.nodes[hr_department]["parent"], technical_department)
         self.assertEqual(workspace.tree.nodes[technical_department]["parent"], "GPT-6-CEO-001")
         self.assertEqual(workspace.tree.nodes[technical_team_1]["parent"], technical_department)
         self.assertEqual(workspace.tree.nodes[technical_team_2]["parent"], technical_department)
