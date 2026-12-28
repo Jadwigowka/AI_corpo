@@ -22,6 +22,14 @@ DATA_ROOT = ROOT / "agent_manager_data"
 ENV_FILE = ROOT / ".env"
 API_URL = "https://openrouter.ai/api/v1/chat/completions"
 DEFAULT_MODEL = "google/gemma-4-31b-it:free"
+
+PROVIDERS = {
+    "openrouter": {"label": "OpenRouter", "url": "https://openrouter.ai/api/v1/chat/completions", "key_env": "OPENROUTER_API_KEY", "default_model": DEFAULT_MODEL},
+    "alibaba": {"label": "Alibaba Qwen", "url": "https://dashscope-intl.aliyuncs.com/compatible-mode/v1/chat/completions", "key_env": "ALIBABA_API_KEY", "default_model": "qwen-plus"},
+    "groq": {"label": "Groq", "url": "https://api.groq.com/openai/v1/chat/completions", "key_env": "GROQ_API_KEY", "default_model": "llama-3.3-70b-versatile"},
+    "gemini": {"label": "Google Gemini", "url": "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions", "key_env": "GEMINI_API_KEY", "default_model": "gemini-2.5-flash"},
+}
+MODEL_ASSIGNMENTS_FILE = DATA_ROOT / "model_assignments.json"
 MAX_HISTORY_MESSAGES = 24
 
 
@@ -200,51 +208,81 @@ def save_history(employee: Employee, history: list[dict[str, str]]) -> None:
     temporary.replace(path)
 
 
-def ask_model(messages: list[dict[str, str]]) -> tuple[str, str]:
-    api_key = os.getenv("OPENROUTER_API_KEY", "").strip()
+
+def load_model_assignments() -> dict[str, Any]:
+    if not MODEL_ASSIGNMENTS_FILE.exists():
+        return {"default": {}, "departments": {}, "employees": {}}
+    try:
+        data = json.loads(MODEL_ASSIGNMENTS_FILE.read_text(encoding="utf-8"))
+        if not isinstance(data, dict):
+            raise ValueError("root must be an object")
+        data.setdefault("default", {})
+        data.setdefault("departments", {})
+        data.setdefault("employees", {})
+        return data
+    except (OSError, json.JSONDecodeError, ValueError):
+        return {"default": {}, "departments": {}, "employees": {}}
+
+
+def save_model_assignments(data: dict[str, Any]) -> None:
+    MODEL_ASSIGNMENTS_FILE.parent.mkdir(parents=True, exist_ok=True)
+    temporary = MODEL_ASSIGNMENTS_FILE.with_suffix(".tmp")
+    temporary.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+    temporary.replace(MODEL_ASSIGNMENTS_FILE)
+
+
+def resolve_model_config(employee_id: str | None = None) -> dict[str, str]:
+    assignments = load_model_assignments()
+    config = dict(assignments.get("default", {}))
+    if employee_id:
+        row = load_registry().get(employee_id, {})
+        department = row.get("department", "").strip()
+        config.update(assignments.get("departments", {}).get(department, {}))
+        config.update(assignments.get("employees", {}).get(employee_id, {}))
+    provider = config.get("provider", "openrouter")
+    if provider not in PROVIDERS:
+        provider = "openrouter"
+    model = config.get("model") or os.getenv("OPENROUTER_MODEL", PROVIDERS[provider]["default_model"])
+    return {"provider": provider, "model": model}
+
+
+def ask_model(messages: list[dict[str, str]], employee_id: str | None = None) -> tuple[str, str]:
+    config = resolve_model_config(employee_id)
+    provider = PROVIDERS[config["provider"]]
+    api_key = os.getenv(provider["key_env"], "").strip()
     if not api_key:
-        raise RuntimeError(
-            "Brak OPENROUTER_API_KEY. Utwórz plik .env na podstawie .env.example."
-        )
-
-    model = os.getenv("OPENROUTER_MODEL", DEFAULT_MODEL).strip()
+        raise RuntimeError(f"Brak {provider['key_env']}. Dodaj klucz do lokalnego pliku .env.")
+    model = config["model"]
     payload = json.dumps({
-        "model": model,
-        "messages": messages,
-        "temperature": 0.8,
-        "max_tokens": 1800,
+        "model": model, "messages": messages, "temperature": 0.8, "max_tokens": 1800,
     }).encode("utf-8")
-
-    request = urllib.request.Request(
-        API_URL,
-        data=payload,
-        headers={
-            "Authorization": f"Bearer {api_key}",
-            "Content-Type": "application/json",
-            "X-Title": "AI_corpo Agent Manager",
-        },
-        method="POST",
-    )
-
+    headers = {
+        "Authorization": f"Bearer {api_key}",
+        "Content-Type": "application/json",
+        "User-Agent": "AI-corpo-Agent-Manager",
+    }
+    if config["provider"] == "openrouter":
+        headers["X-Title"] = "AI_corpo Agent Manager"
+    request = urllib.request.Request(provider["url"], data=payload, headers=headers, method="POST")
     try:
         with urllib.request.urlopen(request, timeout=120) as response:
             result: dict[str, Any] = json.loads(response.read().decode("utf-8"))
     except urllib.error.HTTPError as error:
         details = error.read().decode("utf-8", errors="replace")
-        raise RuntimeError(f"OpenRouter HTTP {error.code}: {details[:1200]}") from error
+        raise RuntimeError(f"{provider['label']} HTTP {error.code}: {details[:1200]}") from error
     except urllib.error.URLError as error:
-        raise RuntimeError(f"Nie udało się połączyć z OpenRouter: {error.reason}") from error
+        raise RuntimeError(f"Nie udało się połączyć z {provider['label']}: {error.reason}") from error
     except TimeoutError as error:
-        raise RuntimeError("Przekroczono czas oczekiwania na odpowiedź API.") from error
-
+        raise RuntimeError(f"{provider['label']}: przekroczono czas oczekiwania na API.") from error
     try:
         answer = result["choices"][0]["message"]["content"]
     except (KeyError, IndexError, TypeError) as error:
-        raise RuntimeError(f"Nieoczekiwany format odpowiedzi API: {result}") from error
-
+        raise RuntimeError(f"{provider['label']} zwrócił nieoczekiwany format odpowiedzi: {str(result)[:1200]}") from error
+    if isinstance(answer, list):
+        answer = "".join(part.get("text", "") for part in answer if isinstance(part, dict))
     if not isinstance(answer, str) or not answer.strip():
-        raise RuntimeError("Model zwrócił pustą odpowiedź.")
-    return answer.strip(), str(result.get("model", model))
+        raise RuntimeError(f"{provider['label']} zwrócił pustą odpowiedź.")
+    return answer.strip(), f"{provider['label']} / {result.get('model', model)}"
 
 
 def chat_with_employee(employee: Employee, shared_context: str) -> None:
@@ -286,7 +324,7 @@ def chat_with_employee(employee: Employee, shared_context: str) -> None:
         messages = [{"role": "system", "content": system_prompt}, *history[-MAX_HISTORY_MESSAGES:]]
 
         try:
-            answer, actual_model = ask_model(messages)
+            answer, actual_model = ask_model(messages, employee.employee_id)
         except RuntimeError as error:
             history.pop()
             print(f"\nBŁĄD: {error}\n")
@@ -820,7 +858,7 @@ Wybierz zadanie odpowiednie dla stanowiska. Możesz poprawić kod, dokumentację
         *history[-MAX_HISTORY_MESSAGES:],
         {"role": "user", "content": task},
     ]
-    answer, model = ask_model(messages)
+    answer, model = ask_model(messages, employee.employee_id)
     answer = apply_agent_edits(employee, answer)
     history.extend([{"role": "user", "content": task}, {"role": "assistant", "content": answer}])
     save_history(employee, history)
@@ -832,9 +870,10 @@ Wybierz zadanie odpowiednie dla stanowiska. Możesz poprawić kod, dokumentację
     return answer, model
 
 
+
 def control_center() -> int:
     import tkinter as tk
-    from tkinter import ttk
+    from tkinter import messagebox, ttk
     load_env_file()
     cycle_interval_minutes = int(os.getenv("AGENT_CYCLE_INTERVAL_MINUTES", str(DEFAULT_CYCLE_INTERVAL_MINUTES)))
     employees = load_employees()
@@ -844,51 +883,62 @@ def control_center() -> int:
 
     app = tk.Tk()
     app.title("AI_corpo — Control Center")
-    app.geometry("1050x680")
-    app.minsize(800, 500)
+    app.geometry("1320x820")
+    app.minsize(1000, 650)
     events: queue.Queue = queue.Queue()
     stop_event = threading.Event()
     runner = None
+    assignments = load_model_assignments()
 
     top = ttk.Frame(app, padding=12)
     top.pack(fill="x")
     ttk.Label(top, text="AI_corpo CONTROL CENTER", font=("TkDefaultFont", 18, "bold")).pack(anchor="w")
-    ttk.Label(
-        top,
-        text=f"Model: {os.getenv('OPENROUTER_MODEL', DEFAULT_MODEL)} | "
-             f"Pracownicy: {len(employees)} | Cykl co {cycle_interval_minutes} min",
-    ).pack(anchor="w")
+    ttk.Label(top, text=f"Pracownicy dostępni: {len(employees)} | Cykl co {cycle_interval_minutes} min | Priorytet: pracownik → dział → domyślna").pack(anchor="w")
 
-    buttons = ttk.Frame(app, padding=12)
-    buttons.pack(fill="x")
-    start = ttk.Button(buttons, text="▶ START ALL")
-    stop = ttk.Button(buttons, text="■ STOP ALL", state="disabled")
-    start.pack(side="left")
-    stop.pack(side="left", padx=8)
-    ttk.Button(buttons, text="Zarządzaj kandydatami", command=lambda: manage_candidates_window(app)).pack(side="left", padx=8)
+    settings = ttk.LabelFrame(app, text="Dostawca i model — przypisanie API", padding=10)
+    settings.pack(fill="x", padx=12, pady=(0, 8))
+    provider_var = tk.StringVar(value="openrouter")
+    model_var = tk.StringVar(value=PROVIDERS["openrouter"]["default_model"])
+    departments = sorted({e.department for e in employees})
+    department_var = tk.StringVar(value=departments[0] if departments else "")
+    ttk.Label(settings, text="Dostawca").grid(row=0, column=0, sticky="w")
+    ttk.Combobox(settings, textvariable=provider_var, state="readonly", width=18, values=list(PROVIDERS)).grid(row=1, column=0, padx=(0, 10), sticky="ew")
+    ttk.Label(settings, text="Model — identyfikator od dostawcy").grid(row=0, column=1, sticky="w")
+    ttk.Entry(settings, textvariable=model_var, width=38).grid(row=1, column=1, padx=(0, 10), sticky="ew")
+    ttk.Label(settings, text="Dział").grid(row=0, column=2, sticky="w")
+    ttk.Combobox(settings, textvariable=department_var, state="readonly", width=22, values=departments).grid(row=1, column=2, padx=(0, 10), sticky="ew")
+    settings.columnconfigure(1, weight=1)
 
     split = ttk.Panedwindow(app, orient="vertical")
     split.pack(fill="both", expand=True, padx=12, pady=(0, 12))
-    frame = ttk.Labelframe(split, text="Pracownicy", padding=8)
-    tree = ttk.Treeview(frame, columns=("role", "department", "activity", "hr"), show="headings")
+    frame = ttk.Labelframe(split, text="Pracownicy — zaznacz jedną lub wiele osób (Ctrl/Shift)", padding=8)
+    tree = ttk.Treeview(frame, columns=("role", "department", "activity", "hr", "api"), show="headings", selectmode="extended", height=14)
     for col, label, width in (
-        ("role", "Stanowisko", 300), ("department", "Dział", 160),
-        ("activity", "Aktywność", 150), ("hr", "Status HR", 240)
+        ("role", "Stanowisko", 250), ("department", "Dział", 140),
+        ("activity", "Aktywność", 110), ("hr", "Status HR", 220),
+        ("api", "Dostawca / model", 380),
     ):
         tree.heading(col, text=label)
         tree.column(col, width=width, anchor="w")
     tree.pack(fill="both", expand=True)
-    for e in employees:
-        tree.insert("", "end", iid=e.employee_id, values=(e.role, e.department, "OCZEKUJE", e.status))
-    split.add(frame, weight=1)
-
+    split.add(frame, weight=3)
     log_frame = ttk.Labelframe(split, text="Dziennik", padding=8)
     log = tk.Text(log_frame, wrap="word", height=12, state="disabled")
     scroll = ttk.Scrollbar(log_frame, command=log.yview)
     log.configure(yscrollcommand=scroll.set)
     log.pack(side="left", fill="both", expand=True)
     scroll.pack(side="right", fill="y")
-    split.add(log_frame, weight=1)
+    split.add(log_frame, weight=2)
+
+    def effective_label(employee: Employee) -> str:
+        cfg = resolve_model_config(employee.employee_id)
+        return f"{PROVIDERS[cfg['provider']]['label']} / {cfg['model']}"
+
+    def refresh_tree() -> None:
+        for item in tree.get_children():
+            tree.delete(item)
+        for e in employees:
+            tree.insert("", "end", iid=e.employee_id, values=(e.role, e.department, "OCZEKUJE", e.status, effective_label(e)))
 
     def add_log(message: str) -> None:
         log.configure(state="normal")
@@ -897,30 +947,94 @@ def control_center() -> int:
         log.configure(state="disabled")
 
     def set_activity(employee_id: str, state: str) -> None:
-        e = next(x for x in employees if x.employee_id == employee_id)
-        tree.item(employee_id, values=(e.role, e.department, state, e.status))
+        e = next((x for x in employees if x.employee_id == employee_id), None)
+        if e:
+            tree.item(employee_id, values=(e.role, e.department, state, e.status, effective_label(e)))
 
-    def work_loop() -> None:
-        shared = load_shared_context()
+    def selected_employees() -> list[Employee]:
+        ids = set(tree.selection())
+        return [e for e in employees if e.employee_id in ids]
+
+    def chosen_config() -> dict[str, str]:
+        provider, model = provider_var.get(), model_var.get().strip()
+        if provider not in PROVIDERS:
+            raise ValueError("Wybierz prawidłowego dostawcę API.")
+        if not model:
+            raise ValueError("Podaj identyfikator modelu.")
+        return {"provider": provider, "model": model}
+
+    def apply_to_selected() -> None:
+        chosen = selected_employees()
+        if not chosen:
+            messagebox.showwarning("Brak wyboru", "Zaznacz co najmniej jednego pracownika.", parent=app)
+            return
         try:
-            repo_context = agent_repo_context()
-            events.put(("log", "Pobrano pliki repozytorium z GitHuba."))
+            cfg = chosen_config()
+            for e in chosen:
+                assignments.setdefault("employees", {})[e.employee_id] = cfg
+            save_model_assignments(assignments)
+            refresh_tree()
+            add_log(f"Przypisano {PROVIDERS[cfg['provider']]['label']} / {cfg['model']} do {len(chosen)} pracowników.")
         except Exception as error:
-            repo_context = "Repozytorium niedostępne: " + str(error)
-            events.put(("log", "Nie udało się pobrać repozytorium: " + str(error)))
+            messagebox.showerror("Nie zapisano ustawień", str(error), parent=app)
+
+    def apply_to_department() -> None:
+        try:
+            cfg = chosen_config()
+            department = department_var.get()
+            assignments.setdefault("departments", {})[department] = cfg
+            save_model_assignments(assignments)
+            refresh_tree()
+            add_log(f"Przypisano {PROVIDERS[cfg['provider']]['label']} / {cfg['model']} do działu {department}.")
+        except Exception as error:
+            messagebox.showerror("Nie zapisano ustawień", str(error), parent=app)
+
+    def clear_employee_override() -> None:
+        chosen = selected_employees()
+        if not chosen:
+            messagebox.showwarning("Brak wyboru", "Zaznacz pracowników.", parent=app)
+            return
+        for e in chosen:
+            assignments.setdefault("employees", {}).pop(e.employee_id, None)
+        save_model_assignments(assignments)
+        refresh_tree()
+        add_log("Usunięto indywidualne nadpisania; pracownicy dziedziczą ustawienie działu lub domyślne.")
+
+    setting_buttons = ttk.Frame(settings)
+    setting_buttons.grid(row=1, column=3, sticky="ew")
+    ttk.Button(setting_buttons, text="Zastosuj do zaznaczonych", command=apply_to_selected).pack(side="left", padx=2)
+    ttk.Button(setting_buttons, text="Zastosuj do całego działu", command=apply_to_department).pack(side="left", padx=2)
+    ttk.Button(setting_buttons, text="Usuń indywidualne nadpisanie", command=clear_employee_override).pack(side="left", padx=2)
+
+    controls = ttk.Frame(app, padding=(12, 0, 12, 10))
+    controls.pack(fill="x")
+    start_all_button = ttk.Button(controls, text="▶ START ALL")
+    start_selected_button = ttk.Button(controls, text="▶ START ZAZNACZONYCH")
+    start_department_button = ttk.Button(controls, text="▶ START DZIAŁU")
+    stop_button = ttk.Button(controls, text="■ STOP", state="disabled")
+    for button in (start_all_button, start_selected_button, start_department_button, stop_button):
+        button.pack(side="left", padx=(0, 7))
+    ttk.Button(controls, text="Zarządzaj kandydatami", command=lambda: manage_candidates_window(app)).pack(side="right")
+
+    def work_loop(targets: list[Employee], label: str) -> None:
+        shared = load_shared_context()
         cycle = 0
         while not stop_event.is_set():
             cycle += 1
-            events.put(("log", f"Rozpoczynam cykl {cycle}."))
-            for e in employees:
+            events.put(("log", f"Rozpoczynam cykl {cycle}: {label}."))
+            for e in targets:
                 if stop_event.is_set():
                     break
                 events.put(("state", e.employee_id, "PRACUJE"))
                 try:
+                    # Refresh repository context for every worker to include earlier commits.
+                    try:
+                        repo_context = agent_repo_context()
+                    except Exception as error:
+                        repo_context = "Repozytorium niedostępne: " + str(error)
                     answer, model = autonomous_cycle(e, shared, board_read(), repo_context)
                     events.put(("state", e.employee_id, "GOTOWY"))
-                    events.put(("log", f"{e.employee_id} zakończył pracę ({model}). "
-                                       f"Wynik: {' '.join(answer.split())[:220]}"))
+                    events.put(("log", f"{e.employee_id} zakończył pracę ({model}). Wynik: {' '.join(answer.split())[:220]}"))
                 except Exception as error:
                     events.put(("state", e.employee_id, "BŁĄD"))
                     events.put(("log", f"{e.employee_id}: {error}"))
@@ -932,24 +1046,40 @@ def control_center() -> int:
                     break
         events.put(("finished",))
 
-    def start_all() -> None:
+    def start_targets(targets: list[Employee], label: str) -> None:
         nonlocal runner
         if runner is not None and runner.is_alive():
             return
+        if not targets:
+            messagebox.showwarning("Brak pracowników", "Nie wybrano pracowników do uruchomienia.", parent=app)
+            return
         stop_event.clear()
-        runner = threading.Thread(target=work_loop, daemon=True)
+        runner = threading.Thread(target=work_loop, args=(targets, label), daemon=True)
         runner.start()
-        start.configure(state="disabled")
-        stop.configure(state="normal")
-        add_log("START ALL — uruchomiono pracowników.")
+        for button in (start_all_button, start_selected_button, start_department_button):
+            button.configure(state="disabled")
+        stop_button.configure(state="normal")
+        add_log(f"Uruchomiono: {label} ({len(targets)} pracowników).")
+
+    def start_all() -> None:
+        start_targets(list(employees), "wszyscy dostępni pracownicy")
+
+    def start_selected() -> None:
+        start_targets(selected_employees(), "zaznaczeni pracownicy")
+
+    def start_department() -> None:
+        department = department_var.get()
+        start_targets([e for e in employees if e.department == department], f"dział {department}")
 
     def stop_all() -> None:
         stop_event.set()
-        stop.configure(state="disabled")
-        add_log("STOP ALL — zatrzymanie nastąpi po zakończeniu bieżącego zapytania API.")
+        stop_button.configure(state="disabled")
+        add_log("STOP — zatrzymanie nastąpi po zakończeniu bieżącego zapytania API.")
 
-    start.configure(command=start_all)
-    stop.configure(command=stop_all)
+    start_all_button.configure(command=start_all)
+    start_selected_button.configure(command=start_selected)
+    start_department_button.configure(command=start_department)
+    stop_button.configure(command=stop_all)
 
     def poll() -> None:
         try:
@@ -960,8 +1090,9 @@ def control_center() -> int:
                 elif event[0] == "state":
                     set_activity(event[1], event[2])
                 elif event[0] == "finished":
-                    start.configure(state="normal")
-                    stop.configure(state="disabled")
+                    for button in (start_all_button, start_selected_button, start_department_button):
+                        button.configure(state="normal")
+                    stop_button.configure(state="disabled")
                     add_log("Praca zatrzymana.")
         except queue.Empty:
             pass
@@ -972,14 +1103,14 @@ def control_center() -> int:
         stop_event.set()
         app.destroy()
 
+    refresh_tree()
     app.protocol("WM_DELETE_WINDOW", close)
-    add_log("Gotowe. START ALL uruchamia wszystkich pracowników.")
-    add_log("Pracownicy pracują kolejno; raporty są przekazywane przez wspólną tablicę.")
-    add_log("Raporty i tablica: agent_manager_data/autonomy/.")
+    add_log("Gotowe: uruchamianie wszystkich, działu lub zaznaczonych pracowników.")
+    add_log("Ustawienia API są przechowywane lokalnie w agent_manager_data/model_assignments.json.")
+    add_log("Klucze API należy przechowywać wyłącznie w lokalnym pliku .env.")
     app.after(200, poll)
     app.mainloop()
     return 0
-
 
 
 def main() -> int:
