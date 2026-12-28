@@ -1260,8 +1260,11 @@ def control_center() -> int:
 
 
 def main() -> int:
-    load_env_file()
-    return control_center()
+    raise SystemExit(
+        "Agent Manager v1 został wyłączony jako wersja legacy. "
+        "Nie uruchamiaj eksperymentu na tej implementacji. "
+        "Użyj Agent Manager v2 po zakończeniu implementacji i testów."
+    )
 
 
 if __name__ == "__main__":
