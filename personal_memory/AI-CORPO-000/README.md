@@ -1,4 +1,6 @@
-# Folder pamiec/
+# Prywatna pamięć pracowników AI-CORPO-000
+
+**Lokalizacja:** `personal_memory/AI-CORPO-000/` — poza katalogiem korporacji. Folder `pamiec/` opisany poniżej jest strukturą wewnętrzną pamięci osobistych.
 
 Ten katalog definiuje strukturę indywidualnych pamięci pracowników AI_corpo.
 
