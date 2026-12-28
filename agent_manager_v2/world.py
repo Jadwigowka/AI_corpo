@@ -80,7 +80,7 @@ def audit_world_configuration(root: Path) -> WorldAudit:
             result.errors.append(f"WORLD_CONFIG.json: {field_name} cannot be empty.")
 
     runtime_status = world.get("runtime_status")
-    if runtime_status not in ALLOWED_WORLD_RUNTIME_STATES:
+    if not isinstance(runtime_status, str) or runtime_status not in ALLOWED_WORLD_RUNTIME_STATES:
         result.errors.append(
             "WORLD_CONFIG.json: runtime_status must be STOPPED, RUNNING or SUSPENDED."
         )
@@ -148,7 +148,7 @@ def audit_world_configuration(root: Path) -> WorldAudit:
         resolved = (root / normalized).resolve()
         if root not in resolved.parents or not resolved.is_dir():
             result.errors.append(f"{prefix}: module directory does not exist inside the repository.")
-        if status not in ALLOWED_MODULE_STATUSES:
+        if not isinstance(status, str) or status not in ALLOWED_MODULE_STATUSES:
             result.errors.append(f"{prefix}.status is not a recognized module status.")
     result.module_count = len(modules)
     if not modules:
