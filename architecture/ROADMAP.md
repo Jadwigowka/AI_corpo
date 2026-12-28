@@ -46,3 +46,7 @@ Nie rozpoczynać równolegle wielu etapów. Najpierw zakończyć i zweryfikować
 - [ ] Dodać kontrolę otwartych rekrutacji i stanowisk.
 - [ ] Zbudować transakcyjny zapis aplikacji i dziennik decyzji.
 - [ ] Połączyć zaakceptowaną ofertę z atomową aktualizacją HR i Society.
+
+- [x] Rejestr otwarć rekrutacji z jawną decyzją i walidacją stanowiska.
+- [x] Związać aplikację z konkretnym otwartym naborem.
+- [ ] Dodać bezpieczny zapis i historię zmian statusu aplikacji.
