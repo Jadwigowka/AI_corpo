@@ -1,0 +1,18 @@
+{
+  "schema_version": "0.1.0",
+  "modules": [
+    {"id":"CORE","path":"core/","status":"DESIGN_ONLY"},
+    {"id":"GOVERNMENT","path":"government/","status":"INACTIVE"},
+    {"id":"ORGANIZATIONS","path":"organizations/","status":"DESIGN_ONLY"},
+    {"id":"ECONOMY","path":"economy/","status":"INACTIVE"},
+    {"id":"BANKING","path":"banking/","status":"INACTIVE"},
+    {"id":"SOCIETY","path":"society/","status":"INACTIVE"},
+    {"id":"POLITICS","path":"politics/","status":"INACTIVE"},
+    {"id":"COMMUNICATION","path":"communication/","status":"DESIGN_ONLY"},
+    {"id":"PROJECTS","path":"projekty/","status":"DESIGN_ONLY"},
+    {"id":"EVENTS","path":"events/","status":"DESIGN_ONLY"},
+    {"id":"AUDIT","path":"audit/","status":"DESIGN_ONLY"}
+  ],
+  "runtime_status": "STOPPED",
+  "activation_requires_owner_decision": true
+}
