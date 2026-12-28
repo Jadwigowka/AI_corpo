@@ -48,17 +48,18 @@ The complete cross-domain contracts, sources of truth, transaction rules, safety
 
 ## Domain write API
 
-The domain write platform is implemented as a gated foundation. It supports planning, trusted-identity authorization, full recruitment CSV validation, an append-only operation ledger, audit events, a GitHub Git Data API adapter, consistent snapshot reads and verified backup/restore. The Control Center exposes a read-only domain tab for loading and validating the GitHub snapshot. Its only domain-write targets are the two recruitment CSV registries.
+The domain write platform is implemented as a gated foundation. It supports planning, trusted-identity authorization, full recruitment CSV validation, an append-only operation ledger, audit events, a GitHub Git Data API adapter, consistent snapshot reads and verified backup/restore. The Control Center exposes a read-only domain tab for loading and validating the GitHub snapshot. Recruitment commands target their canonical CSV registry. The separate `HIRE_AGENT` command has a strict four-file allowlist: application, Society identity, the target corporation HR employee register and its positions register. Both paths include the same operation ledger and audit event in one Git Data API commit.
 
 ### Domain write platform
 
-- `write_api.py`: immutable command/snapshot/plan models and strict command-to-path allowlists.
+- `write_api.py`: immutable command/snapshot/plan models and strict command-to-path allowlists, including an exact four-register `HIRE_AGENT` transaction.
 - `authorization.py`: fail-closed permission checks with HMAC-backed local actor proofs; grants must be supplied by trusted local manager configuration. A bare `authenticated=True` flag is not accepted. The GUI currently supplies no grants or authenticator, so it cannot authorize writes.
 - `domain_validation.py`: validates both canonical recruitment registries, including DRAFT openings, status values, unique IDs, opening approval metadata, duplicate open positions and application-to-opening consistency.
 - `domain_commands.py`: pure proposal builders for application creation, recruitment creation, and allowed status transitions. They return proposed CSV text only; every proposal must still pass authorization, planning and full-snapshot validation before a future write.
 - `operation_ledger.py`: append-only operation records with deterministic hashes and duplicate-operation protection.
 - `github_snapshot.py`: reads one commit tree and derives record versions from canonical CSV rows.
 - `github_data_adapter.py`: writes domain data, operation ledger and audit event in one Git Data API commit; branch updates are non-force, conflicts fail closed, and file/commit payloads have size limits.
+- `employment.py` and `employment_validation.py`: prepare and cross-validate a formal hire across the accepted application, Society, HR and position occupancy. They do not write directly.
 - `domain_write_service.py`: coordinates authorization, planning, validation, idempotency and the single-commit adapter.
 - `backup_restore.py`: builds checksummed text snapshots and restores only into an empty destination.
 - `tests/test_domain_write_platform.py`: tests these safety boundaries with temporary directories and a fake GitHub transport.
@@ -67,7 +68,7 @@ The domain write platform is implemented as a gated foundation. It supports plan
 
 The Tkinter Control Center now includes a **Rejestry i operacje** tab with a cross-domain module dashboard, registry counters, safety-invariant audit and optional GitHub snapshot validation. The CLI also supports `python -m agent_manager_v2 --platform-audit`. `platform_audit.py` is read-only and reports Core, Organizations, Society/HR, Recruitment, Government, Economy, Banking, Politics, Communication, Shared Memory and Audit. It fails the audit if required global safety invariants are changed. The GUI does not expose a write action. The service is always created with `writes_enabled=False` and an empty trusted-grant set; a successful read does not authorize or perform a write.
 
-**Writes remain disabled by default** (`writes_enabled=False`). The implementation does not enable HR or Society employment writes, agent execution, organization activation, government operations, banking, finance or SRT issuance. No live GitHub write has been performed by this service. A caller must explicitly supply authenticated identity, trusted grants, a runtime token and an enabled service; the repository configuration remains STOPPED.
+**Writes remain disabled by default** (`writes_enabled=False`). The implementation includes an atomic hire plan and fake-transport-tested single-commit adapter path, but actual HR/Society writes remain disabled. It does not enable agent execution, organization activation, government operations, banking, finance or SRT issuance. No live GitHub write has been performed by this service. A caller must explicitly supply authenticated identity, trusted grants, a runtime token and an enabled service; the repository configuration remains STOPPED.
 
 ## Run
 
