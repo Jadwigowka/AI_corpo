@@ -1,0 +1,324 @@
+from __future__ import annotations
+
+import os
+import queue
+import tkinter as tk
+from tkinter import messagebox, ttk
+
+from .communication import CommunicationService
+from .cycles import CycleError, CycleRunner
+from .desktop import CommunicationWindow
+from .providers import ChatCompletionClient, ModelAssignments, PROVIDERS, ProviderError, load_env_file
+from .registry import AuditReport
+from .runtime import AgentRuntimeGateway
+from .sessions import ManualChatService, ManualChatStore, SessionError
+
+
+class AgentManagerWorkspace:
+    def __init__(self, root: tk.Tk, root_path, report: AuditReport, communication: CommunicationService):
+        self.root, self.root_path, self.report, self.communication = root, root_path, report, communication
+        self.assignments = ModelAssignments(root_path)
+        self.client = ChatCompletionClient(root_path, self.assignments)
+        self.gateway = AgentRuntimeGateway(root_path, report, communication)
+        self.chats = ManualChatService(self.gateway, self.client, self.assignments, ManualChatStore(root_path))
+        self.events: queue.Queue = queue.Queue()
+        self.runner = CycleRunner(root_path, report, self.gateway, self.client, self._event)
+        self.agents = {row["agent_id"]: row for row in report.agents}
+        self.activity: dict[str, str] = {}
+        self.departments = sorted({row.get("department", "").strip() for row in report.hr_records.values() if row.get("department", "").strip()})
+        self.root.title("AI Society — Agent Manager v2")
+        self.root.geometry("1450x850")
+        self.root.minsize(1050, 650)
+        self._build()
+        self._refresh()
+        self.root.after(150, self._poll)
+        self.root.protocol("WM_DELETE_WINDOW", self._close)
+
+    def _build(self):
+        outer = ttk.Frame(self.root, padding=10)
+        outer.pack(fill="both", expand=True)
+        ttk.Label(outer, text="AI SOCIETY — AGENT MANAGER v2", font=("TkDefaultFont", 17, "bold")).pack(anchor="w")
+        ttk.Label(outer, text=f"Agenci: {len(self.report.agents)} | runtime-eligible: {len(self.report.launchable_agents)} | registry audit: {'OK' if self.report.ok else 'ERROR'}").pack(anchor="w", pady=(2, 8))
+        tabs = ttk.Notebook(outer)
+        tabs.pack(fill="both", expand=True)
+        self.control_tab = ttk.Frame(tabs, padding=8)
+        tabs.add(self.control_tab, text="Control Center")
+        ttk.Button(outer, text="Otwórz pocztę agentów", command=self._open_mail).pack(anchor="e", pady=(6, 0))
+        self._build_control()
+
+    def _build_control(self):
+        config = ttk.LabelFrame(self.control_tab, text="Dostawca API i przypisania modeli", padding=8)
+        config.pack(fill="x")
+        ttk.Label(config, text="Provider").grid(row=0, column=0, sticky="w")
+        self.provider = tk.StringVar(value="openrouter")
+        provider_box = ttk.Combobox(config, textvariable=self.provider, values=list(PROVIDERS), state="readonly", width=18)
+        provider_box.grid(row=1, column=0, padx=(0, 8))
+        provider_box.bind("<<ComboboxSelected>>", lambda _e: self.model.set(PROVIDERS[self.provider.get()]["default_model"]))
+        ttk.Label(config, text="Model ID").grid(row=0, column=1, sticky="w")
+        self.model = tk.StringVar(value=PROVIDERS["openrouter"]["default_model"])
+        ttk.Entry(config, textvariable=self.model, width=36).grid(row=1, column=1, padx=(0, 8))
+        ttk.Label(config, text="Department").grid(row=0, column=2, sticky="w")
+        self.department = tk.StringVar(value=self.departments[0] if self.departments else "")
+        ttk.Combobox(config, textvariable=self.department, values=self.departments, state="readonly", width=22).grid(row=1, column=2, padx=(0, 8))
+        actions = ttk.Frame(config)
+        actions.grid(row=1, column=3, sticky="w")
+        for label, command in (
+            ("Set default", self._set_default), ("Apply to department", self._set_department),
+            ("Apply to selected", self._set_selected), ("Clear department override", self._clear_department),
+            ("Clear selected overrides", self._clear_selected),
+        ):
+            ttk.Button(actions, text=label, command=command).pack(side="left", padx=2)
+
+        frame = ttk.LabelFrame(self.control_tab, text="Registered agents — select one or more", padding=6)
+        frame.pack(fill="both", expand=True, pady=8)
+        columns = ("role", "department", "employment", "runtime", "organization", "model", "activity")
+        self.tree = ttk.Treeview(frame, columns=columns, show="headings", selectmode="extended")
+        specs = {
+            "role": ("Role", 190), "department": ("Department", 130),
+            "employment": ("HR status", 180), "runtime": ("Runtime", 100),
+            "organization": ("Organization", 150), "model": ("Provider / model", 280),
+            "activity": ("Activity", 100),
+        }
+        for col, (label, width) in specs.items():
+            self.tree.heading(col, text=label)
+            self.tree.column(col, width=width, anchor="w")
+        self.tree.pack(fill="both", expand=True)
+
+        controls = ttk.LabelFrame(self.control_tab, text="Autonomous cycles — explicit start only", padding=8)
+        controls.pack(fill="x")
+        ttk.Label(controls, text="Interval (minutes)").pack(side="left")
+        default_interval = os.getenv("AGENT_CYCLE_INTERVAL_MINUTES", "60")
+        if not default_interval.isdigit() or not 1 <= int(default_interval) <= 1440:
+            default_interval = "60"
+        self.interval = tk.StringVar(value=default_interval)
+        ttk.Entry(controls, textvariable=self.interval, width=6).pack(side="left", padx=5)
+        ttk.Button(controls, text="START selected", command=self._start_selected).pack(side="left", padx=3)
+        ttk.Button(controls, text="START department", command=self._start_department).pack(side="left", padx=3)
+        ttk.Button(controls, text="START all eligible", command=self._start_all).pack(side="left", padx=3)
+        ttk.Button(controls, text="STOP", command=self._stop).pack(side="left", padx=3)
+        ttk.Button(controls, text="Manual chat", command=self._open_chat).pack(side="left", padx=3)
+        ttk.Button(controls, text="Refresh", command=self._refresh).pack(side="right")
+        log_frame = ttk.LabelFrame(self.control_tab, text="Technical log", padding=6)
+        log_frame.pack(fill="x")
+        self.log = tk.Text(log_frame, height=6, wrap="word", state="disabled")
+        self.log.pack(fill="x")
+
+    def _config(self):
+        provider, model = self.provider.get(), self.model.get().strip()
+        if provider not in PROVIDERS or not model:
+            raise ProviderError("Choose a provider and enter a model ID.")
+        return provider, model
+
+    def _set_default(self):
+        self._save_assignment("default")
+    def _set_department(self):
+        self._save_assignment("department")
+    def _set_selected(self):
+        self._save_assignment("selected")
+
+    def _save_assignment(self, target):
+        try:
+            provider, model = self._config()
+            if target == "default":
+                self.assignments.assign_default(provider, model)
+            elif target == "department":
+                self.assignments.assign_department(self.department.get(), provider, model)
+            else:
+                ids = self.tree.selection()
+                if not ids:
+                    raise ProviderError("Select at least one agent.")
+                for agent_id in ids:
+                    self.assignments.assign_employee(agent_id, provider, model)
+            self._refresh()
+            self._log(f"Saved {target} model assignment: {provider} / {model}")
+        except Exception as exc:
+            messagebox.showerror("Model assignment", str(exc), parent=self.root)
+
+    def _clear_department(self):
+        self.assignments.clear_department(self.department.get())
+        self._refresh()
+    def _clear_selected(self):
+        ids = self.tree.selection()
+        if not ids:
+            messagebox.showwarning("No selection", "Select one or more agents.", parent=self.root)
+            return
+        for agent_id in ids:
+            self.assignments.clear_employee(agent_id)
+        self._refresh()
+
+    def _refresh(self):
+        for item in self.tree.get_children():
+            self.tree.delete(item)
+        for row in self.report.agents:
+            agent_id = row["agent_id"]
+            hr = self.report.hr_records.get(row.get("hr_employee_id", ""), {})
+            try:
+                cfg = self.assignments.resolve(agent_id, hr.get("department", ""))
+                model = f'{cfg["provider"]} / {cfg["model"]}'
+            except ProviderError as exc:
+                model = str(exc)
+            self.tree.insert("", "end", iid=agent_id, values=(
+                hr.get("role", ""), hr.get("department", ""), row.get("employment_status", ""),
+                row.get("runtime_status", ""), row.get("current_organization_id", ""), model,
+                self.activity.get(agent_id, "IDLE"),
+            ))
+
+    def _selected(self):
+        return list(self.tree.selection())
+
+    def _department_ids(self):
+        department = self.department.get()
+        return [row["agent_id"] for row in self.report.agents
+                if self.report.hr_records.get(row.get("hr_employee_id", ""), {}).get("department", "") == department]
+
+    def _start(self, ids, label):
+        try:
+            self.runner.start(ids, int(self.interval.get()))
+            self._log(f"Start requested: {label} ({len(ids)} agents).")
+        except (ValueError, CycleError) as exc:
+            messagebox.showerror("Runtime gate", str(exc), parent=self.root)
+
+    def _start_selected(self):
+        self._start(self._selected(), "selected agents")
+    def _start_department(self):
+        self._start(self._department_ids(), "department")
+    def _start_all(self):
+        self._start(list(self.report.launchable_agents), "all eligible agents")
+    def _stop(self):
+        self.runner.stop()
+        self._log("STOP requested. An in-flight API request may finish.")
+
+    def _open_mail(self):
+        window = tk.Toplevel(self.root)
+        CommunicationWindow(window, self.communication)
+
+    def _open_chat(self):
+        ids = self._selected()
+        if len(ids) != 1:
+            messagebox.showwarning("Select one agent", "Select exactly one agent.", parent=self.root)
+            return
+        self._chat_window(ids[0])
+
+    def _chat_window(self, agent_id):
+        window = tk.Toplevel(self.root)
+        window.title(f"Manual chat — {agent_id}")
+        window.geometry("850x650")
+        history = []
+        chat_id = self.chats.new_chat_id()
+        chat_store = self.chats.store
+        existing = chat_store.list(agent_id)
+        chat_values = [f'{item["title"]} [{item["chat_id"][:8]}]' for item in existing]
+        chat_map = {label: item["chat_id"] for label, item in zip(chat_values, existing)}
+        chat_var = tk.StringVar(value=chat_values[0] if chat_values else "New chat")
+        session_bar = ttk.Frame(window, padding=8)
+        session_bar.pack(fill="x")
+        ttk.Label(session_bar, text="Conversation").pack(side="left")
+        session_box = ttk.Combobox(session_bar, textvariable=chat_var, values=chat_values or ["New chat"], state="readonly", width=48)
+        session_box.pack(side="left", padx=6)
+        transcript = tk.Text(window, wrap="word", state="disabled")
+        transcript.pack(fill="both", expand=True, padx=8, pady=8)
+        composer = ttk.Frame(window, padding=8)
+        composer.pack(fill="x")
+        message = tk.StringVar()
+        entry = ttk.Entry(composer, textvariable=message)
+        entry.pack(side="left", fill="x", expand=True)
+        def render():
+            transcript.configure(state="normal")
+            transcript.delete("1.0", tk.END)
+            for item in history:
+                transcript.insert(tk.END, ("You" if item["role"] == "user" else agent_id) + ":\n" + item["content"] + "\n\n")
+            transcript.configure(state="disabled")
+            transcript.see(tk.END)
+        def select_session(_event=None):
+            nonlocal chat_id, history
+            selected = chat_map.get(chat_var.get())
+            if selected:
+                chat_id = selected
+                history = chat_store.load(agent_id, chat_id)
+            else:
+                chat_id = self.chats.new_chat_id()
+                history = []
+            render()
+        def new_session():
+            nonlocal chat_id, history
+            chat_id = self.chats.new_chat_id()
+            history = []
+            chat_var.set("New chat")
+            render()
+        def send():
+            nonlocal history
+            prompt = message.get().strip()
+            if not prompt:
+                return
+            send_button.configure(state="disabled")
+            message.set("")
+            try:
+                history, model = self.chats.reply(agent_id, chat_id, prompt)
+                render()
+                self._log(f"Manual chat {agent_id}: {model}")
+                refreshed = chat_store.list(agent_id)
+                new_values = [f'{item["title"]} [{item["chat_id"][:8]}]' for item in refreshed]
+                chat_map.clear()
+                chat_map.update({label: item["chat_id"] for label, item in zip(new_values, refreshed)})
+                session_box.configure(values=new_values)
+                if chat_id in chat_map.values():
+                    chat_var.set(next(label for label, value in chat_map.items() if value == chat_id))
+            except SessionError as exc:
+                messagebox.showerror("Chat unavailable", str(exc), parent=window)
+            finally:
+                send_button.configure(state="normal")
+        session_box.bind("<<ComboboxSelected>>", select_session)
+        ttk.Button(composer, text="New chat", command=new_session).pack(side="left", padx=6)
+        send_button = ttk.Button(composer, text="Send", command=send)
+        send_button.pack(side="right", padx=6)
+        entry.bind("<Return>", lambda _e: send())
+        if existing:
+            select_session()
+        render()
+        entry.focus_set()
+
+    def _event(self, kind, agent_id, message):
+        self.events.put((kind, agent_id, message))
+
+    def _poll(self):
+        try:
+            while True:
+                kind, agent_id, message = self.events.get_nowait()
+                if agent_id:
+                    state = {"cycle": "WORKING", "working": "WORKING", "agent": "DONE", "error": "ERROR"}.get(kind)
+                    if state:
+                        self._set_activity(agent_id, state)
+                if kind == "stopped":
+                    for current_id in self.activity:
+                        if self.activity[current_id] == "WORKING":
+                            self._set_activity(current_id, "STOPPED")
+                self._log(f"{agent_id}: {message}" if agent_id else message)
+        except queue.Empty:
+            pass
+        if self.root.winfo_exists():
+            self.root.after(150, self._poll)
+
+    def _set_activity(self, agent_id, state):
+        self.activity[agent_id] = state
+        if self.tree.exists(agent_id):
+            values = list(self.tree.item(agent_id, "values"))
+            if len(values) >= 7:
+                values[6] = state
+                self.tree.item(agent_id, values=values)
+
+    def _log(self, message):
+        self.log.configure(state="normal")
+        self.log.insert(tk.END, message + "\n")
+        self.log.see(tk.END)
+        self.log.configure(state="disabled")
+
+    def _close(self):
+        self.runner.stop()
+        self.root.destroy()
+
+
+def launch_agent_manager(root_path, report: AuditReport, service: CommunicationService):
+    load_env_file(root_path)
+    root = tk.Tk()
+    AgentManagerWorkspace(root, root_path, report, service)
+    root.mainloop()

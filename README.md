@@ -12,7 +12,7 @@ Z głównego katalogu repozytorium:
 python3 uruchom_manager.py
 ```
 
-Domyślnie otwiera lokalny panel komunikacji administratora. Aby uruchomić inny tryb CLI, przekaż argumenty, np. `python3 uruchom_manager.py --audit` albo `python3 uruchom_manager.py --dry-run`. Wymagany jest Python 3.10 lub nowszy. Skrypt nie uruchamia agentów ani modeli.
+Domyślnie otwiera Control Center Agent Managera v2: listę agentów, konfigurację dostawców i modeli, czaty ręczne, sterowanie cyklami oraz osobne okno poczty agentów. Aby uruchomić tryb CLI, przekaż argumenty, np. `python3 uruchom_manager.py --audit` albo `python3 uruchom_manager.py --dry-run`. Wymagany jest Python 3.10 lub nowszy. Samo otwarcie programu nie uruchamia agentów ani nie wywołuje modeli; start cykli wymaga spełnienia bramek runtime.
 
 ## Dokumentacja
 - [Mapa architektury](architecture/ARCHITECTURE_MAP.md)
