@@ -109,6 +109,10 @@ def validate_application_registries(files: Mapping[str, str]) -> None:
                 raise DomainValidationError(f"Application {app_id}: {field} is required.")
         if row["status"] not in APPLICATION_STATUSES:
             raise DomainValidationError(f"Application {app_id}: unsupported status.")
+        if row["status"] == "HIRED":
+            raise DomainValidationError(
+                "HIRED is blocked until a separately approved atomic HR and Society employment workflow exists."
+            )
         opening_id = row["opening_id"].strip()
         if opening_id and opening_id not in opening_by_id:
             raise DomainValidationError(f"Application {app_id}: referenced opening does not exist.")
