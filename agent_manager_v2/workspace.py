@@ -184,6 +184,48 @@ class AgentManagerWorkspace:
             rank = 9
         return rank, value
 
+    @staticmethod
+    def _team_reporting_parent(org_id, team, hr_records, agents):
+        """Return the agent ID of the CEO when this team's manager reports to that CEO.
+
+        The hierarchy is derived from existing HR manager_id relationships; this
+        method does not modify employment records or create reporting assignments.
+        """
+        if org_id != "AI-CORPO-000":
+            return None
+
+        ceo_hr_id = next(
+            (
+                employee_id for employee_id, record in hr_records.items()
+                if "chief executive officer" in record.get("role", "").casefold()
+            ),
+            None,
+        )
+        if not ceo_hr_id:
+            return None
+
+        team_manager_hr_id = next(
+            (
+                employee_id for employee_id, record in hr_records.items()
+                if record.get("_organization_id") == org_id
+                and record.get("department", "").strip() == team
+                and record.get("manager_id", "").strip() == ceo_hr_id
+                and "manager" in record.get("role", "").casefold()
+            ),
+            None,
+        )
+        if not team_manager_hr_id:
+            return None
+
+        return next(
+            (
+                row.get("agent_id")
+                for row in agents
+                if row.get("hr_employee_id", "").strip() == ceo_hr_id
+            ),
+            None,
+        )
+
     def _refresh(self):
         for item in self.tree.get_children():
             self.tree.delete(item)
@@ -271,6 +313,17 @@ class AgentManagerWorkspace:
                             row.get("runtime_status", ""), organization_label, model,
                             self.activity.get(agent_id, "IDLE"),
                         ))
+
+                # Nest a team under the CEO only when the existing HR manager_id
+                # chain proves that the team's manager reports directly to that CEO.
+            for team in org_data["teams"]:
+                parent_agent_id = self._team_reporting_parent(
+                    org_id, team, self.report.hr_records, self.report.agents
+                )
+                team_node = f"{org_node}::team::{team}"
+                if parent_agent_id and self.tree.exists(parent_agent_id):
+                    self.tree.move(team_node, parent_agent_id, "end")
+                    self.tree.item(parent_agent_id, open=True)
 
     def _selected(self):
         # Group nodes are navigational only; actions can target registered agent rows.
