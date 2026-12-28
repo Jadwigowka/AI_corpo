@@ -4,11 +4,11 @@ import hashlib
 import json
 import re
 from dataclasses import dataclass
-from enum import StrEnum
+from enum import Enum
 from typing import Mapping
 
 
-class DomainCommandType(StrEnum):
+class DomainCommandType(str, Enum):
     CREATE_APPLICATION = "CREATE_APPLICATION"
     UPDATE_APPLICATION_STATUS = "UPDATE_APPLICATION_STATUS"
     CREATE_RECRUITMENT_OPENING = "CREATE_RECRUITMENT_OPENING"
