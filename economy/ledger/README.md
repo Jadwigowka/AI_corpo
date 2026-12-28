@@ -39,6 +39,10 @@ Wszystkie trzy pliki są obecnie puste i zawierają wyłącznie nagłówki.
 - `EQUITY` — normalna strona CREDIT.
 - `REVENUE` — normalna strona CREDIT.
 
+## Wynagrodzenia za rozwój symulatora
+
+Docelowo zaakceptowane przez właściciela funkcje symulatora mogą być wynagradzane przez typ transakcji `DEVELOPMENT_REWARD`. Kwota musi być ustalona przed rozpoczęciem zadania i pochodzić z istniejącego, finansowanego rachunku budżetu rozwoju. Wypłata trafia na rachunek SRT autora i wymaga referencji do zaakceptowanej funkcji. Brak środków oznacza oczekującą należność, a nie emisję lub debet. Workflow wypłat nie jest jeszcze wdrożony ani aktywny.
+
 ## Typy transakcji
 
 Pierwszy walidator dopuszcza wyłącznie:
