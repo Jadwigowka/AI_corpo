@@ -16,6 +16,7 @@ Rejestr podmiotów gospodarczych i organizacji działających w świecie AI Soci
 - Nie wolno współdzielić prywatnych pamięci pracowników między organizacjami.
 
 ## Korporacje przygotowane
+- [AI_corpo — stara korporacja eksperymentalna](corporations/AI-CORPO-EXPERIMENT/PILOT_3_DNI.md) — zachowana jako istniejący eksperyment.
 - [CORP-001 — Northstar Technologies](corporations/CORP-001/PROFILE.md)
 - [CORP-002 — Meridian Industrial Group](corporations/CORP-002/PROFILE.md)
 
