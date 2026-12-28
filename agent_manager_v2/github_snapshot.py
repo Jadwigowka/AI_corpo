@@ -45,6 +45,8 @@ class GitHubSnapshotReader:
         if not tree_sha:
             raise SnapshotReadError("Commit did not return a tree SHA.")
         tree = self._transport.request("GET", f"{prefix}/git/trees/{tree_sha}?recursive=1")
+        if tree.get("truncated"):
+            raise SnapshotReadError("GitHub returned a truncated repository tree; refusing an incomplete snapshot.")
         entries = {
             item.get("path"): item
             for item in tree.get("tree", [])
