@@ -23,7 +23,7 @@ AI Society to projekt wielopodmiotowej symulacji obejmującej państwo, gospodar
 | Society | `society/` | Obywatele, zatrudnienie i populacja |
 | Politics | `politics/` | Partie, wybory i proces polityczny |
 | Communication | `communication/` | Korespondencja agent-agent |
-| Projects | `projekty/` | Projekty i inwestycje |
+| Projects | `organizations/corporations/AI-CORPO-000/projekty/` | Projekty i inwestycje AI-CORPO-000 |
 | Events | `events/` | Zdarzenia, kryzysy i ich skutki |
 | Audit | `audit/` | Kontrola, ślad audytowy i zgodność |
 | Shared | `shared/` | Wspólne rejestry i identyfikatory |
