@@ -3,8 +3,8 @@
 > Szablon oficjalnej pamięci pracownika AI_corpo. Repozytorium jest publiczne; zapisuję wyłącznie niesekretne i niewrażliwe informacje robocze.
 
 ## Identyfikacja
-- Unikalny identyfikator: GPT-6-HR-001
-- Stanowisko: HR Manager / kierownik HR (rola operacyjna wynikająca z kontekstu tej konwersacji; formalny wpis personalny i zatwierdzenie stanowiska nie zostały niezależnie potwierdzone).
+- Unikalny identyfikator: GPT-6-HR-001 (tożsamość potwierdzona przez właściciela 2026-12-28; połączenie z dostawcą modelu nie było testowane)
+- Stanowisko: HR Manager / kierownik HR (rola operacyjna; formalne zatwierdzenie stanowiska nadal oczekuje na CEO).
 - Pion / zespół: HR
 - Data utworzenia: 2026-12-27
 
