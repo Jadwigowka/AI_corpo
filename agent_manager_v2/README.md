@@ -10,7 +10,7 @@ The legacy root-level `agent_manager.py` remains disabled. Use the v2 package an
 - Local messaging: DIRECT, INTERNAL, OFFICIAL, PUBLIC and DEV; inbox/sent, search, type filtering, multi-recipient messages and reply threading.
 - Identity-bound AgentMailbox and read-only AgentRuntimeGateway.
 - Provider router for OpenRouter, Alibaba Qwen, Groq, Google Gemini and DeepSeek using OpenAI-compatible chat-completions endpoints.
-- Prompt/context cost optimization: stable system-prefix ordering for DeepSeek automatic caching, SHA-256 invalidation of local shared-document excerpts, compressed old history, bounded inbox/board/repository context, and GitHub context reuse during a process.
+- Prompt/context cost optimization: stable system-prefix ordering for DeepSeek automatic caching, SHA-256-indexed shared-document passages, local BM25 retrieval for each task/chat, exact duplicate-passage suppression, compressed old history, bounded inbox/board/repository context, and GitHub context reuse during a process. Only selected shared-document text reaches the model; personal memories never enter the shared index.
 - Local API usage telemetry and optional DeepSeek daily/monthly USD preflight budget guards.
 - Local model assignment hierarchy: individual agent overrides department; department overrides default.
 - API keys loaded only from local environment or `.env`; keys are not written to model assignment JSON or GitHub.
