@@ -1303,6 +1303,11 @@ class AgentManagerWorkspace:
             values=("", "", "", "", "", "", "", "", ""), open=False,
         )
 
+        # Tests and legacy callers may construct the workspace without __init__.
+        if not hasattr(self, "checkbox_selected"):
+            self.checkbox_selected = set()
+        if not hasattr(self, "checkbox_mode"):
+            self.checkbox_mode = False
         # Preserve only IDs that still exist after a validated registry refresh.
         self.checkbox_selected.intersection_update(self.agents)
         self.checkbox_labels = {}
