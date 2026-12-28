@@ -38,3 +38,11 @@
 
 ## Zasada priorytetu
 Nie rozpoczynać równolegle wielu etapów. Najpierw zakończyć i zweryfikować etap bieżący.
+
+## Etap 2A — rekrutacja i aplikacje
+- [x] Oddzielić aplikacje od tożsamości i statusu zatrudnienia.
+- [x] Zdefiniować statusy i dozwolone przejścia aplikacji.
+- [x] Przygotować pusty rejestr oraz odczytowy ApplicationDirectory.
+- [ ] Dodać kontrolę otwartych rekrutacji i stanowisk.
+- [ ] Zbudować transakcyjny zapis aplikacji i dziennik decyzji.
+- [ ] Połączyć zaakceptowaną ofertę z atomową aktualizacją HR i Society.
