@@ -923,17 +923,17 @@ class AgentManagerWorkspace:
 
         report = RegistryLoader(Path(self.root_path)).load()
         if not report.ok:
-            details = "\\n".join(report.errors[:8])
+            details = "\n".join(report.errors[:8])
             if manual or signature != self._last_failed_registry_signature:
                 self._log(
                     "Odrzucono odświeżenie rejestrów — poprzedni poprawny widok pozostaje bez zmian. "
-                    + details.replace("\\n", " | ")
+                    + details.replace("\n", " | ")
                 )
             self._last_failed_registry_signature = signature
             if manual:
                 messagebox.showwarning(
                     "Nie można odświeżyć rejestrów",
-                    "Nowe dane nie przeszły walidacji. Widok pozostaje przy ostatnim poprawnym snapshotcie.\\n\\n"
+                    "Nowe dane nie przeszły walidacji. Widok pozostaje przy ostatnim poprawnym snapshotcie.\n\n"
                     + details,
                     parent=self.root,
                 )
