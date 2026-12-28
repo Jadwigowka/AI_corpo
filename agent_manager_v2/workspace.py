@@ -226,11 +226,32 @@ class AgentManagerWorkspace:
             None,
         )
 
+    def _insert_agent_row(self, parent_id, row):
+        agent_id = row["agent_id"]
+        hr = self.report.hr_records.get(row.get("hr_employee_id", "").strip(), {})
+        try:
+            cfg = self.assignments.resolve(agent_id, hr.get("department", ""))
+            model = f'{cfg["provider"]} / {cfg["model"]}'
+        except ProviderError as exc:
+            model = str(exc)
+        organization_label = (
+            row.get("current_organization_id", "").strip()
+            or row.get("pending_organization_id", "").strip()
+            or hr.get("_organization_id", "").strip()
+        )
+        self.tree.insert(parent_id, "end", iid=agent_id, text="Agent", values=(
+            agent_id, row.get("hr_employee_id", ""), hr.get("role", ""),
+            hr.get("department", ""), row.get("employment_status", ""),
+            row.get("runtime_status", ""), organization_label, model,
+            self.activity.get(agent_id, "IDLE"),
+        ))
+
     def _refresh(self):
         for item in self.tree.get_children():
             self.tree.delete(item)
 
-        # Build a real hierarchy: corporation -> team/department -> position -> agent.
+        # Corporations use corporation -> team -> position -> agent.
+        # Unemployed people stay outside every corporation at the very bottom.
         hierarchy = {}
         for row in self.report.agents:
             agent_id = row["agent_id"]
@@ -259,17 +280,14 @@ class AgentManagerWorkspace:
                 )
             else:
                 org_id = "__UNASSIGNED__"
-                org_label = "Poza korporacjami — bez zatrudnienia"
-                team = (
-                    row.get("career_interest_department", "").strip()
-                    or "Bez preferowanego zespołu"
+                org_label = "Osoby bez zatrudnienia — poza korporacjami"
+                group = hierarchy.setdefault(
+                    org_id, {"label": org_label, "teams": {}, "people": []}
                 )
-                role = (
-                    row.get("career_interest_role", "").strip()
-                    or "Bez określonego stanowiska"
-                )
+                group["people"].append(row)
+                continue
 
-            hierarchy.setdefault(org_id, {"label": org_label, "teams": {}})
+            hierarchy.setdefault(org_id, {"label": org_label, "teams": {}, "people": []})
             teams = hierarchy[org_id]["teams"]
             teams.setdefault(team, {}).setdefault(role, []).append(row)
 
@@ -282,6 +300,13 @@ class AgentManagerWorkspace:
                 "", "end", iid=org_node, text=org_data["label"],
                 values=("", "", "", "", "", "", "", "", ""), open=True,
             )
+            # Unemployed agents are individual entries directly under this final
+            # root group: no invented corporation, department, or job title.
+            if org_id == "__UNASSIGNED__":
+                for row in sorted(org_data["people"], key=lambda item: item["agent_id"].casefold()):
+                    self._insert_agent_row(org_node, row)
+                continue
+
             for team, roles in sorted(org_data["teams"].items(), key=lambda item: item[0].casefold()):
                 team_node = f"{org_node}::team::{team}"
                 self.tree.insert(
@@ -295,24 +320,7 @@ class AgentManagerWorkspace:
                         values=("", "", "", "", "", "", "", "", ""), open=False,
                     )
                     for row in sorted(agents, key=lambda item: item["agent_id"].casefold()):
-                        agent_id = row["agent_id"]
-                        hr = self.report.hr_records.get(row.get("hr_employee_id", "").strip(), {})
-                        try:
-                            cfg = self.assignments.resolve(agent_id, hr.get("department", ""))
-                            model = f'{cfg["provider"]} / {cfg["model"]}'
-                        except ProviderError as exc:
-                            model = str(exc)
-                        organization_label = (
-                            row.get("current_organization_id", "").strip()
-                            or row.get("pending_organization_id", "").strip()
-                            or hr.get("_organization_id", "").strip()
-                        )
-                        self.tree.insert(role_node, "end", iid=agent_id, text="Agent", values=(
-                            agent_id, row.get("hr_employee_id", ""), hr.get("role", ""),
-                            hr.get("department", ""), row.get("employment_status", ""),
-                            row.get("runtime_status", ""), organization_label, model,
-                            self.activity.get(agent_id, "IDLE"),
-                        ))
+                        self._insert_agent_row(role_node, row)
 
                 # Nest a team under the CEO only when the existing HR manager_id
                 # chain proves that the team's manager reports directly to that CEO.
