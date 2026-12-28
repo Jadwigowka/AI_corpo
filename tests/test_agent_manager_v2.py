@@ -21,7 +21,7 @@ class RegistryLoaderTests(unittest.TestCase):
         (memory / "profil.json").write_text(json.dumps({"agent_id": "AGENT-001"}), encoding="utf-8")
         (root / "society/registry/agents.csv").write_text(
             "agent_id,hr_employee_id,employment_status,current_organization_id,pending_organization_id,runtime_status,memory_path\n"
-            f"AGENT-001,FORMER-001,unemployed,,,,{runtime_status},personal_memory/AGENT-001/\n",
+            f"AGENT-001,FORMER-001,unemployed,,,{runtime_status},personal_memory/AGENT-001\n",
             encoding="utf-8",
         )
         (root / "organizations/REGISTRY.csv").write_text(
