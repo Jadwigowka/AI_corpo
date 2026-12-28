@@ -120,7 +120,7 @@ class CompanySimulatorTests(unittest.TestCase):
         item = self.create_item()
         self.company.assign_work_item(item["work_item_id"], "AGENT-001")
         self.company.start_work_item(item["work_item_id"])
-        with self.assertRaisesRegex(SimulationError, "Only open or already assigned"):
+        with self.assertRaisesRegex(SimulationError, "Only open, failed or revision-requested"):
             self.company.assign_work_item(item["work_item_id"], "AGENT-002")
 
     def test_another_agent_cannot_complete_assigned_work(self):
