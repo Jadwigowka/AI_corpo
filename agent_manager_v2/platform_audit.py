@@ -154,7 +154,7 @@ class PlatformAuditor:
             validate_application_registries(files, allow_hired=True)
             validate_hired_employment_consistency(files)
         except (OSError, ValueError, csv.Error) as exc:
-            report.errors.append(f"Recruitment/employment registries: {exc}")
+            report.errors.append(f"Recruitment registries/employment consistency: {exc}")
 
     @staticmethod
     def _build_modules(report: PlatformAuditReport, config: dict[str, Any]) -> None:
