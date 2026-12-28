@@ -3,6 +3,7 @@ from __future__ import annotations
 import csv
 import io
 import os
+from datetime import datetime, timezone
 import queue
 import tkinter as tk
 from tkinter import messagebox, ttk
@@ -24,7 +25,7 @@ from .domain_write_service import DomainWriteService
 from .write_api import DomainWritePlanner
 from .platform_audit import PlatformAuditor
 from .development import DevelopmentProposalError, DevelopmentProposalStore
-from .github_adapter import GitHubAdapter
+from .github_adapter import GitHubAdapter, GitHubAdapterError
 
 
 class AgentManagerWorkspace:
