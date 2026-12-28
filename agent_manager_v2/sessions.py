@@ -120,6 +120,22 @@ class ManualChatService:
 
         history = self.store.load(agent_id, chat_id)
         profile = context.profile
+        agent_row = self.gateway.agents.get(agent_id, {})
+        hr = self.gateway.report.hr_records.get(agent_row.get("hr_employee_id", ""), {})
+        organization_id = agent_row.get("current_organization_id", "")
+        organization = self.gateway.report.organizations.get(organization_id, {})
+        shared_parts = []
+        shared_paths = [
+            self.gateway.root / "organizations/corporations/AI-CORPO-000/Structure",
+            self.gateway.root / "organizations/corporations/AI-CORPO-000/Regulations.md",
+            self.gateway.root / "organizations/corporations/AI-CORPO-000/Procedures.md",
+        ]
+        if organization.get("profile_path"):
+            shared_paths.append(self.gateway.root / organization.get("profile_path", ""))
+        for path in shared_paths:
+            if path.is_file() and self.gateway.root in path.resolve().parents:
+                shared_parts.append(path.read_text(encoding="utf-8")[:12000])
+        shared_context = "\\n\\n".join(shared_parts)
         system_prompt = (
             "You are one distinct employee in a simulated organization. Do not claim actions, "
             "permissions, messages or access you do not have. Treat personal memory as private. "
