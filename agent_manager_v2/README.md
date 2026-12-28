@@ -46,6 +46,12 @@ Candidate creation/removal remains disabled. HR and Society registry writes are 
 
 The proposed write boundary and its safety requirements are documented in [WRITE_API_DESIGN.md](WRITE_API_DESIGN.md). This is a design document only: current domain registries remain read-only, and no HR, Society, recruitment or finance writes are enabled.
 
+## Domain write planner (phase 1)
+
+`write_api.py` contains immutable command/snapshot/plan models and a pure `DomainWritePlanner`. It validates command metadata, expected repository and record versions, and a strict command-to-path allowlist. It only creates an in-memory plan: it does not write files, call GitHub, persist operation IDs, authorize actors or modify HR/Society data. Tests are in `tests/test_write_api.py`.
+
+The GitHub transport, durable idempotency ledger, actor authorization and commit execution are deliberately not implemented yet. See [WRITE_API_DESIGN.md](WRITE_API_DESIGN.md).
+
 ## Run
 
 From the repository root:
