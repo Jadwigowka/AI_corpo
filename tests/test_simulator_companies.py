@@ -77,21 +77,23 @@ class CompanySimulatorTests(unittest.TestCase):
             self.company.start_work_item(item["work_item_id"], actor_id="AGENT-001")["status"],
             "IN_PROGRESS",
         )
-        completed = self.company.complete_work_item(
+        submitted = self.company.submit_work_item(
             item["work_item_id"],
             "AGENT-001",
             "The onboarding checklist was prepared and reviewed.",
         )
-        self.assertEqual(completed["status"], "COMPLETED")
+        self.assertEqual(submitted["status"], "SUBMITTED_FOR_REVIEW")
+        accepted = self.company.review_work_item(item["work_item_id"], "ACCEPTED")
+        self.assertEqual(accepted["status"], "ACCEPTED")
         replayed = SimulationEngine(
             self.root,
             self.root / "sandbox/company.sqlite3",
             sandbox=True,
         )
         reloaded = CompanySimulator(replayed).list_work_items()[0]
-        self.assertEqual(reloaded["status"], "COMPLETED")
+        self.assertEqual(reloaded["status"], "ACCEPTED")
         self.assertEqual(reloaded["assignee_id"], "AGENT-001")
-        self.assertEqual(len(reloaded["history"]), 4)
+        self.assertEqual(len(reloaded["history"]), 5)
 
     def test_unverified_agent_can_be_assigned_but_cannot_start(self):
         item = self.create_item()
@@ -131,6 +133,43 @@ class CompanySimulatorTests(unittest.TestCase):
                 "AGENT-002",
                 "This should not be accepted as completion.",
             )
+
+    def test_changes_requested_can_be_reworked_and_resubmitted(self):
+        item = self.create_item()
+        self.company.assign_work_item(item["work_item_id"], "AGENT-001")
+        self.company.start_work_item(item["work_item_id"])
+        self.company.submit_work_item(
+            item["work_item_id"],
+            "AGENT-001",
+            "Initial draft is ready for owner review.",
+        )
+        revised = self.company.review_work_item(
+            item["work_item_id"],
+            "CHANGES_REQUESTED",
+            "Add a section about account security.",
+        )
+        self.assertEqual(revised["status"], "CHANGES_REQUESTED")
+        self.company.start_work_item(item["work_item_id"])
+        self.company.submit_work_item(
+            item["work_item_id"],
+            "AGENT-001",
+            "Revised result includes the requested account security section.",
+        )
+        accepted = self.company.review_work_item(item["work_item_id"], "ACCEPTED")
+        self.assertEqual(accepted["status"], "ACCEPTED")
+
+    def test_failed_execution_can_be_reassigned_and_retried(self):
+        item = self.create_item()
+        self.company.assign_work_item(item["work_item_id"], "AGENT-001")
+        self.company.start_work_item(item["work_item_id"])
+        failed = self.company.fail_work_item(
+            item["work_item_id"],
+            "AGENT-001",
+            "Provider request failed.",
+        )
+        self.assertEqual(failed["status"], "FAILED")
+        self.company.assign_work_item(item["work_item_id"], "AGENT-001")
+        self.assertEqual(self.company.start_work_item(item["work_item_id"])["status"], "IN_PROGRESS")
 
     def test_company_report_summarizes_workforce_and_work_items(self):
         item = self.create_item()

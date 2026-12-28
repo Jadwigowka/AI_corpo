@@ -56,15 +56,52 @@ class CompanySimulator:
                         "at": event["occurred_at"],
                         "actor_id": payload["assignee_id"],
                     })
+            elif event_type == "company.work_item_submitted":
+                item = state["work_items"].get(payload["work_item_id"])
+                if item is not None:
+                    item["status"] = "SUBMITTED_FOR_REVIEW"
+                    item["result"] = payload["result"]
+                    item["submitted_at"] = event["occurred_at"]
+                    item["updated_at"] = event["occurred_at"]
+                    item.setdefault("history", []).append({
+                        "status": "SUBMITTED_FOR_REVIEW",
+                        "at": event["occurred_at"],
+                        "actor_id": payload["actor_id"],
+                    })
+            elif event_type == "company.work_item_reviewed":
+                item = state["work_items"].get(payload["work_item_id"])
+                if item is not None:
+                    item["status"] = payload["decision"]
+                    item["reviewer_id"] = payload["reviewer_id"]
+                    item["review_feedback"] = payload.get("feedback", "")
+                    item["updated_at"] = event["occurred_at"]
+                    if payload["decision"] == "ACCEPTED":
+                        item["accepted_at"] = event["occurred_at"]
+                    item.setdefault("history", []).append({
+                        "status": payload["decision"],
+                        "at": event["occurred_at"],
+                        "actor_id": payload["reviewer_id"],
+                    })
+            elif event_type == "company.work_item_failed":
+                item = state["work_items"].get(payload["work_item_id"])
+                if item is not None:
+                    item["status"] = "FAILED"
+                    item["execution_error"] = payload["error"]
+                    item["updated_at"] = event["occurred_at"]
+                    item.setdefault("history", []).append({
+                        "status": "FAILED",
+                        "at": event["occurred_at"],
+                        "actor_id": payload["actor_id"],
+                    })
             elif event_type == "company.work_item_completed":
                 item = state["work_items"].get(payload["work_item_id"])
                 if item is not None:
-                    item["status"] = "COMPLETED"
+                    item["status"] = "ACCEPTED"
                     item["result"] = payload["result"]
-                    item["completed_at"] = event["occurred_at"]
+                    item["accepted_at"] = event["occurred_at"]
                     item["updated_at"] = event["occurred_at"]
                     item.setdefault("history", []).append({
-                        "status": "COMPLETED",
+                        "status": "ACCEPTED",
                         "at": event["occurred_at"],
                         "actor_id": payload["actor_id"],
                     })
@@ -170,8 +207,8 @@ class CompanySimulator:
         actor_id: str = "SYSTEM",
     ) -> dict[str, Any]:
         item = self._get_work_item(work_item_id)
-        if item["status"] not in {"OPEN", "ASSIGNED"}:
-            raise SimulationError("Only open or already assigned work items can be assigned.")
+        if item["status"] not in {"OPEN", "ASSIGNED", "FAILED", "CHANGES_REQUESTED"}:
+            raise SimulationError("Only open, failed or revision-requested work items can be assigned.")
         if not isinstance(assignee_id, str) or not assignee_id.strip():
             raise SimulationError("A valid employee ID is required.")
         organization_id = item["organization_id"]
@@ -202,8 +239,8 @@ class CompanySimulator:
         actor_id: str | None = None,
     ) -> dict[str, Any]:
         item = self._get_work_item(work_item_id)
-        if item["status"] != "ASSIGNED":
-            raise SimulationError("A work item must be assigned before it can start.")
+        if item["status"] not in {"ASSIGNED", "CHANGES_REQUESTED"}:
+            raise SimulationError("A work item must be assigned or returned for revision before it can start.")
         assignee_id = item["assignee_id"]
         if actor_id is not None and actor_id != assignee_id:
             raise SimulationError("Only the assigned agent may start this work item.")
@@ -224,7 +261,7 @@ class CompanySimulator:
         )
         return deepcopy(self._get_work_item(work_item_id))
 
-    def complete_work_item(
+    def submit_work_item(
         self,
         work_item_id: str,
         actor_id: str,
@@ -232,17 +269,74 @@ class CompanySimulator:
     ) -> dict[str, Any]:
         item = self._get_work_item(work_item_id)
         if item["status"] != "IN_PROGRESS":
-            raise SimulationError("Only an in-progress work item can be completed.")
+            raise SimulationError("Only an in-progress work item can be submitted.")
         if actor_id != item["assignee_id"]:
-            raise SimulationError("Only the assigned agent may complete this work item.")
+            raise SimulationError("Only the assigned agent may submit this work item.")
         if not isinstance(result, str) or not 12 <= len(result.strip()) <= 4000:
-            raise SimulationError("Completion result must contain 12–4000 characters.")
+            raise SimulationError("Submission result must contain 12–4000 characters.")
         person = self.engine.state["entities"].get(f"agent-{actor_id}")
         if person is None or person["attributes"].get("runtime_status") != "verified":
-            raise SimulationError("Agent identity must remain verified through completion.")
+            raise SimulationError("Agent identity must remain verified through submission.")
         self.engine.record_domain_event(
-            "company.work_item_completed",
+            "company.work_item_submitted",
             {"work_item_id": work_item_id, "actor_id": actor_id, "result": result.strip()},
+        )
+        return deepcopy(self._get_work_item(work_item_id))
+
+    def complete_work_item(
+        self,
+        work_item_id: str,
+        actor_id: str,
+        result: str,
+    ) -> dict[str, Any]:
+        return self.submit_work_item(work_item_id, actor_id, result)
+
+    def review_work_item(
+        self,
+        work_item_id: str,
+        decision: str,
+        feedback: str = "",
+        *,
+        reviewer_id: str = "OWNER",
+    ) -> dict[str, Any]:
+        item = self._get_work_item(work_item_id)
+        if item["status"] != "SUBMITTED_FOR_REVIEW":
+            raise SimulationError("Only submitted work items can be reviewed.")
+        if decision not in {"ACCEPTED", "CHANGES_REQUESTED"}:
+            raise SimulationError("Review decision must be ACCEPTED or CHANGES_REQUESTED.")
+        if decision == "CHANGES_REQUESTED" and not isinstance(feedback, str):
+            raise SimulationError("Review feedback must be text.")
+        if decision == "CHANGES_REQUESTED" and len(feedback.strip()) < 4:
+            raise SimulationError("Provide a reason when requesting changes.")
+        self.engine.record_domain_event(
+            "company.work_item_reviewed",
+            {
+                "work_item_id": work_item_id,
+                "decision": decision,
+                "feedback": feedback.strip(),
+                "reviewer_id": reviewer_id,
+            },
+        )
+        return deepcopy(self._get_work_item(work_item_id))
+
+    def fail_work_item(
+        self,
+        work_item_id: str,
+        actor_id: str,
+        error: str,
+    ) -> dict[str, Any]:
+        item = self._get_work_item(work_item_id)
+        if item["status"] != "IN_PROGRESS":
+            raise SimulationError("Only an in-progress work item can be marked as failed.")
+        if actor_id != item["assignee_id"]:
+            raise SimulationError("Only the assigned agent may fail this work item.")
+        self.engine.record_domain_event(
+            "company.work_item_failed",
+            {
+                "work_item_id": work_item_id,
+                "actor_id": actor_id,
+                "error": str(error)[:2000],
+            },
         )
         return deepcopy(self._get_work_item(work_item_id))
 
@@ -254,8 +348,8 @@ class CompanySimulator:
         actor_id: str = "SYSTEM",
     ) -> dict[str, Any]:
         item = self._get_work_item(work_item_id)
-        if item["status"] in {"COMPLETED", "CANCELLED"}:
-            raise SimulationError("A completed or cancelled work item cannot be cancelled.")
+        if item["status"] in {"ACCEPTED", "CANCELLED"}:
+            raise SimulationError("An accepted or cancelled work item cannot be cancelled.")
         if not isinstance(reason, str) or not 4 <= len(reason.strip()) <= 1000:
             raise SimulationError("Cancellation reason must contain 4–1000 characters.")
         self.engine.record_domain_event(

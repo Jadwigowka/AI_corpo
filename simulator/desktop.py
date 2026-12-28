@@ -88,7 +88,8 @@ class CompanySimulationWindow:
         toolbar.pack(fill="x", pady=(0, 6))
         ttk.Button(toolbar, text="Nowe zadanie", command=self.create_work_item).pack(side="left", padx=(0, 4))
         ttk.Button(toolbar, text="Przydziel", command=self.assign_work_item).pack(side="left", padx=4)
-        ttk.Button(toolbar, text="Rozpocznij", command=self.start_work_item).pack(side="left", padx=4)
+        ttk.Button(toolbar, text="Akceptuj wynik", command=self.accept_work_item).pack(side="left", padx=4)
+        ttk.Button(toolbar, text="Poproś o poprawę", command=self.request_work_item_changes).pack(side="left", padx=4)
         ttk.Button(toolbar, text="Anuluj", command=self.cancel_work_item).pack(side="left", padx=4)
 
         self.work_tree = ttk.Treeview(
@@ -120,7 +121,7 @@ class CompanySimulationWindow:
             text=(
                 "Tryb SANDBOX. Zmiany zapisują się wyłącznie w lokalnej bazie symulacji. "
                 "Nie modyfikują HR, rejestrów organizacji ani księgi SRT. "
-                "Rozpoczęcie zadania wymaga statusu runtime verified."
+                "Zadania przydzielone agentom są wykonywane w ich cyklach pracy. Wyniki trafiają do akceptacji właściciela."
             ),
             wraplength=1200,
         ).pack(anchor="w", pady=(8, 0))
@@ -287,16 +288,40 @@ class CompanySimulationWindow:
         except SimulationError as exc:
             messagebox.showerror("Nie przydzielono zadania", str(exc), parent=self.window)
 
-    def start_work_item(self) -> None:
+    def accept_work_item(self) -> None:
         work_item_id = self._selected_work_item_id()
         if not work_item_id:
             messagebox.showwarning("Wybór zadania", "Najpierw wybierz zadanie.", parent=self.window)
             return
+        if not messagebox.askyesno(
+            "Akceptacja wyniku",
+            "Czy akceptujesz wynik tego zadania? Akceptacja jest zapisywana w historii symulacji.",
+            parent=self.window,
+        ):
+            return
         try:
-            self.company.start_work_item(work_item_id)
+            self.company.review_work_item(work_item_id, "ACCEPTED")
             self.refresh()
         except SimulationError as exc:
-            messagebox.showerror("Nie rozpoczęto zadania", str(exc), parent=self.window)
+            messagebox.showerror("Nie zaakceptowano wyniku", str(exc), parent=self.window)
+
+    def request_work_item_changes(self) -> None:
+        work_item_id = self._selected_work_item_id()
+        if not work_item_id:
+            messagebox.showwarning("Wybór zadania", "Najpierw wybierz zadanie.", parent=self.window)
+            return
+        feedback = simpledialog.askstring(
+            "Poproś o poprawę",
+            "Wskaż, co agent ma poprawić:",
+            parent=self.window,
+        )
+        if not feedback:
+            return
+        try:
+            self.company.review_work_item(work_item_id, "CHANGES_REQUESTED", feedback)
+            self.refresh()
+        except SimulationError as exc:
+            messagebox.showerror("Nie zapisano uwag", str(exc), parent=self.window)
 
     def cancel_work_item(self) -> None:
         work_item_id = self._selected_work_item_id()

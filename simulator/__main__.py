@@ -31,7 +31,8 @@ def main() -> int:
     modes.add_argument("--sandbox-create-work-item", nargs=2, metavar=("ORG_ID", "TITLE"), help="Create a work item for an organization")
     modes.add_argument("--sandbox-assign-work-item", nargs=2, metavar=("WORK_ITEM_ID", "AGENT_ID"), help="Assign a work item to an active employee")
     modes.add_argument("--sandbox-start-work-item", metavar="WORK_ITEM_ID", help="Start a work item as its verified assignee")
-    modes.add_argument("--sandbox-complete-work-item", nargs=2, metavar=("WORK_ITEM_ID", "AGENT_ID"), help="Complete a work item as its assigned agent")
+    modes.add_argument("--sandbox-complete-work-item", nargs=2, metavar=("WORK_ITEM_ID", "AGENT_ID"), help="Submit a work result as its assigned agent")
+    modes.add_argument("--sandbox-review-work-item", nargs=2, metavar=("WORK_ITEM_ID", "DECISION"), help="Review a submitted task: ACCEPTED or CHANGES_REQUESTED")
     modes.add_argument("--sandbox-cancel-work-item", metavar="WORK_ITEM_ID", help="Cancel an unfinished work item")
     parser.add_argument("--sandbox", action="store_true", help="Use isolated sandbox database")
     parser.add_argument("--department", default="General", help="Department for a new work item")
@@ -51,6 +52,7 @@ def main() -> int:
         or args.sandbox_assign_work_item is not None
         or args.sandbox_start_work_item is not None
         or args.sandbox_complete_work_item is not None
+        or args.sandbox_review_work_item is not None
         or args.sandbox_cancel_work_item is not None
         or args.sandbox_step_hours is not None
         or args.sandbox_step_days is not None
@@ -103,7 +105,11 @@ def main() -> int:
                 result = company.start_work_item(args.sandbox_start_work_item)
             elif args.sandbox_complete_work_item is not None:
                 work_item_id, agent_id = args.sandbox_complete_work_item
-                result = company.complete_work_item(work_item_id, agent_id, args.result)
+                result = company.submit_work_item(work_item_id, agent_id, args.result)
+            elif args.sandbox_review_work_item is not None:
+                work_item_id, decision = args.sandbox_review_work_item
+                feedback = args.reason if decision == "CHANGES_REQUESTED" else ""
+                result = company.review_work_item(work_item_id, decision, feedback)
             else:
                 result = company.cancel_work_item(args.sandbox_cancel_work_item, args.reason)
         _json(result)
