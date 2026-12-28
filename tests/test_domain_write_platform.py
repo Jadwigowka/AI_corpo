@@ -15,6 +15,7 @@ from agent_manager_v2.backup_restore import (
     restore_backup_bundle,
     verify_backup_bundle,
 )
+from agent_manager_v2.domain_write_service import DomainWriteService, DomainWritesDisabled
 from agent_manager_v2.domain_validation import (
     APPLICATIONS_PATH,
     OPENINGS_PATH,
@@ -217,6 +218,37 @@ class GitHubDataAdapterTests(unittest.TestCase):
         ),))
         with self.assertRaises(ValueError):
             adapter.commit(plan, operation_ledger="", audit_log="")
+        self.assertEqual(transport.calls, [])
+
+
+class DomainWriteServiceTests(unittest.TestCase):
+    def test_prepare_is_allowed_but_execution_is_disabled_by_default(self):
+        actor = AuthenticatedActor("HR-001", "AI-CORPO-000", True)
+        policy = AuthorizationPolicy({
+            ("AI-CORPO-000", "recruitment_write"): frozenset({"HR-001"})
+        })
+        transport = FakeTransport()
+        service = DomainWriteService(
+            planner=DomainWritePlanner(),
+            authorization=policy,
+            adapter=GitHubDataAdapter(transport, "Jadwigowka/AI_corpo", "main"),
+        )
+        snapshot = DomainSnapshot(
+            HEAD,
+            {APPLICATIONS_PATH: APP_HEADER, OPENINGS_PATH: OPEN_HEADER},
+            {},
+        )
+        proposed = {
+            APPLICATIONS_PATH: APP_HEADER
+            + "APP-1,AGENT-1,AI-CORPO-000,,POS-1,Engineer,,DRAFT,,,,,,,\\n"
+        }
+        plan = service.prepare(actor, make_command(), snapshot, proposed)
+        self.assertEqual(plan.operation_id, "OP-00000001")
+        with self.assertRaises(DomainWritesDisabled):
+            service.execute(
+                actor, make_command(), snapshot, proposed,
+                timestamp="2026-12-28T12:00:00Z",
+            )
         self.assertEqual(transport.calls, [])
 
 
