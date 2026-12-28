@@ -29,5 +29,45 @@ class PositionOrderingTests(unittest.TestCase):
         )
 
 
+
+class ReportingHierarchyTests(unittest.TestCase):
+    def test_technical_team_is_nested_under_ceo_from_existing_hr_chain(self):
+        hr_records = {
+            "CEO-001": {
+                "role": "Chief Executive Officer (AI role)",
+                "department": "Executive",
+                "_organization_id": "AI-CORPO-000",
+            },
+            "CAND-006": {
+                "role": "Technical Team Manager (temporary)",
+                "department": "Technical",
+                "manager_id": "CEO-001",
+                "_organization_id": "AI-CORPO-000",
+            },
+        }
+        agents = [
+            {"agent_id": "GPT-6-CEO-001", "hr_employee_id": "CEO-001"},
+            {"agent_id": "GPT-6-CAND-006", "hr_employee_id": "CAND-006"},
+        ]
+
+        parent = AgentManagerWorkspace._team_reporting_parent(
+            "AI-CORPO-000", "Technical", hr_records, agents
+        )
+
+        self.assertEqual(parent, "GPT-6-CEO-001")
+
+    def test_unrelated_team_is_not_moved_under_ceo(self):
+        hr_records = {
+            "CEO-001": {
+                "role": "Chief Executive Officer (AI role)",
+                "department": "Executive",
+                "_organization_id": "AI-CORPO-000",
+            },
+        }
+        parent = AgentManagerWorkspace._team_reporting_parent(
+            "AI-CORPO-000", "Marketing", hr_records, []
+        )
+        self.assertIsNone(parent)
+
 if __name__ == "__main__":
     unittest.main()
