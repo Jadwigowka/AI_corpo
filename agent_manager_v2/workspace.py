@@ -146,6 +146,7 @@ class AgentManagerWorkspace:
         self.interval = tk.StringVar(value=default_interval)
         ttk.Entry(controls, textvariable=self.interval, width=6).pack(side="left", padx=5)
         ttk.Button(controls, text="START selected", command=self._start_selected).pack(side="left", padx=3)
+        ttk.Button(controls, text="Uruchom kandydatów (wybrani)", command=self._start_selected_candidates).pack(side="left", padx=3)
         ttk.Button(controls, text="START department", command=self._start_department).pack(side="left", padx=3)
         ttk.Button(controls, text="START all eligible", command=self._start_all).pack(side="left", padx=3)
         ttk.Button(controls, text="STOP", command=self._stop).pack(side="left", padx=3)
@@ -1264,6 +1265,16 @@ class AgentManagerWorkspace:
 
     def _start_selected(self):
         self._start(self._selected(), "selected agents")
+    def _start_selected_candidates(self):
+        ids = self._selected()
+        try:
+            if not ids:
+                raise CycleError("Zaznacz co najmniej jednego bezrobotnego kandydata.")
+            self.runner.start_candidates(ids)
+            self._log(f"Candidate recruitment requested: {len(ids)} candidate(s).")
+        except (CycleError, ProviderError) as exc:
+            messagebox.showerror("Recruitment gate", str(exc), parent=self.root)
+
     def _start_department(self):
         self._start(self._department_ids(), "department")
     def _start_all(self):
