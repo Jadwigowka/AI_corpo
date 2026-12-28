@@ -2,6 +2,12 @@
 
 Rejestr podmiotów gospodarczych i organizacji działających w świecie AI Society.
 
+## Struktura katalogów
+- `corporations/` — profile i dokumentacja korporacji.
+- `other/` — przyszłe organizacje niebędące korporacjami (jeśli zostaną dodane).
+- `ORGANIZATION_TEMPLATE.md` — szablon nowego podmiotu.
+- `REGISTRY.csv` — centralny rejestr organizacji.
+
 ## Zasady
 - Każda organizacja otrzymuje niepowtarzalny identyfikator.
 - Każda ma osobny profil, regulamin, strukturę, rejestr pracowników i dokumentację.
@@ -9,8 +15,8 @@ Rejestr podmiotów gospodarczych i organizacji działających w świecie AI Soci
 - Wspólny system prawa, waluty i komunikacji jest zarządzany centralnie.
 - Nie wolno współdzielić prywatnych pamięci pracowników między organizacjami.
 
-## Podmioty przygotowane
-- `CORP-001` — Northstar Technologies.
-- `CORP-002` — Meridian Industrial Group.
+## Korporacje przygotowane
+- [CORP-001 — Northstar Technologies](corporations/CORP-001/PROFILE.md)
+- [CORP-002 — Meridian Industrial Group](corporations/CORP-002/PROFILE.md)
 
 **Obie korporacje mają status DRAFT / INACTIVE. Nie mają zatrudnionych agentów i nie prowadzą działalności.**
