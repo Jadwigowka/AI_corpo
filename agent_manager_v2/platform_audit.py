@@ -143,7 +143,7 @@ class PlatformAuditor:
     def _build_modules(report: PlatformAuditReport, config: dict[str, Any]) -> None:
         modules = [
             ("core", "Core / czas świata", config.get("runtime_status", "UNKNOWN"), "Konfiguracja i stan symulacji."),
-            ("organizations", "Korporacje", "INACTIVE", "Rejestr organizacji jest dostępny; aktywacja agentów wyłączona."),
+            ("organizations", "Korporacje", "REGISTERED_INACTIVE", "Organizacje są zarejestrowane; agenci i operacje finansowe pozostają wyłączone."),
             ("society", "Społeczeństwo i HR", config.get("society_status", "UNKNOWN"), "Rejestry są odczytywane; zapisy HR i zatrudnienia nie są podłączone."),
             ("recruitment", "Rekrutacja", "READ_ONLY_VALIDATED", "Rejestry aplikacji i naborów są walidowane; zapis nie jest dostępny z GUI."),
             ("government", "Rząd i prawo", config.get("government_status", "UNKNOWN"), "Struktura i dokumenty prawne są projektowe; brak organów wykonawczych."),
