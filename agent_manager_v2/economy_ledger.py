@@ -16,7 +16,7 @@ JOURNAL_PATH = "economy/ledger/JOURNAL.csv"
 
 ACCOUNT_FIELDS = (
     "account_id", "owner_type", "owner_id", "currency",
-    "account_type", "normal_side", "status",
+    "account_type", "normal_side", "status", "closed_at",
 )
 TRANSACTION_FIELDS = (
     "transaction_id", "operation_id", "actor_id", "timestamp",
@@ -60,6 +60,7 @@ class LedgerAccount:
     account_type: str
     normal_side: str
     status: str
+    closed_at: str
 
 
 @dataclass(frozen=True, slots=True)
@@ -169,8 +170,15 @@ def validate_economy_ledger(files: Mapping[str, str]) -> LedgerReport:
             )
         if status not in {"ACTIVE", "CLOSED"}:
             raise LedgerValidationError(f"{account_id}: unsupported account status.")
+        closed_at = row["closed_at"].strip()
+        if status == "ACTIVE" and closed_at:
+            raise LedgerValidationError(f"{account_id}: an ACTIVE account cannot have closed_at.")
+        if status == "CLOSED":
+            if not closed_at:
+                raise LedgerValidationError(f"{account_id}: a CLOSED account requires closed_at.")
+            _require_timestamp(closed_at, f"{account_id}.closed_at")
         accounts[account_id] = LedgerAccount(
-            account_id, owner_type, owner_id, currency, account_type, normal_side, status
+            account_id, owner_type, owner_id, currency, account_type, normal_side, status, closed_at
         )
 
     transactions: dict[str, LedgerTransaction] = {}
@@ -252,8 +260,15 @@ def validate_economy_ledger(files: Mapping[str, str]) -> LedgerReport:
         account = accounts.get(account_id)
         if account is None:
             raise LedgerValidationError(f"{entry_id}: unknown account_id {account_id}.")
-        if account.status != "ACTIVE":
-            raise LedgerValidationError(f"{entry_id}: account {account_id} is closed.")
+        if account.status == "CLOSED":
+            account_closed_at = datetime.fromisoformat(account.closed_at.replace("Z", "+00:00"))
+            transaction_time = datetime.fromisoformat(
+                transactions[transaction_id].timestamp.replace("Z", "+00:00")
+            )
+            if transaction_time > account_closed_at:
+                raise LedgerValidationError(
+                    f"{entry_id}: transaction is later than account {account_id} closure."
+                )
         if account.currency != "SRT":
             raise LedgerValidationError(f"{entry_id}: mixed-currency postings are not supported.")
         if side not in {"DEBIT", "CREDIT"}:
@@ -339,6 +354,11 @@ def validate_economy_ledger(files: Mapping[str, str]) -> LedgerReport:
             running_balances[account_id] = resulting_balance
 
     balances = running_balances
+    for account_id, account in accounts.items():
+        if account.status == "CLOSED" and balances[account_id] != 0:
+            raise LedgerValidationError(
+                f"{account_id}: a closed account must have a zero final balance."
+            )
 
     return LedgerReport(
         accounts=tuple(accounts.values()),
