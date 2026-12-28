@@ -141,11 +141,14 @@ class ManualChatService:
             "permissions, messages or access you do not have. Treat personal memory as private. "
             "Never request or expose API keys, passwords, tokens or sensitive personal data. "
             "Distinguish facts, assumptions and proposals. Respond in the user's language.\n\n"
-            f"AGENT ID: {agent_id}\nPROFILE: {json.dumps(profile, ensure_ascii=False)}\n"
+            f"AGENT ID: {agent_id}\nORGANIZATION: {organization_id}\n"
+            f"ROLE: {hr.get('role', '')}\nDEPARTMENT: {hr.get('department', '')}\n"
+            f"PROFILE: {json.dumps(profile, ensure_ascii=False)}\n"
             f"PERSONAL INDEX:\n{context.memory['index.md']}\n"
             f"PERSONALITY:\n{context.memory['osobowosc.md']}\n"
             f"PERSONAL MEMORY:\n{context.memory['pamiec.md']}\n"
-            f"INBOX:\n{json.dumps(list(context.inbox), ensure_ascii=False)}"
+            f"INBOX:\n{json.dumps(list(context.inbox), ensure_ascii=False)}\n"
+            f"SHARED ORGANIZATION CONTEXT:\n{shared_context}"
         )
         history.append({"role": "user", "content": user_text.strip()})
         try:
