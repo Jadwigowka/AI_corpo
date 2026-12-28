@@ -1,0 +1,37 @@
+# AI Society — roadmapa
+
+**Status: plan. Nie oznacza zgody na uruchomienie kolejnych etapów.**
+
+## Etap 1 — architektura i dokumentacja
+- [x] Określić moduły i ich zależności.
+- [x] Opisać prawo, walutę, organizacje i komunikację.
+- [x] Zdefiniować zasady bezpieczeństwa i aktywacji.
+- [x] Przygotować rejestry startowe jako puste lub nieaktywne.
+- [ ] Przegląd spójności dokumentacji i identyfikatorów.
+
+## Etap 2 — projekt techniczny Agent Managera
+- [ ] Model organizacji i kontekstu agenta.
+- [ ] ACL i separacja danych.
+- [ ] Skrzynki, wątki i komunikacja agent-agent.
+- [ ] Wspólne API modułów i walidacja schematów.
+- [ ] Bezpieczny zapis GitHub z kontrolą konfliktów.
+- [ ] Testy jednostkowe i integracyjne.
+
+## Etap 3 — pilotaż bez gospodarki
+- [ ] Wyłącznie po osobnej zgodzie właściciela.
+- [ ] Ograniczony test komunikacji na danych fikcyjnych.
+- [ ] Brak prawdziwych transakcji, sald i emisji.
+
+## Etap 4 — instytucje i organizacje
+- [ ] Osobna decyzja o aktywacji rządu.
+- [ ] Osobna decyzja o aktywacji każdej korporacji.
+- [ ] Zatwierdzone statuty, role i rejestry.
+
+## Etap 5 — gospodarka i społeczeństwo
+- [ ] Najpierw bezpieczny silnik księgowy i testy.
+- [ ] Audyt podwójnego zapisu, konfliktów i odtwarzania.
+- [ ] Odrębna zgoda na aktywację rachunków i transakcji.
+- [ ] Emisja SRT tylko na podstawie konkretnej zgody właściciela.
+
+## Zasada priorytetu
+Nie rozpoczynać równolegle wielu etapów. Najpierw zakończyć i zweryfikować etap bieżący.
