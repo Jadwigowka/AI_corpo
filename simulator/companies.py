@@ -516,10 +516,28 @@ class CompanySimulator:
             raise SimulationError(
                 f"Agent {assignee_id} cannot start work: runtime_status={runtime_status or '(empty)'}, required verified."
             )
+        milestone_id = item.get("milestone_id")
+        if milestone_id:
+            milestone = self._project_work_state()["milestones"].get(milestone_id)
+            if milestone is None:
+                raise SimulationError("Linked project milestone no longer exists.")
+            if milestone["status"] in {"BLOCKED", "COMPLETED", "CANCELLED"}:
+                raise SimulationError(
+                    f"Cannot start work while milestone is {milestone['status']}."
+                )
         self.engine.record_domain_event(
             "company.work_item_started",
             {"work_item_id": work_item_id, "assignee_id": assignee_id},
         )
+        if milestone_id:
+            milestone = self._project_work_state()["milestones"][milestone_id]
+            if milestone["status"] == "OPEN":
+                self.change_milestone_status(
+                    milestone_id,
+                    "IN_PROGRESS",
+                    actor_id=assignee_id,
+                    reason="A linked work item was started.",
+                )
         return deepcopy(self._get_work_item(work_item_id))
 
     def submit_work_item(

@@ -171,6 +171,122 @@ class CompanySimulatorTests(unittest.TestCase):
         self.company.assign_work_item(item["work_item_id"], "AGENT-001")
         self.assertEqual(self.company.start_work_item(item["work_item_id"])["status"], "IN_PROGRESS")
 
+
+    def test_project_milestone_and_linked_work_item_lifecycle(self):
+        project = self.company.create_project(
+            "ACME-001",
+            "Employee onboarding",
+            "Build and validate the onboarding process for new employees.",
+        )
+        self.assertEqual(project["status"], "IDEA")
+        planning = self.company.change_project_status(project["project_id"], "PLANNING")
+        self.assertEqual(planning["status"], "PLANNING")
+        active = self.company.change_project_status(project["project_id"], "ACTIVE")
+        self.assertEqual(active["status"], "ACTIVE")
+
+        milestone = self.company.create_milestone(
+            project["project_id"],
+            "HR checklist",
+            "Prepare and validate the new employee checklist.",
+            due_at="2026-01-05T00:00:00Z",
+        )
+        item = self.company.create_work_item(
+            "ACME-001",
+            "Prepare onboarding checklist",
+            "Write and verify the onboarding checklist for new employees.",
+            "HR",
+            project_id=project["project_id"],
+            milestone_id=milestone["milestone_id"],
+        )
+        self.assertEqual(item["project_id"], project["project_id"])
+        self.assertEqual(item["milestone_id"], milestone["milestone_id"])
+
+        self.company.assign_work_item(item["work_item_id"], "AGENT-001")
+        self.company.start_work_item(item["work_item_id"])
+        milestone_state = self.company.list_milestones(project["project_id"])[0]
+        self.assertEqual(milestone_state["status"], "IN_PROGRESS")
+        self.company.submit_work_item(
+            item["work_item_id"],
+            "AGENT-001",
+            "The onboarding checklist was prepared and verified against the requirements.",
+        )
+        accepted = self.company.review_work_item(item["work_item_id"], "ACCEPTED")
+        self.assertEqual(accepted["status"], "ACCEPTED")
+        milestone_state = self.company.list_milestones(project["project_id"])[0]
+        self.assertEqual(milestone_state["status"], "COMPLETED")
+        completed_project = self.company.change_project_status(
+            project["project_id"], "COMPLETED"
+        )
+        self.assertEqual(completed_project["status"], "COMPLETED")
+
+    def test_project_cannot_finish_with_open_milestones(self):
+        project = self.company.create_project(
+            "ACME-001",
+            "Documentation refresh",
+            "Update the technical and operational documentation.",
+        )
+        self.company.change_project_status(project["project_id"], "PLANNING")
+        self.company.change_project_status(project["project_id"], "ACTIVE")
+        self.company.create_milestone(
+            project["project_id"],
+            "Technical guide",
+            "Update the installation and architecture guide.",
+        )
+        with self.assertRaisesRegex(SimulationError, "milestones remain open"):
+            self.company.change_project_status(project["project_id"], "COMPLETED")
+
+    def test_work_item_project_and_milestone_must_match_organization_and_project(self):
+        self.engine.create_entity("org-OTHER-001", "organization", {
+            "organization_id": "OTHER-001",
+            "name": "Other Company",
+            "type": "CORPORATION",
+            "status": "EXISTING",
+            "agents_enabled": "false",
+            "financial_operations_enabled": "false",
+        }, status="EXISTING")
+        project = self.company.create_project(
+            "ACME-001",
+            "Internal tool",
+            "Design an internal tool for company operations.",
+        )
+        self.company.change_project_status(project["project_id"], "PLANNING")
+        with self.assertRaisesRegex(SimulationError, "same organization"):
+            self.company.create_work_item(
+                "OTHER-001",
+                "Foreign task",
+                "This task must not be attached to another company's project.",
+                "Operations",
+                project_id=project["project_id"],
+            )
+
+    def test_blocked_milestone_prevents_linked_work_from_starting(self):
+        project = self.company.create_project(
+            "ACME-001",
+            "Infrastructure",
+            "Prepare the internal infrastructure maintenance process.",
+        )
+        self.company.change_project_status(project["project_id"], "PLANNING")
+        milestone = self.company.create_milestone(
+            project["project_id"],
+            "Security review",
+            "Review the infrastructure security checklist.",
+        )
+        self.company.change_milestone_status(
+            milestone["milestone_id"], "BLOCKED", reason="Waiting for review."
+        )
+        item = self.company.create_work_item(
+            "ACME-001",
+            "Prepare review checklist",
+            "Prepare the checklist needed for the security review.",
+            "Technical",
+            project_id=project["project_id"],
+            milestone_id=milestone["milestone_id"],
+        )
+        self.company.assign_work_item(item["work_item_id"], "AGENT-001")
+        with self.assertRaisesRegex(SimulationError, "milestone is BLOCKED"):
+            self.company.start_work_item(item["work_item_id"])
+
+
     def test_company_report_summarizes_workforce_and_work_items(self):
         item = self.create_item()
         self.company.assign_work_item(item["work_item_id"], "AGENT-001")
