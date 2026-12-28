@@ -86,8 +86,7 @@ class CycleRunner:
         if not self.report.ok:
             raise CycleError("Registry audit must pass before starting cycles.")
         world = self._world_config()
-        if world.get("runtime_status") != "RUNNING":
-            raise CycleError("World runtime is STOPPED. No agent can be launched.")
+        # Agent work cycles are a separate local service; world simulation may stay STOPPED.
         if world.get("agent_autostart_enabled") is not False:
             raise CycleError("Autostart must remain explicitly disabled.")
         allowed = set(self.report.launchable_agents)

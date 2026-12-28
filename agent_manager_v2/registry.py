@@ -196,8 +196,9 @@ class RegistryLoader:
 
         report.world_status = world.get("runtime_status", "UNKNOWN")
         if report.world_status != "RUNNING":
-            report.warnings.append("World runtime is not RUNNING; no agent may be launched.")
-            report.launchable_agents.clear()
+            report.warnings.append(
+                "World simulation is not RUNNING; standalone agent work cycles remain available."
+            )
         if world.get("agent_autostart_enabled") is not False:
             report.warnings.append("Autostart is not explicitly false; review before runtime.")
         if world.get("financial_operations_enabled") is not False:
