@@ -146,7 +146,7 @@ class RuntimeGatewayTests(unittest.TestCase):
             RegistryLoaderTests().make_root(root, runtime_status="verified")
             report = RegistryLoader(root).load()
             service = CommunicationService(root, report.agents, enabled=True)
-            service.send("AGENT-001", ["AGENT-001"], "Self test", "Local message", "PUBLIC", "PUBLIC")
+            service.send("AGENT-001", None, "Self test", "Local message", "PUBLIC", "PUBLIC")
             gateway = AgentRuntimeGateway(root, report, service)
             context = gateway.build_context("AGENT-001")
             self.assertEqual(context.agent_id, "AGENT-001")
