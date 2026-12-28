@@ -152,6 +152,7 @@ class AgentManagerWorkspace:
         ttk.Entry(controls, textvariable=self.interval, width=6).pack(side="left", padx=5)
         ttk.Button(controls, text="START selected", command=self._start_selected).pack(side="left", padx=3)
         ttk.Button(controls, text="Uruchom wybraną korporację", command=self._start_selected_corporation).pack(side="left", padx=3)
+        ttk.Button(controls, text="Uruchom zaznaczonych w korporacji", command=self._start_selected_in_corporation).pack(side="left", padx=3)
         ttk.Button(controls, text="Uruchom kandydatów (wybrani)", command=self._start_selected_candidates).pack(side="left", padx=3)
         ttk.Button(controls, text="START department", command=self._start_department).pack(side="left", padx=3)
         ttk.Button(controls, text="START all eligible", command=self._start_all).pack(side="left", padx=3)
@@ -1441,6 +1442,52 @@ class AgentManagerWorkspace:
             )
             return
         self._start(ids, f"corporation {organization_id}")
+
+    def _start_selected_in_corporation(self):
+        selected_ids = self._selected()
+        if not selected_ids:
+            messagebox.showwarning(
+                "Brak zaznaczonych pracowników",
+                "Zaznacz checkboxami pracowników, których chcesz uruchomić.",
+                parent=self.root,
+            )
+            return
+
+        organization_by_agent = {}
+        for agent_id in selected_ids:
+            agent = self.agents.get(agent_id, {})
+            hr = self.report.hr_records.get(agent.get("hr_employee_id", ""), {})
+            organization_id = (
+                agent.get("current_organization_id", "").strip()
+                or hr.get("_organization_id", "").strip()
+            )
+            if organization_id:
+                organization_by_agent[agent_id] = organization_id
+
+        organization_ids = set(organization_by_agent.values())
+        if len(organization_ids) != 1 or len(organization_by_agent) != len(selected_ids):
+            messagebox.showwarning(
+                "Wybór pracowników",
+                "Zaznaczeni pracownicy muszą należeć do jednej korporacji. "
+                "Nie zaznaczaj bezrobotnych ani pracowników spoza korporacji.",
+                parent=self.root,
+            )
+            return
+
+        organization_id = next(iter(organization_ids))
+        ids = [
+            agent_id for agent_id in selected_ids
+            if organization_by_agent.get(agent_id) == organization_id
+            and self.agents[agent_id].get("employment_status", "").strip() == "active_working_assignment"
+        ]
+        if len(ids) != len(selected_ids):
+            messagebox.showwarning(
+                "Nieprawidłowy wybór",
+                "Można uruchomić tylko zaznaczonych pracowników z aktywnym przydziałem w korporacji.",
+                parent=self.root,
+            )
+            return
+        self._start(ids, f"selected corporation agents ({organization_id})")
 
     def _start_selected(self):
         self._start(self._selected(), "selected agents")
