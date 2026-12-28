@@ -736,7 +736,6 @@ def github_sync_candidate_remove(employee_id: str, rows: list[dict[str, str]]) -
     writer = csv.DictWriter(csv_buffer, fieldnames=fields, extrasaction="ignore")
     writer.writeheader()
     writer.writerows(new_rows)
-    folder = f"personal_memory/AI-CORPO-000/pracownik-{employee_id}"
     changes: dict[str, str | None] = {"organizations/corporations/AI-CORPO-000/HR/pracownicy.csv": csv_buffer.getvalue()}
     for folder in (
         f"personal_memory/{employee_id}",
