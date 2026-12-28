@@ -44,6 +44,8 @@ class AgentRuntimeGateway:
     def mailbox_for(self, authenticated_agent_id: str) -> AgentMailbox:
         if authenticated_agent_id not in self.agents:
             raise RuntimeGateError("Agent is not present in the validated Society registry.")
+        if self.agents[authenticated_agent_id].get("runtime_status", "").strip() != "verified":
+            raise RuntimeGateError("Agent runtime identity is not verified.")
         if not self.communication.enabled:
             raise RuntimeGateError("Communication is disabled.")
         return AgentMailbox(self.communication, authenticated_agent_id)
