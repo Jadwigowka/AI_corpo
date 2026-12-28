@@ -1,3 +1,5 @@
+> **ARCHIWUM — nie używać jako bieżącej decyzji kadrowej.** Plan odzwierciedla stan z 27.12.2026. CAND-007 nie jest kandydatem; jego istniejąca pamięć znajduje się w globalnym rejestrze agentów jako bezrobotna. CAND-001–006 pozostają w HR z historycznymi statusami przyjętych ofert oczekujących na rozpoczęcie. Bieżące statusy ustala `society/registry/agents.csv` i `HR/pracownicy.csv`.
+
 # Pakiet zatrudnienia i wdrożenia — AI_corpo
 
 **Podstawa:** decyzja CEO z 27.12.2026.  

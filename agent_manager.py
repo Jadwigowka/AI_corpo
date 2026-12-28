@@ -1014,13 +1014,41 @@ def agent_edit_path_ok(path: str) -> bool:
     lower = path.lower()
     if not path or path.startswith("/") or "\\" in path or ".." in path.split("/"):
         return False
-    if lower.startswith(("personal_memory/", "organizations/corporations/ai-corpo-experiment/hr/", "agent_manager_data/", ".github/workflows/")):
+
+    # Rejestry, pamięci i kod managera są zastrzeżone. Blokada HR obejmuje
+    # każdą korporację, a nie tylko dawną nazwę AI-CORPO-EXPERIMENT.
+    protected_prefixes = (
+        "personal_memory/",
+        "agent_manager_data/",
+        "agent_manager_v2/",
+        "society/",
+        "core/",
+        "shared/",
+        "government/",
+        "economy/",
+        "banking/",
+        "politics/",
+        "communication/",
+        ".github/workflows/",
+    )
+    if lower.startswith(protected_prefixes):
         return False
-    if lower.startswith(".env") or lower in {
-        "organizations/corporations/ai-corpo-experiment/structure", "organizations/corporations/ai-corpo-experiment/regulations.md", "organizations/corporations/ai-corpo-experiment/procedures.md",
-        "agent_manager.py", "agent_manager.md", ".gitignore",
-    }:
+    if lower.startswith("organizations/corporations/") and "/hr/" in f"/{lower}/":
         return False
+
+    protected_exact = {
+        "organizations/registry.csv",
+        "organizations/corporations/ai-corpo-000/structure",
+        "organizations/corporations/ai-corpo-000/regulations.md",
+        "organizations/corporations/ai-corpo-000/procedures.md",
+        "agent_manager.py",
+        "agent_manager.md",
+        "agent_manager_v2.py",
+        ".gitignore",
+    }
+    if lower.startswith(".env") or lower in protected_exact:
+        return False
+
     return Path(lower).suffix in {
         ".py", ".md", ".txt", ".json", ".toml", ".yaml", ".yml",
         ".csv", ".html", ".css", ".js", ".ts", ".xml", ".ini",

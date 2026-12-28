@@ -1,3 +1,5 @@
+> **ARCHIWUM — raport historyczny z 27.12.2026.** Zawarte niżej informacje o publicznej widoczności repozytorium, pustym rejestrze HR i dawnych ścieżkach są nieaktualne. Aktualny stan: repozytorium prywatne; HR AI-CORPO-000 zawiera 8 rekordów; globalny rejestr agentów znajduje się w `society/registry/agents.csv`. Nie traktuj tego raportu jako bieżącego audytu.
+
 # HR — raport nr 001 dla CEO
 
 **Data:** 27.12.2026  

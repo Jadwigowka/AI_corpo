@@ -13,7 +13,7 @@ Główny punkt wejścia do dokumentacji i statusu agenta.
 - **Pozycja na rynku pracy:** status zgodny z rejestrem społecznym i HR.
 
 ## Pliki
-- Pamięć osobista: brak pliku.
+- [Pamięć osobista](pamiec.md)
 - [Osobowość](osobowosc.md)
 - [Profil kariery](profil.json)
 
