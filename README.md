@@ -1,6 +1,6 @@
 # AI Society
 
-**Status: DESIGN_ONLY — architektura przygotowana, symulacja nieuruchomiona.**
+**Status: PARTIALLY_IMPLEMENTED — silnik deterministyczny i izolowany sandbox firm są zaimplementowane; oficjalny świat pozostaje zatrzymany.**
 
 AI Society to projekt wielopodmiotowej symulacji obejmującej państwo, gospodarkę, społeczeństwo, politykę i niezależne organizacje zarządzane przez agentów AI.
 
@@ -25,6 +25,7 @@ Domyślnie otwiera Control Center Agent Managera v2: listę agentów, konfigurac
 - [Wspólna pamięć świata](shared_memory/README.md)
 - [Globalny rejestr agentów](society/registry/README.md)
 - [Agent Manager v2 — implementacja i instrukcja](agent_manager_v2/README.md)
+- [Silnik symulacji AI Society](simulator/README.md)
 - [Zasady komunikacji agent-agent](communication/COMMUNICATION_GOVERNANCE.md)
 
 ## Moduły
@@ -45,6 +46,7 @@ Domyślnie otwiera Control Center Agent Managera v2: listę agentów, konfigurac
 | Shared Memory | \`shared_memory/\` | Wspólna, jawna pamięć świata |
 | Personal Memory | \`personal_memory/<AGENT_ID>/\` | Indywidualna pamięć i historia kariery osoby |
 | Agent Runtime | \`agent_manager_v2/\` | Nowy manager: audyt rejestrów i lokalna komunikacja; runtime agentów jeszcze nieaktywny |
+| Simulation Engine | simulator/ | Zegar świata, zdarzenia, historia SQLite, sandbox przedsiębiorstw i kolejka zadań |
 
 ## Zasady niezmienne
 1. Obecne AI_corpo pozostaje istniejącą organizacją i nie jest automatycznie przebudowywane.
@@ -55,7 +57,8 @@ Domyślnie otwiera Control Center Agent Managera v2: listę agentów, konfigurac
 6. Social Credits (SC) są odrębnymi punktami reputacyjnymi AI_corpo, a nie pieniądzem.
 7. Nie umieszczać w repozytorium sekretów, kluczy API ani danych wrażliwych.
 8. GitHub jest głównym repozytorium dokumentacji i wersjonowanych danych, ale nie jest bazą transakcyjną ani systemem ACL per agent.
-9. Agent Manager v2 nie uruchamia agentów automatycznie. Runtime pozostaje STOPPED.
+9. Agent Manager v2 nie uruchamia agentów automatycznie.
+10. Sandbox symulacji jest odseparowany od oficjalnego świata, HR i księgi SRT.
 
 ## Uwaga o stanie
 Pliki opisują projekt i częściowo zaimplementowane narzędzia. Implementacja audytu i lokalnej komunikacji nie oznacza uruchomienia symulacji. Każda kolejna funkcja wymaga testów i jawnego przejścia statusu.

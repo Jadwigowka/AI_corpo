@@ -50,3 +50,17 @@ Nie rozpoczynać równolegle wielu etapów. Najpierw zakończyć i zweryfikować
 - [x] Rejestr otwarć rekrutacji z jawną decyzją i walidacją stanowiska.
 - [x] Związać aplikację z konkretnym otwartym naborem.
 - [ ] Dodać bezpieczny zapis i historię zmian statusu aplikacji.
+
+## Etap 2B — silnik symulacji i operacje firmowe
+- [x] Deterministyczny zegar UTC, kolejka zdarzeń i odtwarzanie stanu.
+- [x] Niezmienny dziennik zdarzeń SQLite z łańcuchem SHA-256 i snapshotami.
+- [x] Izolowany sandbox importujący kopię rejestrów Society, HR i stanowisk.
+- [x] Raporty zatrudnienia, struktur działów i wakatów dla firm.
+- [x] Cykl dnia firmy i kolejka zadań z walidacją statusów pracowników.
+- [ ] Panel firmowy w Agent Managerze.
+- [ ] Projekty, produkty, zasoby i łańcuchy dostaw w sandboxie.
+- [ ] Integracja decyzji agentów z kolejką zadań po potwierdzeniu tożsamości runtime.
+- [ ] Osobna, bezpieczna implementacja gospodarki; bez uruchamiania SRT na tym etapie.
+
+Sandbox nie aktywuje istniejących korporacji, nie uruchamia agentów i nie wykonuje transakcji.
+

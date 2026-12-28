@@ -49,7 +49,7 @@
     {
       "id": "EVENTS",
       "path": "events/",
-      "status": "DESIGN_ONLY"
+      "status": "PARTIALLY_IMPLEMENTED"
     },
     {
       "id": "AUDIT",
@@ -70,6 +70,11 @@
       "id": "SHARED_MEMORY",
       "path": "shared_memory/",
       "status": "DESIGN_ONLY"
+    },
+    {
+      "id": "SIMULATOR",
+      "path": "simulator/",
+      "status": "TESTED"
     }
   ],
   "runtime_status": "STOPPED",
