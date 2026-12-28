@@ -15,6 +15,7 @@ class DomainCommandType(str, Enum):
     CREATE_RECRUITMENT_OPENING = "CREATE_RECRUITMENT_OPENING"
     UPDATE_RECRUITMENT_STATUS = "UPDATE_RECRUITMENT_STATUS"
     HIRE_AGENT = "HIRE_AGENT"
+    CONFIRM_EMPLOYMENT_START = "CONFIRM_EMPLOYMENT_START"
 
 
 class PlanStatus(str, Enum):
@@ -107,17 +108,22 @@ _ORGANIZATION_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{1,63}$")
 
 
 def allowed_paths_for_command(command: DomainCommand) -> set[str]:
-    if command.command_type != DomainCommandType.HIRE_AGENT:
-        return set(_ALLOWED_PATHS[command.command_type])
-    organization_id = command.actor_organization
-    if not _ORGANIZATION_ID.fullmatch(organization_id):
-        raise PlanValidationError("HIRE_AGENT requires a safe corporation organization ID.")
-    return {
-        "society/applications/APPLICATIONS.csv",
-        "society/registry/agents.csv",
-        f"organizations/corporations/{organization_id}/HR/pracownicy.csv",
-        f"organizations/corporations/{organization_id}/HR/stanowiska.csv",
-    }
+    if command.command_type in {
+        DomainCommandType.HIRE_AGENT,
+        DomainCommandType.CONFIRM_EMPLOYMENT_START,
+    }:
+        organization_id = command.actor_organization
+        if not _ORGANIZATION_ID.fullmatch(organization_id):
+            raise PlanValidationError("Employment command requires a safe corporation organization ID.")
+        paths = {
+            "society/registry/agents.csv",
+            f"organizations/corporations/{organization_id}/HR/pracownicy.csv",
+            f"organizations/corporations/{organization_id}/HR/stanowiska.csv",
+        }
+        if command.command_type == DomainCommandType.HIRE_AGENT:
+            paths.add("society/applications/APPLICATIONS.csv")
+        return paths
+    return set(_ALLOWED_PATHS[command.command_type])
 
 
 
@@ -177,8 +183,11 @@ class DomainWritePlanner:
             raise PlanConflictError("Repository head differs from the command's expected SHA.")
 
         allowed = allowed_paths_for_command(command)
-        if command.command_type == DomainCommandType.HIRE_AGENT and set(proposed_files) != allowed:
-            raise PlanValidationError("HIRE_AGENT must update exactly the application, Society, HR and position registers in one operation.")
+        if command.command_type in {
+            DomainCommandType.HIRE_AGENT,
+            DomainCommandType.CONFIRM_EMPLOYMENT_START,
+        } and set(proposed_files) != allowed:
+            raise PlanValidationError("Employment commands must update every required Society/HR register in one operation.")
         if not proposed_files:
             raise PlanValidationError("A write plan must contain at least one file change.")
         if set(proposed_files) - allowed:
