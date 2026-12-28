@@ -10,8 +10,8 @@ from typing import Any, Mapping, Protocol
 from .write_api import PlannedFileChange, WritePlan
 
 
-OPERATION_LEDGER_PATH = "agent_manager_data/domain_operations.jsonl"
-AUDIT_LOG_PATH = "agent_manager_data/domain_audit.jsonl"
+OPERATION_LEDGER_PATH = "audit/DOMAIN_OPERATIONS.jsonl"
+AUDIT_LOG_PATH = "audit/DOMAIN_EVENTS.jsonl"
 
 _DOMAIN_PATHS = {
     "CREATE_APPLICATION": {"society/applications/APPLICATIONS.csv"},
