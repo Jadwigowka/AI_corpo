@@ -39,9 +39,9 @@ class CeoIdentityMappingTests(unittest.TestCase):
         self.assertEqual(agent["pending_organization_id"], "AI-CORPO-000")
         self.assertEqual(
             employee["verification_status"],
-            "identity_reference_mapped_runtime_unverified",
+            "owner_identity_confirmed_appointment_pending",
         )
-        self.assertEqual(agent["runtime_status"], "not_verified")
+        self.assertEqual(agent["runtime_status"], "verified")
         self.assertEqual(employee["employment_status"], "role_recorded_launch_unverified")
 
     def test_live_reporting_lines_use_the_canonical_ceo_id(self):
@@ -63,7 +63,7 @@ class CeoIdentityMappingTests(unittest.TestCase):
         )
         self.assertEqual(
             self.agents["GPT-6-HR-001"]["runtime_status"],
-            "not_verified",
+            "verified",
         )
 
     def test_registry_audit_no_longer_reports_missing_ceo_hr_link(self):
@@ -74,14 +74,23 @@ class CeoIdentityMappingTests(unittest.TestCase):
         ]
         self.assertEqual(ceo_errors, [])
 
-    def test_runtime_gate_is_not_falsely_promoted_by_id_mapping(self):
+    def test_owner_attestation_confirms_ids_but_preserves_employment_gates(self):
         ceo = self.agents["GPT-6-CEO-001"]
         hr_manager = self.agents["GPT-6-HR-001"]
 
-        self.assertNotEqual(ceo["runtime_status"], "verified")
-        self.assertNotEqual(hr_manager["runtime_status"], "verified")
-        self.assertNotIn("GPT-6-CEO-001", RegistryLoader(self.root).load().launchable_agents)
-        self.assertNotIn("GPT-6-HR-001", RegistryLoader(self.root).load().launchable_agents)
+        self.assertEqual(ceo["runtime_status"], "verified")
+        self.assertEqual(hr_manager["runtime_status"], "verified")
+        report = RegistryLoader(self.root).load()
+        self.assertNotIn("GPT-6-CEO-001", report.launchable_agents)
+        self.assertIn("GPT-6-HR-001", report.launchable_agents)
+        self.assertTrue(any(
+            "active_working_assignment" in reason
+            for reason in report.launchability_reasons["GPT-6-CEO-001"]
+        ))
+        self.assertTrue(any(
+            "brak current_organization_id" in reason
+            for reason in report.launchability_reasons["GPT-6-CEO-001"]
+        ))
 
 
 if __name__ == "__main__":
