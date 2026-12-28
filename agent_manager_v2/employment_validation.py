@@ -152,24 +152,56 @@ def validate_hired_employment_consistency(files: Mapping[str, str]) -> None:
             raise DomainValidationError(
                 f"HIRED application {application_id}: HR employee belongs to another organization."
             )
-        if employee["employment_status"] != "active_working_assignment":
+        if employee["employment_status"] != agent["employment_status"]:
             raise DomainValidationError(
-                f"HIRED application {application_id}: HR employment status is not active."
+                f"HIRED application {application_id}: HR and Society employment statuses do not match."
             )
-        if employee["verification_status"] != "employment_confirmed":
+        if employee["role"] != application["position_title_snapshot"] or not employee["department"]:
             raise DomainValidationError(
-                f"HIRED application {application_id}: HR employment verification is missing."
+                f"HIRED application {application_id}: HR job details do not match the application."
             )
-        if (
-            employee["role"] != application["position_title_snapshot"]
-            or employee["role"] != agent["current_role"]
-            or employee["department"] != agent["current_department"]
-            or employee["manager_id"] != agent["manager_id"]
-            or not employee["department"]
-        ):
+        try:
+            approval_date = date.fromisoformat(application["status_updated_at"])
+            start_date = date.fromisoformat(employee["start_date"])
+        except (TypeError, ValueError) as exc:
             raise DomainValidationError(
-                f"HIRED application {application_id}: HR, Society and application job details do not match."
+                f"HIRED application {application_id}: approval and start dates must be valid ISO dates."
+            ) from exc
+        if start_date < approval_date:
+            raise DomainValidationError(
+                f"HIRED application {application_id}: employment start date precedes approval."
             )
+        has_started = start_date <= approval_date
+        if has_started:
+            if (
+                employee["employment_status"] != "active_working_assignment"
+                or employee["verification_status"] != "employment_confirmed"
+                or agent["current_organization_id"] != organization_id
+                or agent["pending_organization_id"]
+                or agent["current_role"] != employee["role"]
+                or agent["current_department"] != employee["department"]
+                or agent["manager_id"] != employee["manager_id"]
+            ):
+                raise DomainValidationError(
+                    f"HIRED application {application_id}: active Society and HR fields do not match."
+                )
+            expected_occupancy = f"occupied:{hr_employee_id}"
+            expected_verification = "employment_confirmed"
+        else:
+            if (
+                employee["employment_status"] != "accepted_pending_start"
+                or employee["verification_status"] != "employment_pending_start"
+                or agent["current_organization_id"]
+                or agent["pending_organization_id"] != organization_id
+                or agent["current_role"]
+                or agent["current_department"]
+                or agent["manager_id"]
+            ):
+                raise DomainValidationError(
+                    f"HIRED application {application_id}: future start must remain pending in Society and HR."
+                )
+            expected_occupancy = f"obsadzone_wstepnie:{hr_employee_id}"
+            expected_verification = "employment_pending_start"
 
         positions_path = f"organizations/corporations/{organization_id}/HR/stanowiska.csv"
         if positions_path not in files:
@@ -186,8 +218,8 @@ def validate_hired_employment_consistency(files: Mapping[str, str]) -> None:
         if (
             position["role"] != employee["role"]
             or position["department"] != employee["department"]
-            or position["occupancy_status"] != f"occupied:{hr_employee_id}"
-            or position["verification_status"] != "employment_confirmed"
+            or position["occupancy_status"] != expected_occupancy
+            or position["verification_status"] != expected_verification
         ):
             raise DomainValidationError(
                 f"HIRED application {application_id}: position occupancy does not match the hired employee."
