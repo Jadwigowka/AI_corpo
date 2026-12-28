@@ -9,7 +9,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
-from .store import EventStore, IntegrityError, StoredEvent, utc_iso
+from .store import EventStore, IntegrityError, StoredEvent, StoreError, utc_iso
 
 _ENTITY_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$")
 _RESERVED_EVENT_TYPES = {
@@ -297,13 +297,16 @@ class SimulationEngine:
             event_hash="0" * 64,
         )
         _apply_event(deepcopy(self.state), preview)
-        event = self.store.append(
-            self.world_id,
-            timestamp,
-            event_type,
-            payload,
-            expected_previous_hash=self.state["last_event_hash"],
-        )
+        try:
+            event = self.store.append(
+                self.world_id,
+                timestamp,
+                event_type,
+                payload,
+                expected_previous_hash=self.state["last_event_hash"],
+            )
+        except StoreError as exc:
+            raise SimulationError(str(exc)) from exc
         _apply_event(self.state, event)
         if event.sequence % self.snapshot_interval == 0:
             self.store.save_snapshot(event.sequence, self.state, event.event_hash)

@@ -224,14 +224,15 @@ class SimulationEngineTests(unittest.TestCase):
     def test_stale_engine_cannot_append_over_a_newer_event_head(self):
         stale = SimulationEngine(self.root, self.database)
         self.engine.create_entity("ORG-001", "organization", {"name": "First writer"})
-        with self.assertRaisesRegex(IntegrityError, "Concurrent simulation update"):
+        with self.assertRaisesRegex(SimulationError, "Concurrent simulation update"):
             stale.create_entity("ORG-002", "organization", {"name": "Stale writer"})
+        self.assertEqual(stale.store.count(), 2)
         fresh = SimulationEngine(self.root, self.database)
         fresh.create_entity("ORG-002", "organization", {"name": "Fresh writer"})
         replayed = fresh.replay()
         self.assertIn("ORG-001", replayed["entities"])
         self.assertIn("ORG-002", replayed["entities"])
-        self.assertEqual(self.engine.store.count() + 1, fresh.store.count())
+        self.assertEqual(fresh.store.count(), 3)
 
     def test_snapshot_matches_event_hash(self):
         self.engine.create_entity("ORG-001", "organization", {})
