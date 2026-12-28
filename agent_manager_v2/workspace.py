@@ -11,7 +11,7 @@ import tkinter as tk
 from tkinter import messagebox, ttk
 
 from .communication import CommunicationService
-from .cycles import CycleError, CycleRunner
+from .cycles import CycleError, CycleRunner, candidate_job_interest
 from .desktop import CommunicationWindow
 from .providers import ChatCompletionClient, ModelAssignments, PROVIDERS, ProviderError, load_env_file
 from .registry import AuditReport, RegistryLoader
@@ -1260,28 +1260,7 @@ class AgentManagerWorkspace:
 
     @staticmethod
     def _unemployed_interest(row):
-        """Resolve preferred job grouping, including the legacy shifted-column layout."""
-        preferred_department = (row.get("preferred_department") or "").strip()
-        preferred_role = (row.get("preferred_role") or "").strip()
-        interest_department = (row.get("career_interest_department") or "").strip()
-        interest_role = (row.get("career_interest_role") or "").strip()
-        legacy_department = (row.get("manager_id") or "").strip()
-
-        if preferred_department or preferred_role:
-            department = preferred_department or interest_department or legacy_department
-            role = preferred_role or interest_role or "Stanowisko nieokreślone"
-        elif legacy_department and interest_department and not interest_role:
-            # Older candidate batches stored the target department in manager_id
-            # and the target role in career_interest_department.
-            department, role = legacy_department, interest_department
-        else:
-            department = interest_department or legacy_department
-            role = interest_role or "Stanowisko nieokreślone"
-
-        return (
-            department or "Dział nieokreślony",
-            role or "Stanowisko nieokreślone",
-        )
+        return candidate_job_interest(row)
 
     def _selected(self):
         return [item for item in self.tree.selection() if item in self.agents]
