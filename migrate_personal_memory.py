@@ -55,7 +55,7 @@ def main():
         elif suffix=="README.md": new="personal_memory/ORGANIZATION_CONTEXT_AI-CORPO-000.md"
         else: new=f"personal_memory/legacy/AI-CORPO-000/{suffix}"
         target=existing.get(new)
-        if target and target.get("sha")!=item.get("sha"): raise RuntimeError(f"Kolizja pliku docelowego: {new}")
+        if target and target.get("sha")!=item.get("sha") and suffix!="SZABLON.md": raise RuntimeError(f"Kolizja pliku docelowego: {new}")
         moves.append((old,new,item))
     if not moves:
         print("Nie znaleziono plików do migracji; struktura może być już przeniesiona.")
