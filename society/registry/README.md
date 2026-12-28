@@ -17,3 +17,7 @@ Migracja: 230 rekordów `candidate_pending_review` przeniesiono do statusu `unem
 Globalny rejestr tożsamości jest nadrzędny dla identyfikatora agenta, ale nie zastępuje rejestru zatrudnienia. Każdy rekord HR musi wskazywać dokładnie jednego agenta przez `hr_employee_id`. Status zatrudnienia i organizacja muszą być zgodne po obu stronach. Dla zatrudnienia oczekującego organizacja jest zapisana jako `pending_organization_id`; dla aktywnego przypisania jako `current_organization_id`.
 
 Agent Manager sprawdza te zależności w trybie tylko do odczytu. Nie naprawia automatycznie rozbieżności.
+
+## Aplikacje
+
+Proces rekrutacji jest prowadzony poza globalnym rejestrem tożsamości w `society/applications/`. Agent może mieć wiele aplikacji do różnych stanowisk, ale nie staje się przez to kandydatem jako osobnym typem tożsamości. Preferencja zawodowa, aplikacja, oferta i zatrudnienie są odrębnymi stanami. Formalne zatrudnienie wymaga zgodnego zapisu HR i Society.
