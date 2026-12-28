@@ -373,13 +373,10 @@ def validate_hire_transition(
     if agent_changes - permitted_agent_changes:
         raise DomainValidationError("HIRE_AGENT cannot alter the applicant's identity, memory or runtime status.")
     if (
-        new_agent["employment_status"] != "active_working_assignment"
-        or new_agent["current_organization_id"] != organization_id
-        or new_agent["pending_organization_id"]
-        or not new_agent["hr_employee_id"].strip()
+        not new_agent["hr_employee_id"].strip()
         or new_agent["hr_employee_id"] != (old_agent["hr_employee_id"].strip() or agent_id)
     ):
-        raise DomainValidationError("HIRE_AGENT Society employment update is incomplete or inconsistent.")
+        raise DomainValidationError("HIRE_AGENT Society HR employee link is incomplete or inconsistent.")
 
     old_hr_rows = _rows(employees_path, before_files[employees_path], HR_EMPLOYEE_FIELDS)
     new_hr_rows = _rows(employees_path, proposed_files[employees_path], HR_EMPLOYEE_FIELDS)
@@ -397,15 +394,10 @@ def validate_hire_transition(
             if path != employees_path and any(row["employee_id"] == employee_id for row in organization_employees):
                 raise DomainValidationError("HIRE_AGENT employee ID already exists in another corporation.")
     if (
-        employee["employment_status"] != "active_working_assignment"
-        or employee["verification_status"] != "employment_confirmed"
-        or employee["role"] != new_app["position_title_snapshot"]
-        or employee["role"] != new_agent["current_role"]
-        or employee["department"] != new_agent["current_department"]
-        or employee["manager_id"] != new_agent["manager_id"]
+        employee["role"] != new_app["position_title_snapshot"]
         or not employee["department"]
     ):
-        raise DomainValidationError("HIRE_AGENT new HR employee record does not match Society and the application.")
+        raise DomainValidationError("HIRE_AGENT new HR employee record does not match the application.")
     manager_id = employee["manager_id"]
     if manager_id == employee_id:
         raise DomainValidationError("An employee cannot manage themselves.")
@@ -421,6 +413,36 @@ def validate_hire_transition(
         raise DomainValidationError("HIRE_AGENT requires a valid HR start_date.") from exc
     if employment_start < approval_date:
         raise DomainValidationError("HIRE_AGENT start_date cannot precede approval.")
+    has_started = employment_start <= approval_date
+    expected_status = "active_working_assignment" if has_started else "accepted_pending_start"
+    expected_verification = "employment_confirmed" if has_started else "employment_pending_start"
+    if (
+        employee["employment_status"] != expected_status
+        or employee["verification_status"] != expected_verification
+    ):
+        raise DomainValidationError("HIRE_AGENT HR status and verification must match the employment start date.")
+    if has_started:
+        if (
+            new_agent["employment_status"] != "active_working_assignment"
+            or new_agent["current_organization_id"] != organization_id
+            or new_agent["pending_organization_id"]
+            or new_agent["current_department"] != employee["department"]
+            or new_agent["current_role"] != employee["role"]
+            or new_agent["manager_id"] != employee["manager_id"]
+        ):
+            raise DomainValidationError("HIRE_AGENT active Society fields do not match HR.")
+        expected_occupancy = f"occupied:{employee_id}"
+    else:
+        if (
+            new_agent["employment_status"] != "accepted_pending_start"
+            or new_agent["current_organization_id"]
+            or new_agent["pending_organization_id"] != organization_id
+            or new_agent["current_department"]
+            or new_agent["current_role"]
+            or new_agent["manager_id"]
+        ):
+            raise DomainValidationError("HIRE_AGENT future start must remain pending in Society.")
+        expected_occupancy = f"obsadzone_wstepnie:{employee_id}"
 
     old_positions = _rows(positions_path, before_files[positions_path], HR_POSITION_FIELDS)
     new_positions = _rows(positions_path, proposed_files[positions_path], HR_POSITION_FIELDS)
@@ -446,8 +468,8 @@ def validate_hire_transition(
         raise DomainValidationError("HIRE_AGENT cannot change the approved position definition.")
     if (
         old_position["occupancy_status"].lower() != "vacant"
-        or new_position["occupancy_status"] != f"occupied:{employee_id}"
-        or new_position["verification_status"] != "employment_confirmed"
+        or new_position["occupancy_status"] != expected_occupancy
+        or new_position["verification_status"] != expected_verification
         or new_position["role"] != employee["role"]
         or new_position["department"] != employee["department"]
     ):
