@@ -104,24 +104,39 @@ class EconomyLedgerTests(unittest.TestCase):
     def test_development_reward_is_a_normal_transfer_from_funded_srt_budget(self):
         snapshot = files(
             accounts=[
+                account("RESERVE-001", "ASSET", "DEBIT", "SYSTEM", "TREASURY"),
                 account("SIM-BUDGET", "ASSET", "DEBIT", "SYSTEM", "SIMULATOR-DEVELOPMENT-BUDGET"),
                 account("AGENT-001", "ASSET", "DEBIT", "AGENT", "AGENT-001"),
+                account("EQUITY-001", "EQUITY", "CREDIT", "SYSTEM", "TREASURY-EQUITY"),
             ],
             transactions=[
+                transaction(
+                    "TXN-FUND-001", "OP-FUND-001", "INTERNAL_TRANSFER",
+                    timestamp="2026-12-29T08:00:00Z",
+                ),
+                transaction(
+                    "TXN-BUDGET-001", "OP-BUDGET-001", "INTERNAL_TRANSFER",
+                    timestamp="2026-12-29T08:30:00Z",
+                ),
                 transaction(
                     "TXN-REWARD-001", "OP-REWARD-001", "DEVELOPMENT_REWARD",
                     timestamp="2026-12-29T10:00:00Z",
                 )
             ],
             entries=[
+                entry("ENT-FUND-001", "TXN-FUND-001", "RESERVE-001", "DEBIT", 10000),
+                entry("ENT-FUND-002", "TXN-FUND-001", "EQUITY-001", "CREDIT", 10000),
+                entry("ENT-BUDGET-001", "TXN-BUDGET-001", "SIM-BUDGET", "DEBIT", 2500),
+                entry("ENT-BUDGET-002", "TXN-BUDGET-001", "RESERVE-001", "CREDIT", 2500),
                 entry("ENT-REWARD-001", "TXN-REWARD-001", "SIM-BUDGET", "CREDIT", 2500),
                 entry("ENT-REWARD-002", "TXN-REWARD-001", "AGENT-001", "DEBIT", 2500),
             ],
         )
         report = validate_economy_ledger(snapshot)
+        self.assertEqual(report.balances_minor["RESERVE-001"], 7500)
         self.assertEqual(report.balances_minor["SIM-BUDGET"], 0)
         self.assertEqual(report.balances_minor["AGENT-001"], 2500)
-        self.assertEqual(report.transactions[0].transaction_type, "DEVELOPMENT_REWARD")
+        self.assertEqual(report.transactions[-1].transaction_type, "DEVELOPMENT_REWARD")
 
     def test_rejects_unbalanced_transaction(self):
         snapshot = files(
