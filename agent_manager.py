@@ -519,7 +519,7 @@ def open_employee_chat(parent: Any, employee: Employee, on_log: Any = None) -> N
                 answer, model_name = ask_model(messages, employee.employee_id)
                 window.after(0, lambda: finish_send(answer, None, user_text))
                 if on_log:
-                    on_log(f"{employee.employee_id}: odpowiedź ręczna przez {model_name}.")
+                    window.after(0, lambda: on_log(f"{employee.employee_id}: odpowiedź ręczna przez {model_name}."))
             except Exception as error:
                 try:
                     window.after(0, lambda err=str(error): finish_send(None, err, user_text))
