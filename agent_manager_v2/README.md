@@ -1,6 +1,6 @@
 # Agent Manager v2
 
-**Status: expanded administrator Control Center implemented; runtime execution remains gated by world, organization, HR and verified-identity conditions.**
+**Status: administrator Control Center implemented; standalone agent work cycles do not require the world simulation to be running. Organization, HR and verified-identity checks still apply.**
 
 The legacy root-level `agent_manager.py` remains disabled. Use the v2 package and the root launcher.
 
@@ -17,7 +17,7 @@ The legacy root-level `agent_manager.py` remains disabled. Use the v2 package an
 - Persistent manual chats per agent, with separate chat IDs and conversation histories.
 - Separate autonomous cycle history per agent; manual chats do not share or overwrite cycle history.
 - Cycle runner with explicit START, selected agents, department and all currently eligible agents, configurable interval, and STOP.
-- Before every cycle API call, the runner re-checks world state, registry eligibility and runtime identity.
+- Before every cycle API call, the runner re-checks registry eligibility and runtime identity. Agent work cycles are independent of the world simulation state.
 - Cycle reports and a rolling local cycle board stored under ignored `agent_manager_data/`.
 - Read-only GitHub repository context for work cycles. Simulator source changes are converted into local proposals; they are never committed by the agent cycle itself.
 - Tkinter Control Center with agent registry, provider/model assignments, persistent manual chats, cycle controls, technical log and a separate agent-mail window.
@@ -133,15 +133,14 @@ The provider key is selected from the environment at request time. Optional Deep
 
 ## Runtime safety gates
 
-A cycle can start only when all of the following are true:
+A standalone agent work cycle can start when all of the following are true:
 1. Registry audit succeeds.
-2. `core/WORLD_CONFIG.json` has `runtime_status = RUNNING`.
-3. `agent_autostart_enabled` remains explicitly false (manual START is required).
-4. The selected ID appears in the validated `launchable_agents` set.
-5. The agent has an active HR assignment, a verified runtime identity and an organization whose `agents_enabled` flag is true.
-6. Personal-memory context is readable and passes the runtime gateway.
+2. `agent_autostart_enabled` remains explicitly false (manual START is required).
+3. The selected employee appears in the validated `launchable_agents` set.
+4. The employee has an active HR assignment, a verified runtime identity and an organization whose `agents_enabled` flag is true.
+5. Personal-memory context is readable and passes the runtime gateway.
 
-Current repository world configuration is STOPPED and organizations are not activated for agents. Therefore the cycle runner will reject START requests. This is intentional; the implementation does not change world state or activate agents.
+The world simulation may remain STOPPED. This manager runs selected agents' work cycles as a separate local process and does not start, activate or advance the simulation. Unemployed candidates use the separate one-round recruitment path and do not require the world simulation either. Organization, identity, registry and communication checks remain in force.
 
 STOP prevents the next agent/API call and interrupts the waiting interval. An already-running HTTP request may finish before the worker exits.
 
