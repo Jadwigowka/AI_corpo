@@ -8,6 +8,7 @@ from typing import Mapping
 from .authorization import AuthenticatedActor, AuthorizationPolicy
 from .domain_validation import validate_application_registries
 from .employment_validation import (
+    validate_employment_start_transition,
     validate_hire_transition,
     validate_hired_employment_consistency,
     validate_no_unapproved_hire_transition,
@@ -90,6 +91,13 @@ class DomainWriteService:
         complete_files.update(proposed_files)
         if command.command_type == DomainCommandType.HIRE_AGENT:
             validate_hire_transition(
+                snapshot.files,
+                proposed_files,
+                actor_id=actor.actor_id,
+                organization_id=actor.organization_id,
+            )
+        elif command.command_type == DomainCommandType.CONFIRM_EMPLOYMENT_START:
+            validate_employment_start_transition(
                 snapshot.files,
                 proposed_files,
                 actor_id=actor.actor_id,
