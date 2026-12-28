@@ -8,7 +8,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-ALLOWED_TYPES = {"DIRECT", "INTERNAL", "OFFICIAL", "PUBLIC"}
+ALLOWED_TYPES = {"DIRECT", "INTERNAL", "OFFICIAL", "PUBLIC", "DEV"}
 ALLOWED_CLASSIFICATIONS = {"PUBLIC", "ORGANIZATION", "PRIVATE"}
 MAX_SUBJECT = 180
 MAX_BODY = 12000
@@ -112,7 +112,7 @@ class CommunicationService:
             classification = "ORGANIZATION"
         else:
             if not recipients:
-                raise CommunicationError("At least one recipient is required.")
+                raise CommunicationError(f"{message_type} messages require at least one explicit recipient.")
             unknown = [item for item in recipients if item not in self.agents]
             if unknown:
                 raise CommunicationError("Unknown recipient IDs: " + ", ".join(unknown))
@@ -126,6 +126,10 @@ class CommunicationService:
                 if any(not self._organization(self.agents[item]) for item in recipients):
                     raise CommunicationError("OFFICIAL recipients must have a current organization.")
                 classification = "ORGANIZATION"
+            elif message_type == "DEV":
+                # DEV is a technical coordination label, not a permission grant.
+                # It is explicitly addressed and stays private by default.
+                classification = "PRIVATE"
 
         thread_id = self._reply_thread(sender_id, reply_to) if reply_to else str(uuid.uuid4())
         message = {
@@ -184,7 +188,6 @@ class CommunicationService:
                 if message.get("sender_id") == agent_id:
                     result.append(message)
         return result
-
 
 
 class AgentMailbox:
