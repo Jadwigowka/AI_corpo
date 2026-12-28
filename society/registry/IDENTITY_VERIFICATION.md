@@ -2,14 +2,14 @@
 
 ## Scope
 
-This record documents owner-attested identity bindings in Society and HR. It does not assert that a model provider is reachable, that a process is running, or that an employment appointment is complete.
+This record documents owner-attested identity bindings and owner-approved active appointments in Society and HR. It does not assert that a model provider is reachable or that a process is currently running.
 
 ## Attestations
 
 | Agent ID | Method | Verified by | Date | Identity evidence | Remaining limits |
 |---|---|---|---|---|---|
-| GPT-6-CEO-001 | OWNER_ATTESTATION | OWNER | 2026-12-28 | Society agent record, HR employee record and matching personal_memory/GPT-6-CEO-001/profil.json | Employment remains role_recorded_launch_unverified; current organization is not set; formal appointment remains unconfirmed. |
-| GPT-6-HR-001 | OWNER_ATTESTATION | OWNER | 2026-12-28 | Society agent record, HR employee record, reporting line and matching personal_memory/GPT-6-HR-001/profil.json | HR appointment remains pending CEO confirmation. No provider connectivity test was performed. |
+| GPT-6-CEO-001 | OWNER_ATTESTATION + OWNER_APPOINTMENT_APPROVAL | OWNER | 2026-12-29 | Society agent record, HR employee record and matching personal_memory/GPT-6-CEO-001/profil.json | Active assignment to AI-CORPO-000 approved; start date not supplied. |
+| GPT-6-HR-001 | OWNER_ATTESTATION + OWNER_APPOINTMENT_APPROVAL | OWNER | 2026-12-29 | Society agent record, HR employee record, reporting line and matching personal_memory/GPT-6-HR-001/profil.json | Active HR Manager appointment approved; start date not supplied. No provider connectivity test was performed. |
 
 ## Meaning of runtime_status=verified
 
@@ -20,6 +20,6 @@ The normal launch gates still apply independently:
 - current_organization_id must name an organization with agents_enabled=true;
 - runtime identity must be verified.
 
-Consequently, GPT-6-HR-001 is eligible for a manually started work cycle under the current registry gates. GPT-6-CEO-001 remains ineligible until the role is formally moved from role_recorded_launch_unverified to an active working assignment and its current organization is set.
+Consequently, GPT-6-HR-001 and GPT-6-CEO-001 satisfy the current registry gates for a manually started work cycle. This does not start either agent automatically; autostart remains disabled.
 
 No agents were launched as part of this verification change.
