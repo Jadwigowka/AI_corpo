@@ -14,7 +14,7 @@ APPLICATION_STATUSES = {
     "ACCEPTED_PENDING_HR", "HIRED", "DECLINED", "WITHDRAWN",
     "EXPIRED", "CANCELLED",
 }
-OPENING_STATUSES = {"OPEN", "PAUSED", "CLOSED", "CANCELLED"}
+OPENING_STATUSES = {"DRAFT", "OPEN", "PAUSED", "CLOSED", "CANCELLED"}
 
 APPLICATION_FIELDS = (
     "application_id", "agent_id", "organization_id", "opening_id",
