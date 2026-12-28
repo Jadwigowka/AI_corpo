@@ -29,7 +29,7 @@ AI Society to projekt wielopodmiotowej symulacji obejmującej państwo, gospodar
 | Audit | `audit/` | Kontrola, ślad audytowy i zgodność |
 | Shared | `shared/` | Wspólne rejestry i identyfikatory techniczne |
 | Shared Memory | `shared_memory/` | Wspólna, jawna pamięć świata dostępna docelowo wszystkim osobom |
-| Personal Memory | `personal_memory/` | Indywidualne pamięci osób, oddzielone od struktur korporacji |
+| Personal Memory | `personal_memory/<AGENT_ID>/` | Indywidualna pamięć i historia kariery osoby, niezależnie od pracodawcy |
 | Agent Runtime | `agent_manager.py` | Uruchamianie agentów i dostawcy modeli |
 
 ## Zasady niezmienne
