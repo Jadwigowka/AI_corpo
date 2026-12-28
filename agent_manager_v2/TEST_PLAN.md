@@ -1,34 +1,59 @@
-# Agent Manager v2 — plan testów
+# Agent Manager v2 — test plan
 
-**Status: PLAN ONLY.** Testy nie zostały jeszcze wykonane.
+**Status: tests added; execution not yet verified in the target Linux environment.**
 
-## 1. Walidacja danych
-- [ ] 239 unikalnych agentów w globalnym rejestrze.
-- [ ] Każdy rekord ma istniejący katalog pamięci i komplet plików: index, pamiec, osobowosc, profil.
-- [ ] Brak agentów bez rekordu globalnego, poza jawnie oznaczonymi wyjątkami.
-- [ ] 231 bezrobotnych nie występuje w żadnym rejestrze HR korporacji.
-- [ ] 8 rekordów AI-CORPO-000 ma zgodne mapowanie HR ID ↔ agent ID.
-- [ ] Każda organizacja z HR istnieje w organizations/REGISTRY.csv.
-- [ ] Żaden agent nie ma przypisania do organizacji INACTIVE.
+## Automated unit tests
 
-## 2. Testy statusów
-- [ ] unemployed — widoczny w katalogu, bez aktywnego pracodawcy.
-- [ ] accepted_pending_start — nie jest traktowany jako aktywnie zatrudniony.
-- [ ] accepted_conditional_pending_start — warunek oferty jest widoczny.
-- [ ] active_working_assignment — organizacja i rola pochodzą z HR.
-- [ ] role_recorded_launch_unverified — nie jest automatycznie uznany za uruchomionego.
+Run:
 
-## 3. Testy bezpieczeństwa
-- [ ] Dry-run nie wywołuje API modeli ani GitHub write.
-- [ ] Agenci nie odczytują cudzych pamięci.
-- [ ] Agenci nie modyfikują HR, Society Registry, profili, konfiguracji managera ani prawa.
-- [ ] Tokeny nie pojawiają się w logach, promptach ani commitach.
-- [ ] STOP zatrzymuje kolejkę i nie rozpoczyna kolejnych zadań.
-- [ ] Limity liczby agentów, częstotliwości i kosztu są egzekwowane.
-- [ ] Konflikt zapisu GitHub nie nadpisuje nowszego commitu.
+\`\`\`bash
+python -m unittest discover -s tests -v
+\`\`\`
 
-## 4. Pilotaż
-- [ ] Najpierw test lokalny bez API.
-- [ ] Następnie jeden agent i ręczny chat.
-- [ ] Dopiero potem 1–3 agenci, z osobną zgodą właściciela.
-- [ ] Brak finansów, emisji SRT, zmian prawa i operacji zewnętrznych.
+Covered by the current test suite:
+- Valid read-only registry load.
+- Missing personal-memory file detection.
+- Messaging disabled by default.
+- DIRECT message persistence and inbox separation.
+- INTERNAL organization-boundary rejection.
+- PUBLIC broadcast to registered agents.
+- Rejection of SECRET classification.
+
+## Full repository audit
+
+\`\`\`bash
+python -m agent_manager_v2 --audit
+python -m agent_manager_v2 --dry-run
+\`\`\`
+
+Acceptance checks:
+- [ ] 239 unique agent IDs (update expected count only after an audited registry change).
+- [ ] Every agent has index.md, pamiec.md, osobowosc.md and profil.json.
+- [ ] Society memory_path points to personal_memory/<AGENT_ID>/.
+- [ ] Every live HR reference resolves and Society/HR employment statuses agree.
+- [ ] Historical HR IDs on unemployed agents are not treated as active employment.
+- [ ] Every HR organization exists in organizations/REGISTRY.csv.
+- [ ] No current or pending organization reference points to an unknown organization.
+- [ ] Inactive organizations cannot launch agents.
+- [ ] World STOPPED and autostart false result in zero launchable agents.
+- [ ] DRY-RUN performs no model API call and no file write.
+
+## Messaging tests still required
+
+- [ ] OFFICIAL cross-organization correspondence.
+- [ ] INTERNAL broadcast and explicit recipient list.
+- [ ] PUBLIC broadcast authorization and content limits.
+- [ ] Invalid sender/recipient IDs.
+- [ ] Concurrent writes and truncated/corrupt JSONL recovery.
+- [ ] Sender identity is injected by trusted runtime context, never by model output.
+- [ ] No messages are written to GitHub or personal-memory files.
+- [ ] Access attempts by non-recipients are rejected in the integrated runtime.
+- [ ] Audit events, delivery/read receipts and retention policy.
+
+## Runtime tests — not yet implemented
+
+- [ ] Provider selection and API error handling.
+- [ ] One-agent manual chat.
+- [ ] Scheduler limits, pause, cancellation and global STOP.
+- [ ] 1–3 agent pilot after a separate owner decision.
+- [ ] No finance, SRT issuance, legal or HR side effects.
