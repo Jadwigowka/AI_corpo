@@ -36,6 +36,18 @@ class SocietyDirectoryIntegrationTests(unittest.TestCase):
         chain = self.directory.get_manager_chain("CAND-003")
         self.assertEqual([item.employee_id for item in chain], ["CAND-006", "CEO-001"])
 
+    def test_hr_lookup_returns_linked_agent_and_keeps_unemployed_out(self):
+        agent = self.directory.get_agent_for_employee("GPT-6-HR-001")
+        self.assertIsNotNone(agent)
+        self.assertEqual(agent.agent_id, "GPT-6-HR-001")
+        self.assertIsNone(self.directory.get_agent_for_employee("CAND-014"))
+
+    def test_inactive_organizations_remain_non_operational(self):
+        northstar = self.directory.get_organization("CORP-001")
+        self.assertIsNotNone(northstar)
+        self.assertFalse(northstar.agents_enabled)
+        self.assertFalse(northstar.financial_operations_enabled)
+
     def test_returns_immutable_domain_records(self):
         agent = self.directory.get_agent("GPT-6-HR-001")
         with self.assertRaises((AttributeError, TypeError)):
