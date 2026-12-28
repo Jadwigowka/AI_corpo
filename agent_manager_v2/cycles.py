@@ -12,6 +12,7 @@ from .github_adapter import CHANGE_MARKER, GitHubAdapter, GitHubAdapterError
 from .registry import AuditReport
 from .runtime import AgentRuntimeGateway, RuntimeGateError
 from .development import DevelopmentProposalError, DevelopmentProposalStore
+from .usage import is_peak_utc
 from .context_optimizer import (
     CORE_SYSTEM_PROMPT, CYCLE_POLICY_PROMPT, LocalDocumentCache,
     bounded_text, compact_history,
@@ -117,6 +118,12 @@ class CycleRunner:
                         repository_context = "GitHub context unavailable: " + str(exc)
                     board = self._board_read()
                     hr = self.report.hr_records.get(agent.get("hr_employee_id", ""), {})
+                    assignment = self.client.assignments.resolve(agent_id, hr.get("department"))
+                    if assignment["provider"] == "deepseek" and is_peak_utc():
+                        self.on_event(
+                            "warning", agent_id,
+                            "DeepSeek działa teraz w godzinach peak; stawki input i output są 2x wyższe niż off-peak."
+                        )
                     history = self._load_history(agent_id)
                     task = {
                         "role": "user",

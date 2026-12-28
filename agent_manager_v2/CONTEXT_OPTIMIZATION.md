@@ -8,7 +8,7 @@ DeepSeek sam zarządza cache kontekstu. Manager nie wysyła specjalnego przełą
 
 ## Hashowanie dokumentów
 
-LocalDocumentCache oblicza SHA-256 współdzielonych dokumentów organizacji. Jeśli hash się nie zmienił, ponownie używa wcześniej przygotowanego wyciągu. Zmiana treści powoduje ponowne przygotowanie wyciągu. Hash nie zastępuje treści w promptcie i nie jest wysyłany zamiast dokumentu.
+LocalDocumentCache oblicza SHA-256 współdzielonych dokumentów organizacji. Jeśli hash się nie zmienił, ponownie używa wcześniej przygotowanego wyciągu. Zmiana treści powoduje ponowne przygotowanie wyciągu. Hash nie zastępuje treści w promptcie i nie jest wysyłany zamiast dokumentu. Sam SHA-256 nie zmniejsza liczby tokenów wejściowych. Lokalny cache hashy oszczędza ponowne przygotowanie wyciągu, a redukcja tokenów pochodzi z samego wyciągu, ograniczenia historii i zawężenia kontekstu.
 
 Cache obejmuje wyłącznie dokumenty współdzielone. Prywatne pamięci agentów nie są zapisywane do tego cache.
 

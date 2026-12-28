@@ -86,3 +86,12 @@ W godzinach szczytu te same scenariusze kosztują około 0,071 zł, 0,022 zł i 
 - Opcjonalne AI_DAILY_BUDGET_USD i AI_MONTHLY_BUDGET_USD blokują kolejne wywołanie, gdy konserwatywna prognoza przekroczy limit. Guard zakłada cache miss i pełny limit output; prognoza jest przybliżona.
 
 Kurs PLN użyty w przeliczeniu pochodzi z tabeli NBP z 28.12.2026. Tabela cen w kodzie jest wersjonowana datą 2026-12-28 i wymaga aktualizacji po zmianach cennika DeepSeek.
+
+
+## Ważne: co robi hash, a czego nie robi
+
+SHA-256 w `LocalDocumentCache` nie zastępuje treści dokumentu hashem i sam nie obniża liczby input tokens. Służy do sprawdzania, czy dokument się zmienił, i pozwala ponownie wykorzystać lokalnie przygotowany wyciąg bez ponownego jego tworzenia. Tokeny modelu ograniczają dopiero skrócone wyciągi, ograniczenie historii i mniejszy zakres dokumentów w promptcie. Osobno DeepSeek automatycznie rozlicza tokeny cache hit taniej; to obniża cenę, ale nie oznacza, że model dostał mniej tokenów.
+
+## Ostrzeżenie przed uruchomieniem w godzinach peak
+
+Control Center ma pokazać potwierdzenie przed START, jeśli choć jeden z wybranych agentów ma przypisany DeepSeek i bieżący czas wypada w oknie peak. Ostrzeżenie podaje lokalną godzinę i okna peak oraz informuje, że stawki input cache hit/miss i output są dwukrotnie wyższe. Kalendarz chińskich świąt nie jest jeszcze sprawdzany, dlatego komunikat działa konserwatywnie i może pojawić się również w takie święto. Runner zapisuje też ostrzeżenie w logu, jeśli wywołanie agenta faktycznie przypada na peak.

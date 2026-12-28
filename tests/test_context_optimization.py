@@ -46,6 +46,9 @@ class UsageTrackingTests(unittest.TestCase):
         self.assertTrue(is_peak_utc(datetime(2026, 12, 28, 7, 0, tzinfo=timezone.utc)))
         self.assertFalse(is_peak_utc(datetime(2026, 12, 28, 12, 0, tzinfo=timezone.utc)))
         self.assertFalse(is_peak_utc(datetime(2026, 12, 26, 2, 0, tzinfo=timezone.utc)))
+        self.assertFalse(is_peak_utc(datetime(2026, 12, 28, 4, 0, tzinfo=timezone.utc)))
+        self.assertTrue(is_peak_utc(datetime(2026, 12, 28, 3, 59, tzinfo=timezone.utc)))
+        self.assertFalse(is_peak_utc(datetime(2026, 12, 28, 10, 0, tzinfo=timezone.utc)))
 
     def test_flash_off_peak_cost_estimate(self):
         cost = deepseek_cost_usd(

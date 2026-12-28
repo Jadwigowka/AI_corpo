@@ -26,6 +26,7 @@ from .write_api import DomainWritePlanner
 from .platform_audit import PlatformAuditor
 from .development import DevelopmentProposalError, DevelopmentProposalStore
 from .github_adapter import GitHubAdapter, GitHubAdapterError
+from .usage import is_peak_utc
 
 
 class AgentManagerWorkspace:
@@ -938,9 +939,39 @@ class AgentManagerWorkspace:
 
     def _start(self, ids, label):
         try:
-            self.runner.start(ids, int(self.interval.get()))
+            interval_minutes = int(self.interval.get())
+            current_utc = datetime.now(timezone.utc)
+            deepseek_agents = []
+            for agent_id in ids:
+                agent = self.agents.get(agent_id, {})
+                hr = self.report.hr_records.get(agent.get("hr_employee_id", ""), {})
+                assignment = self.assignments.resolve(agent_id, hr.get("department"))
+                if assignment["provider"] == "deepseek":
+                    deepseek_agents.append(agent_id)
+            if deepseek_agents and is_peak_utc(current_utc):
+                local_now = current_utc.astimezone()
+                local_windows = []
+                for start_hour, end_hour in ((1, 4), (6, 10)):
+                    start_utc = current_utc.replace(hour=start_hour, minute=0, second=0, microsecond=0)
+                    end_utc = current_utc.replace(hour=end_hour, minute=0, second=0, microsecond=0)
+                    local_windows.append(
+                        f"{start_utc.astimezone().strftime('%H:%M')}–{end_utc.astimezone().strftime('%H:%M')}"
+                    )
+                warning = (
+                    "Uruchamiasz agentów korzystających z DeepSeek w godzinach szczytu cenowego.\n\n"
+                    f"Wybrani agenci DeepSeek: {len(deepseek_agents)} z {len(ids)}.\n"
+                    f"Aktualna godzina lokalna: {local_now.strftime('%H:%M')}.\n"
+                    f"Okna peak w Twojej strefie: {' oraz '.join(local_windows)}.\n\n"
+                    "W peak ceny tokenów wejściowych (cache hit i miss) oraz wyjściowych są 2 razy wyższe niż poza szczytem.\n"
+                    "DeepSeek wyłącza chińskie święta publiczne z peak; ten komunikat sprawdza tylko dzień tygodnia i godzinę, więc może ostrzec także w takie święto.\n\n"
+                    "Czy mimo to uruchomić cykle?"
+                )
+                if not messagebox.askyesno("DeepSeek — ostrzeżenie o cenach peak", warning, parent=self.root):
+                    self._log("Start anulowany: użytkownik odrzucił uruchomienie w godzinach peak DeepSeek.")
+                    return
+            self.runner.start(ids, interval_minutes)
             self._log(f"Start requested: {label} ({len(ids)} agents).")
-        except (ValueError, CycleError) as exc:
+        except (ValueError, CycleError, ProviderError) as exc:
             messagebox.showerror("Runtime gate", str(exc), parent=self.root)
 
     def _start_selected(self):
