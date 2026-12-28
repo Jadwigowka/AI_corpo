@@ -21,6 +21,7 @@ ACCOUNT_FIELDS = (
 TRANSACTION_FIELDS = (
     "transaction_id", "operation_id", "actor_id", "timestamp",
     "transaction_type", "status", "reference", "description",
+    "reverses_transaction_id",
 )
 JOURNAL_FIELDS = (
     "entry_id", "transaction_id", "account_id", "side", "amount_minor",
@@ -71,6 +72,7 @@ class LedgerTransaction:
     status: str
     reference: str
     description: str
+    reverses_transaction_id: str
 
 
 @dataclass(frozen=True, slots=True)
@@ -102,12 +104,6 @@ class LedgerReport:
     @property
     def entry_count(self) -> int:
         return len(self.entries)
-
-    @property
-    def total_supply_minor(self) -> int:
-        """Sum of customer/system asset account balances is not a money-supply measure."""
-        return 0
-
 
 def _read_csv(path: str, content: str, fields: tuple[str, ...]) -> list[dict[str, str]]:
     try:
@@ -150,7 +146,6 @@ def validate_economy_ledger(files: Mapping[str, str]) -> LedgerReport:
     journal_rows = _read_csv(JOURNAL_PATH, files[JOURNAL_PATH], JOURNAL_FIELDS)
 
     accounts: dict[str, LedgerAccount] = {}
-    account_owners: set[tuple[str, str, str]] = set()
     for row in account_rows:
         account_id = row["account_id"].strip()
         _require_id(account_id, "account_id")
@@ -164,9 +159,6 @@ def validate_economy_ledger(files: Mapping[str, str]) -> LedgerReport:
         status = row["status"].strip()
         if owner_type not in OWNER_TYPES or not owner_id:
             raise LedgerValidationError(f"{account_id}: invalid account owner.")
-        if (owner_type, owner_id, account_type) in account_owners:
-            raise LedgerValidationError(f"{account_id}: duplicate owner/account-type mapping.")
-        account_owners.add((owner_type, owner_id, account_type))
         if currency != "SRT":
             raise LedgerValidationError(f"{account_id}: only SRT is allowed in the Social Redit ledger.")
         if account_type not in ACCOUNT_NORMAL_SIDES:
@@ -215,7 +207,33 @@ def validate_economy_ledger(files: Mapping[str, str]) -> LedgerReport:
             status=status,
             reference=reference,
             description=row["description"].strip(),
+            reverses_transaction_id=row["reverses_transaction_id"].strip(),
         )
+
+    reversed_transactions: set[str] = set()
+    for transaction in transactions.values():
+        reference = transaction.reverses_transaction_id
+        if transaction.transaction_type == "REVERSAL":
+            if not reference or reference not in transactions:
+                raise LedgerValidationError(
+                    f"{transaction.transaction_id}: REVERSAL must reference an existing transaction."
+                )
+            if reference == transaction.transaction_id:
+                raise LedgerValidationError("A transaction cannot reverse itself.")
+            original = transactions[reference]
+            if original.transaction_type == "REVERSAL":
+                raise LedgerValidationError("A reversal cannot reverse another reversal.")
+            if reference in reversed_transactions:
+                raise LedgerValidationError(f"{reference}: transaction has already been reversed.")
+            original_time = datetime.fromisoformat(original.timestamp.replace("Z", "+00:00"))
+            reversal_time = datetime.fromisoformat(transaction.timestamp.replace("Z", "+00:00"))
+            if reversal_time <= original_time:
+                raise LedgerValidationError("A reversal must be timestamped after the original transaction.")
+            reversed_transactions.add(reference)
+        elif reference:
+            raise LedgerValidationError(
+                f"{transaction.transaction_id}: reverses_transaction_id is only valid for REVERSAL."
+            )
 
     entries: list[JournalEntry] = []
     entry_ids: set[str] = set()
@@ -276,17 +294,51 @@ def validate_economy_ledger(files: Mapping[str, str]) -> LedgerReport:
             else:
                 account_credits[entry.account_id] += entry.amount_minor
 
-    balances: dict[str, int] = {}
-    for account_id, account in accounts.items():
-        if account.normal_side == "DEBIT":
-            balance = account_debits[account_id] - account_credits[account_id]
-        else:
-            balance = account_credits[account_id] - account_debits[account_id]
-        if balance < 0:
-            raise LedgerValidationError(
-                f"{account_id}: transaction would create a negative normal balance; overdrafts are disabled."
+    for transaction in transactions.values():
+        if transaction.transaction_type != "REVERSAL":
+            continue
+        original_entries = grouped[transaction.reverses_transaction_id]
+        reversal_entries = grouped.get(transaction.transaction_id, [])
+        expected = sorted(
+            (
+                entry.account_id,
+                "CREDIT" if entry.side == "DEBIT" else "DEBIT",
+                entry.amount_minor,
             )
-        balances[account_id] = balance
+            for entry in original_entries
+        )
+        actual = sorted(
+            (entry.account_id, entry.side, entry.amount_minor)
+            for entry in reversal_entries
+        )
+        if actual != expected:
+            raise LedgerValidationError(
+                f"{transaction.transaction_id}: reversal postings must exactly invert the original transaction."
+            )
+
+    running_balances = {account_id: 0 for account_id in accounts}
+    ordered_transactions = sorted(
+        transactions.values(),
+        key=lambda item: (
+            datetime.fromisoformat(item.timestamp.replace("Z", "+00:00")),
+            item.transaction_id,
+        ),
+    )
+    for transaction in ordered_transactions:
+        account_deltas: dict[str, int] = defaultdict(int)
+        for entry in grouped[transaction.transaction_id]:
+            account = accounts[entry.account_id]
+            sign = 1 if entry.side == account.normal_side else -1
+            account_deltas[entry.account_id] += sign * entry.amount_minor
+        for account_id, delta in account_deltas.items():
+            resulting_balance = running_balances[account_id] + delta
+            if resulting_balance < 0:
+                raise LedgerValidationError(
+                    f"{transaction.transaction_id}: posting would overdraw account {account_id}; overdrafts are disabled."
+                )
+            running_balances[account_id] = resulting_balance
+
+    balances = running_balances
 
     return LedgerReport(
         accounts=tuple(accounts.values()),
