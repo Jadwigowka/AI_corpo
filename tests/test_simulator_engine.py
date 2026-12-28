@@ -137,7 +137,7 @@ class SimulationEngineTests(unittest.TestCase):
 
     def test_registry_bootstrap_is_sandbox_only_and_read_only(self):
         (self.root / "society/registry").mkdir(parents=True)
-        (self.root / "organizations").mkdir()
+        (self.root / "organizations/corporations/AI-CORPO-000/HR").mkdir(parents=True)
         (self.root / "society/registry/agents.csv").write_text(
             "agent_id,employment_status,current_organization_id,current_role,runtime_status\n"
             "AGENT-001,active_working_assignment,AI-CORPO-000,Programmer,verified\n"
@@ -149,13 +149,25 @@ class SimulationEngineTests(unittest.TestCase):
             "AI-CORPO-000,AI_corpo,CORPORATION,EXISTING,AI_AGENT_COMPANY,true,false\n",
             encoding="utf-8",
         )
+        (self.root / "organizations/corporations/AI-CORPO-000/HR/pracownicy.csv").write_text(
+            "employee_id,role,department,manager_id,employment_status,start_date,verification_status\n"
+            "AGENT-001,Programmer,Technical,CEO-001,active_working_assignment,,verified\n",
+            encoding="utf-8",
+        )
+        (self.root / "organizations/corporations/AI-CORPO-000/HR/stanowiska.csv").write_text(
+            "position_id,department,role,quantity,occupancy_status,verification_status\n"
+            "TECH-01,Technical,Programmer,1,filled,verified\n",
+            encoding="utf-8",
+        )
         sandbox = SimulationEngine(self.root, self.root / "sandbox/db.sqlite3", sandbox=True)
         result = seed_registry_snapshot(sandbox)
-        self.assertEqual(result["created"], {"agents": 2, "organizations": 1})
+        self.assertEqual(result["created"], {"agents": 2, "organizations": 1, "employees": 1, "positions": 1})
         self.assertEqual(sandbox.state["entities"]["agent-AGENT-001"]["status"], "REGISTERED")
         self.assertEqual(sandbox.state["entities"]["org-AI-CORPO-000"]["attributes"]["financial_operations_enabled"], "false")
+        self.assertEqual(sandbox.state["entities"]["employment-AI-CORPO-000-AGENT-001"]["status"], "active_working_assignment")
+        self.assertEqual(sandbox.state["entities"]["position-AI-CORPO-000-TECH-01"]["entity_type"], "position")
         again = seed_registry_snapshot(sandbox)
-        self.assertEqual(again["created"], {"agents": 0, "organizations": 0})
+        self.assertEqual(again["created"], {"agents": 0, "organizations": 0, "employees": 0, "positions": 0})
         with self.assertRaises(SimulationError):
             seed_registry_snapshot(self.engine)
 
