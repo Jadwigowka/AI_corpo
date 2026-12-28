@@ -208,8 +208,8 @@ class CycleRunner:
         path.parent.mkdir(parents=True, exist_ok=True)
         old = path.read_text(encoding="utf-8") if path.is_file() else ""
         entry = (
-            f"\\n\\n## {datetime.now(timezone.utc).isoformat(timespec='minutes')} — "
-            f"{agent_id} / {role}\\n\\n{report.strip()}\\n"
+            f"\n\n## {datetime.now(timezone.utc).isoformat(timespec='minutes')} — "
+            f"{agent_id} / {role}\n\n{report.strip()}\n"
         )
         path.write_text((old + entry)[-200000:], encoding="utf-8")
 

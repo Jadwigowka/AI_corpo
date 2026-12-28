@@ -18,6 +18,7 @@ def main() -> int:
     modes.add_argument("--platform-audit", action="store_true", help="Read-only cross-domain AI Society platform audit")
     modes.add_argument("--list", action="store_true", help="List agents from the global Society registry")
     modes.add_argument("--dry-run", action="store_true", help="Show launch eligibility; never calls model APIs")
+    modes.add_argument("--usage-report", action="store_true", help="Show local API token/cache/cost telemetry")
     modes.add_argument("--inbox", metavar="AGENT_ID", help="Read an agent's inbox (administrator operation)")
     modes.add_argument("--sent", metavar="AGENT_ID", help="Read an agent's sent messages (administrator operation)")
     modes.add_argument("--send", action="store_true", help="Send a message as an agent (administrator operation)")
@@ -32,6 +33,10 @@ def main() -> int:
     args = parser.parse_args()
 
     root = args.root.resolve()
+    if args.usage_report:
+        from .usage import UsageTracker
+        print(json.dumps(UsageTracker(root).summary(), ensure_ascii=False, indent=2))
+        return 0
     report = RegistryLoader(root).load()
     if args.audit:
         print(json.dumps(report.summary(), ensure_ascii=False, indent=2))

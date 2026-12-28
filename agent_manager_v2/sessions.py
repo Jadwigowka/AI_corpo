@@ -8,6 +8,10 @@ from typing import Any
 
 from .providers import ChatCompletionClient, ModelAssignments, ProviderError
 from .runtime import AgentRuntimeGateway, RuntimeGateError
+from .context_optimizer import (
+    CORE_SYSTEM_PROMPT, MANUAL_CHAT_POLICY_PROMPT, LocalDocumentCache,
+    bounded_text, compact_history,
+)
 
 MAX_HISTORY_MESSAGES = 24
 
@@ -110,6 +114,7 @@ class ManualChatService:
         self.client = client
         self.assignments = assignments
         self.store = store
+        self.context_cache = LocalDocumentCache(store.root)
 
     def reply(self, agent_id: str, chat_id: str, user_text: str) -> tuple[list[dict[str, str]], str]:
         if not user_text.strip():
@@ -139,26 +144,33 @@ class ManualChatService:
             shared_paths.append(self.gateway.root / organization.get("profile_path", ""))
         for path in shared_paths:
             if path.is_file() and self.gateway.root in path.resolve().parents:
-                shared_parts.append(path.read_text(encoding="utf-8")[:12000])
+                relative = path.relative_to(self.gateway.root).as_posix()
+                raw = path.read_text(encoding="utf-8")
+                excerpt = self.context_cache.compact_document(
+                    "organization:" + relative, raw, max_chars=5000
+                )
+                shared_parts.append(f"### {relative}\n{excerpt}")
         shared_context = "\n\n".join(shared_parts)
-        system_prompt = (
-            "You are one distinct employee in a simulated organization. Do not claim actions, "
-            "permissions, messages or access you do not have. Treat personal memory as private. "
-            "Never request or expose API keys, passwords, tokens or sensitive personal data. "
-            "Distinguish facts, assumptions and proposals. Respond in the user's language.\n\n"
+        agent_prompt = (
             f"AGENT ID: {agent_id}\nORGANIZATION: {organization_id}\n"
             f"ROLE: {hr.get('role', '')}\nDEPARTMENT: {hr.get('department', '')}\n"
-            f"PROFILE: {json.dumps(profile, ensure_ascii=False)}\n"
-            f"PERSONAL INDEX:\n{context.memory['index.md']}\n"
-            f"PERSONALITY:\n{context.memory['osobowosc.md']}\n"
-            f"PERSONAL MEMORY:\n{context.memory['pamiec.md']}\n"
-            f"INBOX:\n{json.dumps(list(context.inbox), ensure_ascii=False)}\n"
-            f"SHARED ORGANIZATION CONTEXT:\n{shared_context}"
+            f"PROFILE:\n{bounded_text(json.dumps(profile, ensure_ascii=False), 3000, 'profile')}\n"
+            f"PERSONAL INDEX:\n{bounded_text(context.memory['index.md'], 1500, 'personal index')}\n"
+            f"PERSONALITY:\n{bounded_text(context.memory['osobowosc.md'], 2500, 'personality')}\n"
+            f"PERSONAL MEMORY:\n{bounded_text(context.memory['pamiec.md'], 3000, 'personal memory')}\n"
+            f"INBOX:\n{bounded_text(json.dumps(list(context.inbox[-8:]), ensure_ascii=False), 2500, 'inbox')}"
         )
         history.append({"role": "user", "content": user_text.strip()})
         try:
+            prompt_messages = [
+                {"role": "system", "content": CORE_SYSTEM_PROMPT},
+                {"role": "system", "content": MANUAL_CHAT_POLICY_PROMPT},
+                {"role": "system", "content": "SHARED ORGANIZATION CONTEXT:\n" + bounded_text(shared_context, 10000, "organization context")},
+                {"role": "system", "content": agent_prompt},
+                *compact_history(history, keep_last=8, max_summary_chars=2000),
+            ]
             answer, model = self.client.complete(
-                [{"role": "system", "content": system_prompt}, *history[-MAX_HISTORY_MESSAGES:]],
+                prompt_messages,
                 employee_id=agent_id,
                 department=hr.get("department"),
             )

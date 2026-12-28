@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any
 
 CHANGE_MARKER = "GITHUB_CHANGES_JSON:"
-MAX_CONTEXT_BYTES = 90000
+MAX_CONTEXT_BYTES = 40000
 MAX_FILE_BYTES = 100000
 MAX_CHANGE_BYTES = 250000
 
@@ -43,6 +43,8 @@ class GitHubAdapter:
     def __init__(self, root: Path):
         self.root = Path(root).resolve()
         self.api = "https://api.github.com"
+        self._cached_context_head_sha: str | None = None
+        self._cached_context_text = ""
 
     def _config(self) -> tuple[str, str, str]:
         token = os.getenv("GITHUB_TOKEN", "").strip()
@@ -106,13 +108,23 @@ class GitHubAdapter:
         branch_q = urllib.parse.quote(branch, safe="")
         ref = self._request("GET", f"{base}/git/ref/heads/{branch_q}")
         head_sha = ref["object"]["sha"]
+        if self._cached_context_head_sha == head_sha:
+            return self._cached_context_text, head_sha
         commit = self._request("GET", f"{base}/git/commits/{head_sha}")
         tree = self._request("GET", f"{base}/git/trees/{commit['tree']['sha']}?recursive=1")
         blocks: list[str] = []
         used = 0
         for item in tree.get("tree", []):
             path = item.get("path", "")
-            if item.get("type") != "blob" or not self.path_allowed(path):
+            relevant = (
+                path.startswith("simulator/")
+                or path in {
+                    "README.md",
+                    "architecture/README.md",
+                    "architecture/SYSTEM_OVERVIEW.md",
+                }
+            )
+            if item.get("type") != "blob" or not relevant or not self.path_allowed(path):
                 continue
             if item.get("size", 0) > 12000:
                 continue
@@ -129,7 +141,10 @@ class GitHubAdapter:
                 break
             used += size
             blocks.append(block)
-        return f"Repository: {repository}\nBranch: {branch}\nHead: {head_sha}\n" + "".join(blocks), head_sha
+        context_text = f"Repository: {repository}\nBranch: {branch}\n" + "".join(blocks)
+        self._cached_context_head_sha = head_sha
+        self._cached_context_text = context_text
+        return context_text, head_sha
 
     def commit_agent_changes(self, answer: str, agent_id: str, expected_head_sha: str | None = None) -> tuple[str, str] | None:
         if CHANGE_MARKER not in answer:

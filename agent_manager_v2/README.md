@@ -10,6 +10,8 @@ The legacy root-level `agent_manager.py` remains disabled. Use the v2 package an
 - Local messaging: DIRECT, INTERNAL, OFFICIAL, PUBLIC and DEV; inbox/sent, search, type filtering, multi-recipient messages and reply threading.
 - Identity-bound AgentMailbox and read-only AgentRuntimeGateway.
 - Provider router for OpenRouter, Alibaba Qwen, Groq, Google Gemini and DeepSeek using OpenAI-compatible chat-completions endpoints.
+- Prompt/context cost optimization: stable system-prefix ordering for DeepSeek automatic caching, SHA-256 invalidation of local shared-document excerpts, compressed old history, bounded inbox/board/repository context, and GitHub context reuse during a process.
+- Local API usage telemetry and optional DeepSeek daily/monthly USD preflight budget guards.
 - Local model assignment hierarchy: individual agent overrides department; department overrides default.
 - API keys loaded only from local environment or `.env`; keys are not written to model assignment JSON or GitHub.
 - Persistent manual chats per agent, with separate chat IDs and conversation histories.
@@ -95,6 +97,7 @@ python -m agent_manager_v2 --gui --enable-communication
 python -m agent_manager_v2 --audit
 python -m agent_manager_v2 --platform-audit
 python -m agent_manager_v2 --dry-run
+python -m agent_manager_v2 --usage-report
 python -m unittest discover -s tests -v
 ```
 
@@ -113,6 +116,9 @@ DEEPSEEK_API_KEY=
 GITHUB_TOKEN=
 GITHUB_REPOSITORY=Jadwigowka/AI_corpo
 GITHUB_BRANCH=main
+AI_MAX_OUTPUT_TOKENS=1800
+AI_DAILY_BUDGET_USD=0
+AI_MONTHLY_BUDGET_USD=0
 # Optional future domain-write authentication secret (never commit this value)
 # DOMAIN_AUTH_SECRET=
 ```
@@ -123,7 +129,7 @@ The provider/model assignments are saved locally in:
 agent_manager_data/model_assignments.json
 ```
 
-The provider key is selected from the environment at request time. The manager does not display or write API keys into configuration files. GitHub integration requires a token with the repository contents permissions needed for the configured operations. Do not place the token in any tracked file.
+The provider key is selected from the environment at request time. Optional DeepSeek daily/monthly spending guards can be set with AI_DAILY_BUDGET_USD and AI_MONTHLY_BUDGET_USD; 0 disables the guard. AI_MAX_OUTPUT_TOKENS defaults to 1800. Use --usage-report to inspect locally recorded token counts, cache hits/misses and estimated DeepSeek cost. See CONTEXT_OPTIMIZATION.md for the full behaviour and limitations. The manager does not display or write API keys into configuration files. GitHub integration requires a token with the repository contents permissions needed for the configured operations. Do not place the token in any tracked file.
 
 ## Runtime safety gates
 

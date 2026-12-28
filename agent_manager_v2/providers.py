@@ -7,6 +7,8 @@ import urllib.request
 from pathlib import Path
 from typing import Any
 
+from .usage import UsageBudgetError, UsageTracker
+
 PROVIDERS: dict[str, dict[str, str]] = {
     "openrouter": {
         "label": "OpenRouter",
@@ -154,6 +156,7 @@ class ChatCompletionClient:
     def __init__(self, root: Path, assignments: ModelAssignments):
         self.root = Path(root).resolve()
         self.assignments = assignments
+        self.usage = UsageTracker(self.root)
 
     def complete(
         self,
@@ -161,6 +164,7 @@ class ChatCompletionClient:
         employee_id: str | None = None,
         department: str | None = None,
         timeout: int = 120,
+        max_tokens: int | None = None,
     ) -> tuple[str, str]:
         load_env_file(self.root)
         config = self.assignments.resolve(employee_id, department)
@@ -168,11 +172,23 @@ class ChatCompletionClient:
         api_key = os.getenv(provider["key_env"], "").strip()
         if not api_key:
             raise ProviderError(f"Missing {provider['key_env']}. Add the key to the local .env file.")
+        if max_tokens is None:
+            try:
+                max_tokens = int(os.getenv("AI_MAX_OUTPUT_TOKENS", "1800"))
+            except ValueError as exc:
+                raise ProviderError("AI_MAX_OUTPUT_TOKENS must be an integer.") from exc
+        if not 64 <= max_tokens <= 32768:
+            raise ProviderError("max_tokens must be between 64 and 32768.")
+        try:
+            self.usage.check_budget(config["provider"], config["model"], messages, max_tokens)
+        except UsageBudgetError as exc:
+            raise ProviderError(str(exc)) from exc
+
         payload = json.dumps({
             "model": config["model"],
             "messages": messages,
             "temperature": 0.8,
-            "max_tokens": 1800,
+            "max_tokens": max_tokens,
         }).encode("utf-8")
         headers = {
             "Authorization": f"Bearer {api_key}",
@@ -192,6 +208,7 @@ class ChatCompletionClient:
             raise ProviderError(f'Connection to {provider["label"]} failed: {exc.reason}') from exc
         except (TimeoutError, json.JSONDecodeError) as exc:
             raise ProviderError(f'{provider["label"]}: timeout or invalid JSON response.') from exc
+        self.usage.record(config["provider"], result.get("model", config["model"]), employee_id, result.get("usage"), messages)
         try:
             answer = result["choices"][0]["message"]["content"]
         except (KeyError, IndexError, TypeError) as exc:

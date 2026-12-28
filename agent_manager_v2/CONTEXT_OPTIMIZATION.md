@@ -1,0 +1,47 @@
+# Optymalizacja kontekstu i kosztów LLM
+
+## Stabilny prefiks promptu
+
+Agent Manager wysyła wspólny, niezmienny komunikat systemowy jako pierwszy element listy wiadomości. W cyklach i czacie manualnym wspólne instrukcje są oddzielone od danych konkretnego agenta. Dzięki temu stały początek promptu może być ponownie wykorzystywany przez automatyczny cache DeepSeek.
+
+DeepSeek sam zarządza cache kontekstu. Manager nie wysyła specjalnego przełącznika. Cache hit nie jest gwarantowany; należy mierzyć rzeczywiste wartości zwracane w usage.
+
+## Hashowanie dokumentów
+
+LocalDocumentCache oblicza SHA-256 współdzielonych dokumentów organizacji. Jeśli hash się nie zmienił, ponownie używa wcześniej przygotowanego wyciągu. Zmiana treści powoduje ponowne przygotowanie wyciągu. Hash nie zastępuje treści w promptcie i nie jest wysyłany zamiast dokumentu.
+
+Cache obejmuje wyłącznie dokumenty współdzielone. Prywatne pamięci agentów nie są zapisywane do tego cache.
+
+## Ograniczanie kontekstu
+
+- Do modelu trafia maksymalnie 8 ostatnich wiadomości historii; starsze wpisy są skracane i wyraźnie oznaczone jako wcześniejszy kontekst.
+- Dokumenty organizacji są przekształcane do ograniczonych wyciągów z nagłówków i ważnych reguł. Wyciąg informuje model, że nie zawiera całego pliku.
+- Tablica cykli jest ograniczona do około 6000 znaków.
+- Kontekst repozytorium cykli obejmuje symulator i kilka plików architektury, a nie cały kod i dokumentację repozytorium.
+- Adapter GitHub buforuje niezmieniony kontekst na czas pracy procesu, nadal sprawdzając aktualny SHA gałęzi.
+
+## Raport zużycia
+
+Po każdym udanym wywołaniu API manager zapisuje lokalnie dostawcę, model, ID agenta, tokeny wejściowe i wyjściowe, cache hit/miss oraz szacowany koszt DeepSeek. Dane są przechowywane w agent_manager_data/usage/api_usage.jsonl i są ignorowane przez Git.
+
+Raport można wyświetlić poleceniem:
+
+python -m agent_manager_v2 --usage-report
+
+Dla innych dostawców raportuje tokeny, ale nie oblicza kosztu bez tabeli cen.
+
+## Ograniczenia budżetu
+
+Opcjonalne zmienne lokalnego pliku .env:
+
+AI_DAILY_BUDGET_USD=0.25
+AI_MONTHLY_BUDGET_USD=5.00
+AI_MAX_OUTPUT_TOKENS=1800
+
+Wartość 0 wyłącza limit. Przed wywołaniem DeepSeek manager szacuje koszt, zakładając cache miss dla całego wejścia i wykorzystanie całego limitu odpowiedzi. Jeśli limit zostałby przekroczony, zapytanie nie jest wysyłane. To konserwatywny szacunek, a nie rozliczenie dostawcy. Włączenie limitu blokuje użycie dostawców, dla których nie istnieje lokalna tabela cen.
+
+Guard budżetowy używa sumy odnotowanych kosztów z lokalnego pliku telemetrycznego. Przy równoległych zapytaniach taki guard może dopuścić niewielkie przekroczenie, dlatego nie zastępuje limitów ustawionych po stronie dostawcy.
+
+## Szczytowe godziny DeepSeek
+
+DeepSeek określa peak jako poniedziałek–piątek 01:00–04:00 UTC oraz 06:00–10:00 UTC, z wyłączeniem chińskich świąt publicznych. W Polsce zimą jest to 02:00–05:00 i 07:00–11:00, a latem 03:00–06:00 i 08:00–12:00. Lokalny estymator przyjmuje peak w tych oknach w dzień roboczy nawet w chińskie święta, czyli zachowuje konserwatywne wyliczenie.
