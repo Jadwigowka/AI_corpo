@@ -1433,6 +1433,7 @@ class CompanySimulator:
         work_items = company_state["work_items"]
         projects = company_state["projects"]
         milestones = company_state["milestones"]
+        production_orders = company_state["production_orders"]
         results = []
         for organization in sorted(organizations, key=lambda item: item["entity_id"]):
             org_id = organization["attributes"].get("organization_id", "")
@@ -1495,6 +1496,13 @@ class CompanySimulator:
                 if product["organization_id"] == org_id
             ]
             product_counts = Counter(product["status"] for product in org_products)
+            org_production_orders = [
+                order for order in production_orders.values()
+                if order["organization_id"] == org_id
+            ]
+            production_counts = Counter(
+                order["status"] for order in org_production_orders
+            )
             org_resources = [
                 resource for resource in company_state["resources"].values()
                 if resource["organization_id"] == org_id
@@ -1611,6 +1619,13 @@ class CompanySimulator:
                 "projects_by_status": dict(sorted(project_counts.items())),
                 "products_total": len(org_products),
                 "products_by_status": dict(sorted(product_counts.items())),
+                "production_orders_total": len(org_production_orders),
+                "production_orders_by_status": dict(sorted(production_counts.items())),
+                "production_units_ordered": sum(order["quantity"] for order in org_production_orders),
+                "production_units_completed": sum(
+                    order["quantity"] for order in org_production_orders
+                    if order["status"] == "COMPLETED"
+                ),
                 "resources_total": len(org_resources),
                 "resource_quantity_total": sum(item["quantity"] for item in org_resources),
                 "resource_quantity_reserved": sum(item["reserved"] for item in org_resources),
@@ -1650,6 +1665,9 @@ class CompanySimulator:
                 "vacancies": sum(item["positions_vacant"] for item in results),
                 "projects": sum(item["projects_total"] for item in results),
                 "products": sum(item["products_total"] for item in results),
+                "production_orders": sum(item["production_orders_total"] for item in results),
+                "production_units_ordered": sum(item["production_units_ordered"] for item in results),
+                "production_units_completed": sum(item["production_units_completed"] for item in results),
                 "resources": sum(item["resources_total"] for item in results),
                 "resource_quantity_available": sum(item["resource_quantity_available"] for item in results),
                 "active_reservations": sum(item["active_reservations"] for item in results),
