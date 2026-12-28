@@ -1,0 +1,105 @@
+from __future__ import annotations
+
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+from agent_manager_v2.platform_audit import PlatformAuditor
+
+
+class PlatformAuditorTests(unittest.TestCase):
+    def make_root(self, root: Path) -> None:
+        files = {
+            "core/WORLD_CONFIG.json": {
+                "runtime_status": "STOPPED",
+                "currency_status": "INACTIVE",
+                "government_status": "INACTIVE",
+                "banking_status": "INACTIVE",
+                "society_status": "INACTIVE",
+                "politics_status": "INACTIVE",
+                "financial_operations_enabled": False,
+                "currency_issuance_enabled": False,
+                "owner_approval_required_for_issuance": True,
+                "agent_autostart_enabled": False,
+                "organizations": {
+                    "AI-CORPO-000": "EXISTING_ORGANIZATION",
+                    "CORP-001": "INACTIVE",
+                    "CORP-002": "INACTIVE",
+                },
+            },
+            "society/registry/agents.csv": "agent_id,employment_status\n",
+            "organizations/REGISTRY.csv": "organization_id,name\n",
+            "society/applications/APPLICATIONS.csv": (
+                "application_id,agent_id,organization_id,opening_id,position_id,position_title_snapshot,"
+                "submitted_at,status,status_updated_at,applicant_note,decision_by,decision_note,offer_reference,expires_at,source_reference\n"
+            ),
+            "society/applications/RECRUITMENT_OPENINGS.csv": (
+                "opening_id,organization_id,position_id,position_title_snapshot,status,opened_at,closes_at,"
+                "approved_by,approval_reference,max_applications,source_reference\n"
+            ),
+            "government/LAWS/FOUNDATIONAL_LAW.md": "draft",
+            "government/LAWS/OWNER_APPROVAL_POLICY.md": "owner only",
+            "economy/LABOR_AND_COST_OF_LIVING.md": "design only",
+            "economy/issuance/README.md": "inactive",
+            "shared_memory/README.md": "design only",
+        }
+        for relative, value in files.items():
+            path = root / relative
+            path.parent.mkdir(parents=True, exist_ok=True)
+            content = json.dumps(value) if isinstance(value, dict) else value
+            path.write_text(content, encoding="utf-8")
+        hr = root / "organizations/corporations/AI-CORPO-000/HR/pracownicy.csv"
+        hr.parent.mkdir(parents=True, exist_ok=True)
+        hr.write_text("employee_id,status\n", encoding="utf-8")
+
+    def test_valid_platform_is_read_only_and_reports_modules(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            self.make_root(root)
+            report = PlatformAuditor(root).run()
+            self.assertTrue(report.ok, report.errors)
+            self.assertEqual(report.counts["agents"], 0)
+            self.assertEqual(report.counts["organizations"], 0)
+            self.assertEqual(report.counts["applications"], 0)
+            self.assertEqual(report.counts["recruitment_openings"], 0)
+            self.assertEqual(len(report.modules), 11)
+            self.assertEqual(
+                json.loads((root / "core/WORLD_CONFIG.json").read_text())["runtime_status"],
+                "STOPPED",
+            )
+
+    def test_detects_unsafe_world_configuration(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            self.make_root(root)
+            config_path = root / "core/WORLD_CONFIG.json"
+            config = json.loads(config_path.read_text())
+            config["currency_issuance_enabled"] = True
+            config_path.write_text(json.dumps(config), encoding="utf-8")
+            report = PlatformAuditor(root).run()
+            self.assertFalse(report.ok)
+            self.assertTrue(any("currency_issuance_enabled" in error for error in report.errors))
+
+    def test_detects_invalid_recruitment_registry(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            self.make_root(root)
+            path = root / "society/applications/RECRUITMENT_OPENINGS.csv"
+            path.write_text("wrong,header\n", encoding="utf-8")
+            report = PlatformAuditor(root).run()
+            self.assertFalse(report.ok)
+            self.assertTrue(any("Recruitment registries" in error for error in report.errors))
+
+    def test_missing_policy_file_fails_audit(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            self.make_root(root)
+            (root / "government/LAWS/OWNER_APPROVAL_POLICY.md").unlink()
+            report = PlatformAuditor(root).run()
+            self.assertFalse(report.ok)
+            self.assertTrue(any("owner_approval" in error for error in report.errors))
+
+
+if __name__ == "__main__":
+    unittest.main()
