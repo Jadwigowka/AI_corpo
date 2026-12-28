@@ -39,10 +39,22 @@ def main() -> int:
     modes.add_argument("--sandbox-project-status", nargs=2, metavar=("PROJECT_ID", "STATUS"), help="Change project status")
     modes.add_argument("--sandbox-create-milestone", nargs=2, metavar=("PROJECT_ID", "TITLE"), help="Add a project milestone")
     modes.add_argument("--sandbox-milestone-status", nargs=2, metavar=("MILESTONE_ID", "STATUS"), help="Change milestone status")
+    modes.add_argument("--sandbox-list-resources", action="store_true", help="List sandbox organization resources")
+    modes.add_argument("--sandbox-create-resource", nargs=2, metavar=("ORG_ID", "NAME"), help="Create a non-financial resource record")
+    modes.add_argument("--sandbox-adjust-resource", nargs=2, metavar=("RESOURCE_ID", "DELTA"), help="Adjust resource quantity")
+    modes.add_argument("--sandbox-reserve-resource", nargs=2, metavar=("RESOURCE_ID", "QUANTITY"), help="Reserve resource quantity")
+    modes.add_argument("--sandbox-release-reservation", metavar="RESERVATION_ID", help="Release reserved resource quantity")
+    modes.add_argument("--sandbox-consume-reservation", metavar="RESERVATION_ID", help="Consume reserved resource quantity")
     parser.add_argument("--sandbox", action="store_true", help="Use isolated sandbox database")
     parser.add_argument("--department", default="General", help="Department for a new work item")
     parser.add_argument("--project-id", default=None, help="Optional project link for a new work item")
     parser.add_argument("--milestone-id", default=None, help="Optional milestone link for a new work item")
+    parser.add_argument("--resource-category", choices=("HARDWARE", "SOFTWARE_LICENSE", "MATERIAL", "FACILITY", "OTHER"), default="OTHER")
+    parser.add_argument("--resource-unit", default="pcs")
+    parser.add_argument("--resource-quantity", type=int, default=0)
+    parser.add_argument("--resource-reorder-level", type=int, default=0)
+    parser.add_argument("--quantity", type=int, help="Quantity for a reservation release or consumption")
+    parser.add_argument("--resource-reason", default="Manual resource operation.")
     parser.add_argument("--description", default="Task created for the company sandbox.")
     parser.add_argument("--priority", choices=("LOW", "NORMAL", "HIGH", "URGENT"), default="NORMAL")
     parser.add_argument("--due-hours", type=float, help="Optional due interval from current simulation time")
@@ -66,6 +78,12 @@ def main() -> int:
         or args.sandbox_project_status is not None
         or args.sandbox_create_milestone is not None
         or args.sandbox_milestone_status is not None
+        or args.sandbox_list_resources
+        or args.sandbox_create_resource is not None
+        or args.sandbox_adjust_resource is not None
+        or args.sandbox_reserve_resource is not None
+        or args.sandbox_release_reservation is not None
+        or args.sandbox_consume_reservation is not None
         or args.sandbox_step_hours is not None
         or args.sandbox_step_days is not None
     )
@@ -122,6 +140,46 @@ def main() -> int:
                     milestone_id,
                     status,
                     reason=args.reason,
+                )
+            elif args.sandbox_list_resources:
+                result = {"resources": company.list_resources()}
+            elif args.sandbox_create_resource is not None:
+                organization_id, name = args.sandbox_create_resource
+                result = company.create_resource(
+                    organization_id,
+                    name,
+                    args.resource_category,
+                    args.resource_unit,
+                    quantity=args.resource_quantity,
+                    reorder_level=args.resource_reorder_level,
+                    description=args.description,
+                )
+            elif args.sandbox_adjust_resource is not None:
+                resource_id, delta_text = args.sandbox_adjust_resource
+                result = company.adjust_resource_stock(
+                    resource_id,
+                    int(delta_text),
+                    args.resource_reason,
+                )
+            elif args.sandbox_reserve_resource is not None:
+                resource_id, quantity_text = args.sandbox_reserve_resource
+                result = company.reserve_resource(
+                    resource_id,
+                    int(quantity_text),
+                    project_id=args.project_id,
+                    reason=args.resource_reason,
+                )
+            elif args.sandbox_release_reservation is not None:
+                result = company.release_resource_reservation(
+                    args.sandbox_release_reservation,
+                    args.quantity,
+                    args.resource_reason,
+                )
+            elif args.sandbox_consume_reservation is not None:
+                result = company.consume_resource_reservation(
+                    args.sandbox_consume_reservation,
+                    args.quantity,
+                    reason=args.resource_reason,
                 )
             elif args.sandbox_create_work_item is not None:
                 organization_id, title = args.sandbox_create_work_item
