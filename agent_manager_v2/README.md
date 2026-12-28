@@ -63,8 +63,9 @@ The domain write platform is implemented as a gated foundation. It supports plan
 - `domain_write_service.py`: coordinates authorization, planning, validation, idempotency and the single-commit adapter.
 - `backup_restore.py`: builds checksummed text snapshots and restores only into an empty destination.
 - `tests/test_domain_write_platform.py` and `tests/test_atomic_employment.py`: test planner, authorization, GitHub adapter, atomic hiring, manager-confirmed employment start, cross-register consistency and disabled-by-default writes with fake transports.
-- `platform_audit.py`: read-only cross-domain audit of module states, registry counts, required policy files and global safety invariants.
-- `tests/test_platform_audit.py` and `tests/test_domain_commands.py`: test platform safety checks and recruitment proposal transitions.
+- `economy_ledger.py`: read-only double-entry SRT ledger validator; it enforces balanced transactions, chronological non-negative balances, linked exact reversals, closed-account rules and no ordinary SRT issuance.
+- `platform_audit.py`: read-only cross-domain audit of module states, registry counts, required policy files, economy ledger structure and global safety invariants.
+- `tests/test_platform_audit.py`, `tests/test_domain_commands.py` and `tests/test_economy_ledger.py`: test platform safety checks, recruitment proposal transitions and the double-entry ledger invariants.
 
 The Tkinter Control Center now includes a **Rejestry i operacje** tab with a cross-domain module dashboard, registry counters, safety-invariant audit, optional GitHub snapshot validation and a read-only employment overview comparing Society and HR status, organization, role and planned start date. The CLI also supports `python -m agent_manager_v2 --platform-audit`. `platform_audit.py` is read-only and reports Core, Organizations, Society/HR, Recruitment, Government, Economy, Banking, Politics, Communication, Shared Memory and Audit. It fails the audit if required global safety invariants are changed. The GUI does not expose a write action; the employment overview is informational and does not confirm a start date. The service is always created with `writes_enabled=False` and an empty trusted-grant set; a successful read does not authorize or perform a write.
 
