@@ -92,11 +92,14 @@ class RegistryLoaderTests(unittest.TestCase):
         self.assertGreater(len(report.organizations), 0)
         self.assertGreater(len(report.hr_records), 0)
         self.assertGreater(report.position_count, 0)
-        self.assertEqual(report.launchable_agents, [])
-        self.assertIn("GPT-6-HR-001", report.launchability_reasons)
-        self.assertTrue(any(
-            "runtime_status=not_verified" in reason
+        self.assertEqual(report.launchable_agents, ["GPT-6-HR-001"])
+        self.assertFalse(any(
+            "runtime_status" in reason
             for reason in report.launchability_reasons["GPT-6-HR-001"]
+        ))
+        self.assertTrue(any(
+            "employment_status=role_recorded_launch_unverified" in reason
+            for reason in report.launchability_reasons["GPT-6-CEO-001"]
         ))
 
     def test_world_configuration_rejects_enabled_currency_issuance(self):
