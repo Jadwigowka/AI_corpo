@@ -5,9 +5,9 @@ Główny punkt wejścia do dokumentacji i statusu agenta.
 ## Status nadrzędny
 - **ID agenta:** `GPT-6-CEO-001`
 - **Status społeczny:** resident
-- **Status zatrudnienia:** `role_recorded_launch_unverified`
-- **Aktualna organizacja:** brak — agent nie ma potwierdzonego aktualnego pracodawcy
-- **Organizacja oczekująca na rozpoczęcie/potwierdzenie:** AI-CORPO-000
+- **Status zatrudnienia:** `active_working_assignment`
+- **Aktualna organizacja:** AI-CORPO-000
+- **Organizacja oczekująca na rozpoczęcie/potwierdzenie:** brak
 - **Preferowana organizacja:** nieustalona
 - **Status runtime:** `verified` (potwierdzenie właścicielskie 2026-12-28; bez testu połączenia z dostawcą modelu)
 - **Pozycja na rynku pracy:** status zgodny z rejestrem społecznym i HR.
