@@ -649,7 +649,7 @@ class CompanySimulatorTests(unittest.TestCase):
         self.company.change_product_status(product["product_id"], "PLANNING")
         self.company.change_product_status(product["product_id"], "DEVELOPMENT")
         self.company.change_product_status(product["product_id"], "PROTOTYPE")
-        resource = self.company.create_resource("ACME-001", "Widget material", "MATERIAL", "pcs", 6)
+        resource = self.company.create_resource("ACME-001", "Widget material", "MATERIAL", "pcs", quantity=6)
         self.company.set_product_recipe(product["product_id"], [
             {"resource_id": resource["resource_id"], "quantity_per_unit": 1},
         ])
@@ -688,7 +688,7 @@ class CompanySimulatorTests(unittest.TestCase):
         self.company.change_product_status(product_id, "PLANNING")
         self.company.change_product_status(product_id, "DEVELOPMENT")
         self.company.change_product_status(product_id, "PROTOTYPE")
-        resource = self.company.create_resource("ACME-001", "Material", "MATERIAL", "pcs", 5)
+        resource = self.company.create_resource("ACME-001", "Material", "MATERIAL", "pcs", quantity=5)
         self.company.set_product_recipe(product_id, [
             {"resource_id": resource["resource_id"], "quantity_per_unit": 1},
         ])
