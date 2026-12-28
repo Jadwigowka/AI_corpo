@@ -12,10 +12,18 @@ LocalDocumentCache oblicza SHA-256 współdzielonych dokumentów organizacji. Je
 
 Cache obejmuje wyłącznie dokumenty współdzielone. Prywatne pamięci agentów nie są zapisywane do tego cache.
 
-## Ograniczanie kontekstu
+## Wyszukiwanie fragmentów dokumentów
 
-- Do modelu trafia maksymalnie 8 ostatnich wiadomości historii; starsze wpisy są skracane i wyraźnie oznaczone jako wcześniejszy kontekst.
-- Dokumenty organizacji są przekształcane do ograniczonych wyciągów z nagłówków i ważnych reguł. Wyciąg informuje model, że nie zawiera całego pliku.
+- Dokumenty współdzielone są dzielone na krótkie fragmenty z zachowaniem nagłówków.
+- SHA-256 każdego źródła sprawdza, czy lokalny indeks fragmentów nadal odpowiada aktualnej wersji dokumentu. Zmieniony plik powoduje przebudowę indeksu.
+- Przed wywołaniem modelu manager wykonuje lokalne wyszukiwanie leksykalne BM25 na podstawie zadania, stanowiska, działu, wiadomości i najnowszej historii.
+- Do promptu trafia ograniczona liczba najlepiej dopasowanych fragmentów, a identyczne fragmenty z kilku dokumentów są wysyłane tylko raz. Model otrzymuje tekst i ścieżkę źródłową, nigdy sam hash jako zamiennik treści.
+- Fragmenty pominiętych dokumentów nie są automatycznie dostępne modelowi w tym samym żądaniu. Jeżeli wymagana informacja nie znalazła się w wybranych fragmentach, trzeba ją wyszukać ponownie lub zwiększyć limit kontekstu.
+- Indeks obejmuje wyłącznie dokumenty organizacyjne. Pamięci osobiste są dodawane osobno do promptu danego agenta i nigdy nie trafiają do wspólnego indeksu ani cache.
+- Limit wspólnego kontekstu wynosi do 6000 znaków w cyklu i 5000 znaków w czacie ręcznym; historia nadal zachowuje 8 ostatnich wiadomości.
+
+## Pozostałe ograniczenia kontekstu
+
 - Tablica cykli jest ograniczona do około 6000 znaków.
 - Kontekst repozytorium cykli obejmuje symulator i kilka plików architektury, a nie cały kod i dokumentację repozytorium.
 - Adapter GitHub buforuje niezmieniony kontekst na czas pracy procesu, nadal sprawdzając aktualny SHA gałęzi.
