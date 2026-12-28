@@ -48,6 +48,12 @@ def main() -> int:
     modes.add_argument("--sandbox-list-products", action="store_true", help="List sandbox products and services")
     modes.add_argument("--sandbox-create-product", nargs=2, metavar=("ORG_ID", "NAME"), help="Create a product or service record")
     modes.add_argument("--sandbox-product-status", nargs=2, metavar=("PRODUCT_ID", "STATUS"), help="Change product lifecycle status")
+    modes.add_argument("--sandbox-set-product-recipe", nargs=2, metavar=("PRODUCT_ID", "COMPONENTS_JSON"), help="Set product recipe from a JSON array")
+    modes.add_argument("--sandbox-list-production-orders", action="store_true", help="List sandbox production orders")
+    modes.add_argument("--sandbox-create-production-order", nargs=2, metavar=("PRODUCT_ID", "QUANTITY"), help="Create a material-reserved production order")
+    modes.add_argument("--sandbox-start-production-order", metavar="ORDER_ID", help="Start a reserved production order")
+    modes.add_argument("--sandbox-complete-production-order", metavar="ORDER_ID", help="Complete production and consume reserved materials")
+    modes.add_argument("--sandbox-cancel-production-order", metavar="ORDER_ID", help="Cancel production and release material reservations")
     parser.add_argument("--sandbox", action="store_true", help="Use isolated sandbox database")
     parser.add_argument("--department", default="General", help="Department for a new work item")
     parser.add_argument("--project-id", default=None, help="Optional project link for a new work item")
@@ -92,6 +98,12 @@ def main() -> int:
         or args.sandbox_list_products
         or args.sandbox_create_product is not None
         or args.sandbox_product_status is not None
+        or args.sandbox_set_product_recipe is not None
+        or args.sandbox_list_production_orders
+        or args.sandbox_create_production_order is not None
+        or args.sandbox_start_production_order is not None
+        or args.sandbox_complete_production_order is not None
+        or args.sandbox_cancel_production_order is not None
         or args.sandbox_step_hours is not None
         or args.sandbox_step_days is not None
     )
@@ -166,6 +178,35 @@ def main() -> int:
                     product_id,
                     status,
                     release_note=args.release_note,
+                )
+            elif args.sandbox_set_product_recipe is not None:
+                product_id, components_json = args.sandbox_set_product_recipe
+                try:
+                    components = json.loads(components_json)
+                except json.JSONDecodeError as exc:
+                    raise SimulationError(f"Invalid recipe JSON: {exc}") from exc
+                result = company.set_product_recipe(product_id, components)
+            elif args.sandbox_list_production_orders:
+                result = {"production_orders": company.list_production_orders()}
+            elif args.sandbox_create_production_order is not None:
+                product_id, quantity_text = args.sandbox_create_production_order
+                result = company.create_production_order(
+                    product_id,
+                    int(quantity_text),
+                    project_id=args.project_id,
+                    reason=args.resource_reason,
+                )
+            elif args.sandbox_start_production_order is not None:
+                result = company.start_production_order(args.sandbox_start_production_order)
+            elif args.sandbox_complete_production_order is not None:
+                result = company.complete_production_order(
+                    args.sandbox_complete_production_order,
+                    result_note=args.result,
+                )
+            elif args.sandbox_cancel_production_order is not None:
+                result = company.cancel_production_order(
+                    args.sandbox_cancel_production_order,
+                    args.reason,
                 )
             elif args.sandbox_list_resources:
                 result = {"resources": company.list_resources()}
