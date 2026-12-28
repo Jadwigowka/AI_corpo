@@ -31,6 +31,8 @@ class CompanySimulator:
             "projects": {},
             "milestones": {},
             "products": {},
+            "product_recipes": {},
+            "production_orders": {},
             "resources": {},
             "reservations": {},
             "resource_movements": [],
@@ -70,7 +72,88 @@ class CompanySimulator:
                     })
             elif event_type == "company.product_created":
                 product = deepcopy(payload["product"])
+                product.setdefault("stock_quantity", 0)
                 state["products"][product["product_id"]] = product
+            elif event_type == "company.product_recipe_set":
+                recipe = deepcopy(payload["recipe"])
+                state["product_recipes"][recipe["product_id"]] = recipe
+                product = state["products"].get(recipe["product_id"])
+                if product is not None:
+                    product["recipe_version"] = recipe["version"]
+                    product["updated_at"] = event["occurred_at"]
+            elif event_type == "company.production_order_created":
+                order = deepcopy(payload["order"])
+                state["production_orders"][order["production_order_id"]] = order
+                for allocation in order["allocations"]:
+                    reservation = deepcopy(allocation["reservation"])
+                    state["reservations"][reservation["reservation_id"]] = reservation
+                    resource = state["resources"].get(reservation["resource_id"])
+                    if resource is not None:
+                        resource["reserved"] += reservation["remaining"]
+                        resource["updated_at"] = event["occurred_at"]
+                    state["resource_movements"].append({
+                        "movement_id": event["event_id"],
+                        "resource_id": reservation["resource_id"],
+                        "reservation_id": reservation["reservation_id"],
+                        "movement_type": "RESERVED_FOR_PRODUCTION",
+                        "quantity": reservation["remaining"],
+                        "production_order_id": order["production_order_id"],
+                        "at": event["occurred_at"],
+                    })
+            elif event_type in {"company.production_order_started", "company.production_order_cancelled", "company.production_order_completed"}:
+                order = state["production_orders"].get(payload["production_order_id"])
+                if order is not None:
+                    if event_type == "company.production_order_started":
+                        order["status"] = "IN_PROGRESS"
+                        order["started_at"] = event["occurred_at"]
+                    elif event_type == "company.production_order_cancelled":
+                        order["status"] = "CANCELLED"
+                        order["cancelled_at"] = event["occurred_at"]
+                        order["cancel_reason"] = payload.get("reason", "")
+                    else:
+                        order["status"] = "COMPLETED"
+                        order["completed_at"] = event["occurred_at"]
+                        order["result_note"] = payload.get("result_note", "")
+                        product = state["products"].get(order["product_id"])
+                        if product is not None:
+                            product["stock_quantity"] = product.get("stock_quantity", 0) + order["quantity"]
+                            product["updated_at"] = event["occurred_at"]
+                    order["updated_at"] = event["occurred_at"]
+                    order.setdefault("history", []).append({
+                        "status": order["status"],
+                        "at": event["occurred_at"],
+                        "actor_id": payload.get("actor_id", "SYSTEM"),
+                    })
+                    for allocation in order["allocations"]:
+                        reservation = state["reservations"].get(allocation["reservation_id"])
+                        if reservation is None or reservation["remaining"] <= 0:
+                            continue
+                        resource = state["resources"].get(reservation["resource_id"])
+                        amount = reservation["remaining"]
+                        reservation["remaining"] = 0
+                        reservation["status"] = (
+                            "CONSUMED" if event_type == "company.production_order_completed"
+                            else "RELEASED"
+                        )
+                        reservation["updated_at"] = event["occurred_at"]
+                        if resource is not None:
+                            resource["reserved"] -= amount
+                            if event_type == "company.production_order_completed":
+                                resource["quantity"] -= amount
+                            resource["updated_at"] = event["occurred_at"]
+                        state["resource_movements"].append({
+                            "movement_id": event["event_id"],
+                            "resource_id": reservation["resource_id"],
+                            "reservation_id": reservation["reservation_id"],
+                            "movement_type": (
+                                "CONSUMED_FOR_PRODUCTION"
+                                if event_type == "company.production_order_completed"
+                                else "RELEASED_FROM_PRODUCTION"
+                            ),
+                            "quantity": amount,
+                            "production_order_id": order["production_order_id"],
+                            "at": event["occurred_at"],
+                        })
             elif event_type == "company.product_status_changed":
                 product = state["products"].get(payload["product_id"])
                 if product is not None:
@@ -307,6 +390,8 @@ class CompanySimulator:
             "project_id": project_id,
             "status": "IDEA",
             "version": "0.1.0",
+            "stock_quantity": 0,
+            "recipe_version": 0,
             "created_by": created_by,
             "created_at": now,
             "updated_at": now,
@@ -352,6 +437,255 @@ class CompanySimulator:
             },
         )
         return deepcopy(self._get_product(product_id))
+
+    PRODUCTION_ORDER_STATUSES = {"RESERVED", "IN_PROGRESS", "COMPLETED", "CANCELLED"}
+
+    def get_product_recipe(self, product_id: str) -> dict[str, Any] | None:
+        self._get_product(product_id)
+        recipe = self._project_work_state()["product_recipes"].get(product_id)
+        return deepcopy(recipe) if recipe is not None else None
+
+    def set_product_recipe(
+        self,
+        product_id: str,
+        components: list[dict[str, Any]],
+        *,
+        actor_id: str = "OWNER",
+    ) -> dict[str, Any]:
+        product = self._get_product(product_id)
+        if product["product_type"] != "PHYSICAL_PRODUCT":
+            raise SimulationError("Production recipes are currently limited to physical products.")
+        if not isinstance(components, list) or not 1 <= len(components) <= 50:
+            raise SimulationError("A production recipe must contain 1–50 components.")
+        normalized = []
+        seen_resources: set[str] = set()
+        for component in components:
+            if not isinstance(component, dict):
+                raise SimulationError("Each recipe component must be an object.")
+            resource_id = component.get("resource_id")
+            quantity = component.get("quantity_per_unit")
+            if not isinstance(resource_id, str) or not resource_id.strip():
+                raise SimulationError("Each recipe component requires a resource_id.")
+            if type(quantity) is not int or quantity <= 0:
+                raise SimulationError("Recipe quantity_per_unit must be a positive integer.")
+            if resource_id in seen_resources:
+                raise SimulationError(f"Duplicate resource in recipe: {resource_id}")
+            seen_resources.add(resource_id)
+            resource = self._get_resource(resource_id)
+            if resource["organization_id"] != product["organization_id"]:
+                raise SimulationError("Product and recipe resources must belong to the same organization.")
+            normalized.append({
+                "resource_id": resource_id,
+                "resource_name": resource["name"],
+                "unit": resource["unit"],
+                "quantity_per_unit": quantity,
+            })
+
+        active_orders = [
+            order for order in self._project_work_state()["production_orders"].values()
+            if order["product_id"] == product_id
+            and order["status"] in {"RESERVED", "IN_PROGRESS"}
+        ]
+        if active_orders:
+            raise SimulationError("Cannot change a recipe while production orders are active.")
+        existing = self.get_product_recipe(product_id)
+        version = int(existing["version"]) + 1 if existing else 1
+        recipe = {
+            "product_id": product_id,
+            "organization_id": product["organization_id"],
+            "version": version,
+            "components": normalized,
+            "updated_at": utc_iso(self.engine.simulation_time),
+            "updated_by": actor_id,
+        }
+        self.engine.record_domain_event("company.product_recipe_set", {"recipe": recipe})
+        return deepcopy(self.get_product_recipe(product_id))
+
+    def list_production_orders(
+        self,
+        organization_id: str | None = None,
+        product_id: str | None = None,
+        status: str | None = None,
+    ) -> list[dict[str, Any]]:
+        orders = self._project_work_state()["production_orders"].values()
+        results = []
+        for order in orders:
+            if organization_id and order["organization_id"] != organization_id:
+                continue
+            if product_id and order["product_id"] != product_id:
+                continue
+            if status and order["status"] != status:
+                continue
+            results.append(deepcopy(order))
+        return sorted(
+            results,
+            key=lambda order: (order["created_at"], order["production_order_id"]),
+        )
+
+    def _get_production_order(self, production_order_id: str) -> dict[str, Any]:
+        order = self._project_work_state()["production_orders"].get(production_order_id)
+        if order is None:
+            raise SimulationError(f"Unknown production order: {production_order_id}")
+        return order
+
+    def create_production_order(
+        self,
+        product_id: str,
+        quantity: int,
+        *,
+        project_id: str | None = None,
+        created_by: str = "OWNER",
+        reason: str = "",
+    ) -> dict[str, Any]:
+        product = self._get_product(product_id)
+        if product["product_type"] != "PHYSICAL_PRODUCT":
+            raise SimulationError("Production orders are currently limited to physical products.")
+        if product["status"] not in {"PROTOTYPE", "AVAILABLE"}:
+            raise SimulationError("A product must be in PROTOTYPE or AVAILABLE status before production.")
+        if type(quantity) is not int or quantity <= 0:
+            raise SimulationError("Production quantity must be a positive integer.")
+        if project_id:
+            project = self._get_project(project_id)
+            if project["organization_id"] != product["organization_id"]:
+                raise SimulationError("Production project and product must belong to the same organization.")
+            if project["status"] != "ACTIVE":
+                raise SimulationError("Production can be linked only to an ACTIVE project.")
+        recipe = self.get_product_recipe(product_id)
+        if recipe is None:
+            raise SimulationError("A product recipe must be configured before production.")
+
+        allocations = []
+        for component in recipe["components"]:
+            resource = self._get_resource(component["resource_id"])
+            required = component["quantity_per_unit"] * quantity
+            if resource["available"] < required:
+                raise SimulationError(
+                    f"Insufficient {resource['name']}: {resource['available']} {resource['unit']} available, "
+                    f"{required} required."
+                )
+            reservation_id = f"reservation-{uuid.uuid4().hex[:16]}"
+            allocations.append({
+                "resource_id": resource["resource_id"],
+                "resource_name": resource["name"],
+                "unit": resource["unit"],
+                "quantity": required,
+                "reservation_id": reservation_id,
+                "reservation": {
+                    "reservation_id": reservation_id,
+                    "organization_id": product["organization_id"],
+                    "resource_id": resource["resource_id"],
+                    "project_id": project_id,
+                    "production_order_id": None,
+                    "quantity": required,
+                    "remaining": required,
+                    "status": "RESERVED",
+                    "reason": f"Production of {product['name']}: {reason}".strip(),
+                    "created_by": created_by,
+                    "created_at": utc_iso(self.engine.simulation_time),
+                    "updated_at": utc_iso(self.engine.simulation_time),
+                },
+            })
+
+        production_order_id = f"production-{uuid.uuid4().hex[:16]}"
+        for allocation in allocations:
+            allocation["reservation"]["production_order_id"] = production_order_id
+        now = utc_iso(self.engine.simulation_time)
+        order = {
+            "production_order_id": production_order_id,
+            "organization_id": product["organization_id"],
+            "product_id": product_id,
+            "product_name": product["name"],
+            "quantity": quantity,
+            "status": "RESERVED",
+            "recipe_version": recipe["version"],
+            "project_id": project_id,
+            "allocations": allocations,
+            "reason": reason.strip(),
+            "created_by": created_by,
+            "created_at": now,
+            "updated_at": now,
+            "history": [{"status": "RESERVED", "at": now, "actor_id": created_by}],
+        }
+        self.engine.record_domain_event(
+            "company.production_order_created",
+            {"order": order},
+        )
+        return deepcopy(self._get_production_order(production_order_id))
+
+    def start_production_order(
+        self,
+        production_order_id: str,
+        *,
+        actor_id: str = "OWNER",
+    ) -> dict[str, Any]:
+        order = self._get_production_order(production_order_id)
+        if order["status"] != "RESERVED":
+            raise SimulationError("Only a RESERVED production order can be started.")
+        if order.get("project_id"):
+            project = self._get_project(order["project_id"])
+            if project["status"] != "ACTIVE":
+                raise SimulationError("The linked project must remain ACTIVE during production.")
+        for allocation in order["allocations"]:
+            reservation = self._get_reservation(allocation["reservation_id"])
+            if reservation["remaining"] != allocation["quantity"]:
+                raise SimulationError("Production reservation is no longer intact.")
+        self.engine.record_domain_event(
+            "company.production_order_started",
+            {"production_order_id": production_order_id, "actor_id": actor_id},
+        )
+        return deepcopy(self._get_production_order(production_order_id))
+
+    def complete_production_order(
+        self,
+        production_order_id: str,
+        *,
+        actor_id: str = "OWNER",
+        result_note: str = "",
+    ) -> dict[str, Any]:
+        order = self._get_production_order(production_order_id)
+        if order["status"] != "IN_PROGRESS":
+            raise SimulationError("Only an IN_PROGRESS production order can be completed.")
+        product = self._get_product(order["product_id"])
+        if product["status"] not in {"PROTOTYPE", "AVAILABLE"}:
+            raise SimulationError("Product is no longer in a production-enabled status.")
+        for allocation in order["allocations"]:
+            reservation = self._get_reservation(allocation["reservation_id"])
+            resource = self._get_resource(allocation["resource_id"])
+            if reservation["remaining"] != allocation["quantity"]:
+                raise SimulationError("Production reservation is no longer intact.")
+            if resource["reserved"] < allocation["quantity"] or resource["quantity"] < allocation["quantity"]:
+                raise SimulationError("Reserved production resources are no longer available.")
+        self.engine.record_domain_event(
+            "company.production_order_completed",
+            {
+                "production_order_id": production_order_id,
+                "actor_id": actor_id,
+                "result_note": result_note.strip(),
+            },
+        )
+        return deepcopy(self._get_production_order(production_order_id))
+
+    def cancel_production_order(
+        self,
+        production_order_id: str,
+        reason: str,
+        *,
+        actor_id: str = "OWNER",
+    ) -> dict[str, Any]:
+        order = self._get_production_order(production_order_id)
+        if order["status"] not in {"RESERVED", "IN_PROGRESS"}:
+            raise SimulationError("Only reserved or in-progress production can be cancelled.")
+        if not isinstance(reason, str) or not 4 <= len(reason.strip()) <= 1000:
+            raise SimulationError("Production cancellation requires a 4–1000 character reason.")
+        self.engine.record_domain_event(
+            "company.production_order_cancelled",
+            {
+                "production_order_id": production_order_id,
+                "actor_id": actor_id,
+                "reason": reason.strip(),
+            },
+        )
+        return deepcopy(self._get_production_order(production_order_id))
 
     RESOURCE_CATEGORIES = {
         "HARDWARE", "SOFTWARE_LICENSE", "MATERIAL", "FACILITY", "OTHER"
