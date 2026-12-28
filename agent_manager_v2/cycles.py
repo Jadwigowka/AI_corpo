@@ -126,6 +126,7 @@ class CycleRunner:
                         "Maximum 5 files and 250 KB total. A commit is complete only after manager confirmation.\n"
                         f"BOARD:\n{board}\nREPOSITORY CONTEXT:\n{repository_context}"
                     )
+                    hr = self.report.hr_records.get(agent.get("hr_employee_id", ""), {})
                     history = self._load_history(agent_id)
                     task = {
                         "role": "user",
@@ -134,7 +135,7 @@ class CycleRunner:
                     answer, model = self.client.complete(
                         [{"role": "system", "content": system}, *history[-MAX_CYCLE_HISTORY:], task],
                         employee_id=agent_id,
-                        department=agent.get("department"),
+                        department=hr.get("department"),
                     )
                     status_text = answer
                     if CHANGE_MARKER in answer:
@@ -150,7 +151,7 @@ class CycleRunner:
                     history.extend([task, {"role": "assistant", "content": status_text}])
                     self._save_history(agent_id, history)
                     self._write_report(agent_id, status_text, model)
-                    self._board_append(agent_id, agent.get("role", ""), status_text)
+                    self._board_append(agent_id, hr.get("role", ""), status_text)
                     self.on_event("agent", agent_id, f"Cycle complete ({model}).")
                 except (CycleError, RuntimeGateError, ProviderError, GitHubAdapterError, OSError, ValueError) as exc:
                     self.on_event("error", agent_id, str(exc))
