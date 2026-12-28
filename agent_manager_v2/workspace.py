@@ -58,12 +58,14 @@ class AgentManagerWorkspace:
         ttk.Label(config, text="Department").grid(row=0, column=2, sticky="w")
         self.department = tk.StringVar(value=self.departments[0] if self.departments else "")
         ttk.Combobox(config, textvariable=self.department, values=self.departments, state="readonly", width=22).grid(row=1, column=2, padx=(0, 8))
+        actions = ttk.Frame(config)
+        actions.grid(row=1, column=3, sticky="w")
         for label, command in (
             ("Set default", self._set_default), ("Apply to department", self._set_department),
             ("Apply to selected", self._set_selected), ("Clear department override", self._clear_department),
             ("Clear selected overrides", self._clear_selected),
         ):
-            ttk.Button(config, text=label, command=command).grid(row=1, column=3+len(config.winfo_children()), padx=2)
+            ttk.Button(actions, text=label, command=command).pack(side="left", padx=2)
 
         frame = ttk.LabelFrame(self.control_tab, text="Registered agents — select one or more", padding=6)
         frame.pack(fill="both", expand=True, pady=8)
@@ -196,6 +198,16 @@ class AgentManagerWorkspace:
         window.geometry("850x650")
         history = []
         chat_id = self.chats.new_chat_id()
+        chat_store = self.chats.store
+        existing = chat_store.list(agent_id)
+        chat_values = [f'{item["title"]} [{item["chat_id"][:8]}]' for item in existing]
+        chat_map = {label: item["chat_id"] for label, item in zip(chat_values, existing)}
+        chat_var = tk.StringVar(value=chat_values[0] if chat_values else "New chat")
+        session_bar = ttk.Frame(window, padding=8)
+        session_bar.pack(fill="x")
+        ttk.Label(session_bar, text="Conversation").pack(side="left")
+        session_box = ttk.Combobox(session_bar, textvariable=chat_var, values=chat_values or ["New chat"], state="readonly", width=48)
+        session_box.pack(side="left", padx=6)
         transcript = tk.Text(window, wrap="word", state="disabled")
         transcript.pack(fill="both", expand=True, padx=8, pady=8)
         composer = ttk.Frame(window, padding=8)
@@ -210,6 +222,22 @@ class AgentManagerWorkspace:
                 transcript.insert(tk.END, ("You" if item["role"] == "user" else agent_id) + ":\n" + item["content"] + "\n\n")
             transcript.configure(state="disabled")
             transcript.see(tk.END)
+        def select_session(_event=None):
+            nonlocal chat_id, history
+            selected = chat_map.get(chat_var.get())
+            if selected:
+                chat_id = selected
+                history = chat_store.load(agent_id, chat_id)
+            else:
+                chat_id = self.chats.new_chat_id()
+                history = []
+            render()
+        def new_session():
+            nonlocal chat_id, history
+            chat_id = self.chats.new_chat_id()
+            history = []
+            chat_var.set("New chat")
+            render()
         def send():
             nonlocal history
             prompt = message.get().strip()
@@ -221,13 +249,25 @@ class AgentManagerWorkspace:
                 history, model = self.chats.reply(agent_id, chat_id, prompt)
                 render()
                 self._log(f"Manual chat {agent_id}: {model}")
+                refreshed = chat_store.list(agent_id)
+                new_values = [f'{item["title"]} [{item["chat_id"][:8]}]' for item in refreshed]
+                chat_map.clear()
+                chat_map.update({label: item["chat_id"] for label, item in zip(new_values, refreshed)})
+                session_box.configure(values=new_values)
+                if chat_id in chat_map.values():
+                    chat_var.set(next(label for label, value in chat_map.items() if value == chat_id))
             except SessionError as exc:
                 messagebox.showerror("Chat unavailable", str(exc), parent=window)
             finally:
                 send_button.configure(state="normal")
+        session_box.bind("<<ComboboxSelected>>", select_session)
+        ttk.Button(composer, text="New chat", command=new_session).pack(side="left", padx=6)
         send_button = ttk.Button(composer, text="Send", command=send)
         send_button.pack(side="right", padx=6)
         entry.bind("<Return>", lambda _e: send())
+        if existing:
+            select_session()
+        render()
         entry.focus_set()
 
     def _event(self, kind, agent_id, message):
