@@ -137,6 +137,10 @@ class AgentManagerWorkspace:
             self.tree.heading(col, text=label)
             self.tree.column(col, width=width, anchor="w")
         self.tree.pack(fill="both", expand=True)
+        self.checkbox_selected: set[str] = set()
+        self.checkbox_mode = False
+        self.checkbox_labels: dict[str, str] = {}
+        self.tree.bind("<Button-1>", self._on_tree_checkbox_click, add="+")
 
         controls = ttk.LabelFrame(self.control_tab, text="Autonomous cycles — explicit start only", padding=8)
         controls.pack(fill="x")
@@ -976,6 +980,54 @@ class AgentManagerWorkspace:
             if self.tree.exists(role_node) and not self.tree.get_children(role_node):
                 self.tree.delete(role_node)
 
+    def _on_tree_checkbox_click(self, event):
+        """Toggle a checkbox on an agent or an organizational group."""
+        if self.tree.identify_region(event.x, event.y) != "tree":
+            return
+        if self.tree.identify_element(event.x, event.y) == "Treeitem.indicator":
+            return
+        item = self.tree.identify_row(event.y)
+        if not item:
+            return
+        self.checkbox_mode = True
+        affected = self._checkbox_agent_ids(item)
+        if not affected:
+            return
+        if all(agent_id in self.checkbox_selected for agent_id in affected):
+            self.checkbox_selected.difference_update(affected)
+        else:
+            self.checkbox_selected.update(affected)
+        self._refresh_checkbox_labels()
+        return "break"
+
+    def _checkbox_agent_ids(self, item):
+        """Return all agent IDs below a tree item, including the item itself."""
+        if item in self.agents:
+            return [item]
+        result = []
+        pending = list(self.tree.get_children(item))
+        while pending:
+            child = pending.pop()
+            if child in self.agents:
+                result.append(child)
+            else:
+                pending.extend(self.tree.get_children(child))
+        return result
+
+    def _refresh_checkbox_labels(self):
+        """Render checked, unchecked and partially checked states in the tree."""
+        for item, label in list(self.checkbox_labels.items()):
+            if not self.tree.exists(item):
+                self.checkbox_labels.pop(item, None)
+                continue
+            agent_ids = self._checkbox_agent_ids(item)
+            if not agent_ids:
+                mark = "☐"
+            else:
+                checked = sum(agent_id in self.checkbox_selected for agent_id in agent_ids)
+                mark = "☑" if checked == len(agent_ids) else ("◩" if checked else "☐")
+            self.tree.item(item, text=f"{mark} {label}")
+
     def _insert_agent_row(self, parent_id, row):
         agent_id = row["agent_id"]
         hr = self.report.hr_records.get(row.get("hr_employee_id", "").strip(), {})
@@ -1090,6 +1142,7 @@ class AgentManagerWorkspace:
             self.root.after(5000, self._poll_registry_sources)
 
     def _refresh(self):
+        self.checkbox_labels = {}
         for item in self.tree.get_children():
             self.tree.delete(item)
 
@@ -1249,6 +1302,26 @@ class AgentManagerWorkspace:
             text="Ministerstwa — struktura do zaprojektowania",
             values=("", "", "", "", "", "", "", "", ""), open=False,
         )
+
+        # Tests and legacy callers may construct the workspace without __init__.
+        if not hasattr(self, "checkbox_selected"):
+            self.checkbox_selected = set()
+        if not hasattr(self, "checkbox_mode"):
+            self.checkbox_mode = False
+        # Older tests and lightweight callers may supply only a tree/report stub.
+        # In that case there is no validated agent index to reconcile checkbox IDs against.
+        if hasattr(self, "agents"):
+            # Preserve only IDs that still exist after a validated registry refresh.
+            self.checkbox_selected.intersection_update(self.agents)
+            self.checkbox_labels = {}
+            pending = list(self.tree.get_children())
+            while pending:
+                item = pending.pop()
+                self.checkbox_labels[item] = self.tree.item(item, "text")
+                pending.extend(self.tree.get_children(item))
+            self._refresh_checkbox_labels()
+        else:
+            self.checkbox_labels = {}
         for unit_id, label in (
             ("parliament", "Parlament"),
             ("courts", "Sądy"),
@@ -1263,18 +1336,27 @@ class AgentManagerWorkspace:
         return candidate_job_interest(row)
 
     def _selected(self):
+        if self.checkbox_mode:
+            return [
+                agent_id for agent_id in self.checkbox_selected
+                if agent_id in self.agents
+                and self.agents[agent_id].get("employment_status", "").strip() != "unemployed"
+            ]
         return [item for item in self.tree.selection() if item in self.agents]
 
     def _selected_candidates(self):
-        """Expand selected unemployed group nodes into candidate agent IDs."""
-        selected_ids = []
-        for item in self.tree.selection():
-            if item in self.agents:
-                if self.agents[item].get("employment_status", "").strip() == "unemployed":
-                    selected_ids.append(item)
-            else:
-                selected_ids.extend(getattr(self, "unemployed_group_agents", {}).get(item, []))
-        return list(dict.fromkeys(selected_ids))
+        """Return checked unemployed candidates, or legacy tree selection."""
+        if self.checkbox_mode:
+            selected_ids = self.checkbox_selected
+        else:
+            selected_ids = set()
+            for item in self.tree.selection():
+                selected_ids.update(self._checkbox_agent_ids(item))
+        return [
+            agent_id for agent_id in dict.fromkeys(selected_ids)
+            if agent_id in self.agents
+            and self.agents[agent_id].get("employment_status", "").strip() == "unemployed"
+        ]
 
     def _department_ids(self):
         department = self.department.get()
