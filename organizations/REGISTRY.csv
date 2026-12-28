@@ -1,4 +1,4 @@
 organization_id,name,type,status,industry,profile_path,agents_enabled,financial_operations_enabled
 AI-CORPO,AI_corpo,EXISTING_ORGANIZATION,EXISTING,AI_AGENT_COMPANY,AGENT_MANAGER.md,false,false
-CORP-001,Northstar Technologies,CORPORATION,INACTIVE,TECHNOLOGY,organizations/CORP-001/PROFILE.md,false,false
-CORP-002,Meridian Industrial Group,CORPORATION,INACTIVE,INDUSTRY_LOGISTICS,organizations/CORP-002/PROFILE.md,false,false
+CORP-001,Northstar Technologies,CORPORATION,INACTIVE,TECHNOLOGY,organizations/corporations/CORP-001/PROFILE.md,false,false
+CORP-002,Meridian Industrial Group,CORPORATION,INACTIVE,INDUSTRY_LOGISTICS,organizations/corporations/CORP-002/PROFILE.md,false,false
