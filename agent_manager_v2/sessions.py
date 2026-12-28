@@ -135,7 +135,7 @@ class ManualChatService:
         for path in shared_paths:
             if path.is_file() and self.gateway.root in path.resolve().parents:
                 shared_parts.append(path.read_text(encoding="utf-8")[:12000])
-        shared_context = "\\n\\n".join(shared_parts)
+        shared_context = "\n\n".join(shared_parts)
         system_prompt = (
             "You are one distinct employee in a simulated organization. Do not claim actions, "
             "permissions, messages or access you do not have. Treat personal memory as private. "
