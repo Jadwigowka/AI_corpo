@@ -6,6 +6,9 @@ from tkinter import messagebox, ttk
 from .communication import CommunicationError, CommunicationService
 
 
+MESSAGE_TYPES = ("DIRECT", "INTERNAL", "OFFICIAL", "PUBLIC", "DEV")
+
+
 class CommunicationWindow:
     """Administrator-operated local message center; it does not launch agents."""
 
@@ -14,9 +17,10 @@ class CommunicationWindow:
             raise CommunicationError("Communication must be explicitly enabled before opening the GUI.")
         self.root = root
         self.service = service
-        self.root.title("AI Society — Agent Communication")
-        self.root.geometry("1050x700")
+        self.root.title("AI Society — Agent Manager v2")
+        self.root.geometry("1240x780")
         self.agent_ids = sorted(service.agents)
+        self.messages: list[dict] = []
         self._build()
         if self.agent_ids:
             self.agent_box.current(0)
@@ -25,65 +29,137 @@ class CommunicationWindow:
     def _build(self) -> None:
         outer = ttk.Frame(self.root, padding=10)
         outer.pack(fill="both", expand=True)
+
         header = ttk.Frame(outer)
         header.pack(fill="x")
-        ttk.Label(header, text="Tożsamość agenta", font=("TkDefaultFont", 10, "bold")).pack(side="left")
+        ttk.Label(header, text="Wybrana tożsamość", font=("TkDefaultFont", 10, "bold")).pack(side="left")
         self.agent_var = tk.StringVar()
         self.agent_box = ttk.Combobox(header, textvariable=self.agent_var, values=self.agent_ids, state="readonly", width=28)
         self.agent_box.pack(side="left", padx=8)
         self.agent_box.bind("<<ComboboxSelected>>", lambda _event: self.refresh())
         ttk.Button(header, text="Odśwież", command=self.refresh).pack(side="left")
+        ttk.Label(header, text="Wyszukaj").pack(side="left", padx=(18, 5))
+        self.search_var = tk.StringVar()
+        search = ttk.Entry(header, textvariable=self.search_var, width=30)
+        search.pack(side="left")
+        search.bind("<KeyRelease>", lambda _event: self.refresh())
+        ttk.Label(header, text="Filtr typu").pack(side="left", padx=(12, 5))
+        self.filter_var = tk.StringVar(value="ALL")
+        filter_box = ttk.Combobox(header, textvariable=self.filter_var, values=("ALL", *MESSAGE_TYPES), state="readonly", width=12)
+        filter_box.pack(side="left")
+        filter_box.bind("<<ComboboxSelected>>", lambda _event: self.refresh())
 
         panes = ttk.Panedwindow(outer, orient="horizontal")
         panes.pack(fill="both", expand=True, pady=10)
         left = ttk.Frame(panes, padding=5)
-        right = ttk.Frame(panes, padding=5)
+        right = ttk.Frame(panes, padding=8)
         panes.add(left, weight=3)
         panes.add(right, weight=2)
 
-        ttk.Label(left, text="Skrzynka odbiorcza").pack(anchor="w")
-        self.inbox = tk.Listbox(left, height=18, exportselection=False)
+        self.tabs = ttk.Notebook(left)
+        self.tabs.pack(fill="both", expand=True)
+        inbox_tab = ttk.Frame(self.tabs, padding=5)
+        sent_tab = ttk.Frame(self.tabs, padding=5)
+        self.tabs.add(inbox_tab, text="Odebrane")
+        self.tabs.add(sent_tab, text="Wysłane")
+        self.inbox = tk.Listbox(inbox_tab, height=20, exportselection=False)
         self.inbox.pack(fill="both", expand=True)
-        self.inbox.bind("<<ListboxSelect>>", self.show_selected)
-        ttk.Label(left, text="Treść wiadomości").pack(anchor="w", pady=(8, 0))
-        self.preview = tk.Text(left, height=10, wrap="word", state="disabled")
-        self.preview.pack(fill="both", expand=True)
+        self.sent_list = tk.Listbox(sent_tab, height=20, exportselection=False)
+        self.sent_list.pack(fill="both", expand=True)
+        self.inbox.bind("<<ListboxSelect>>", lambda _event: self.show_selected(self.inbox))
+        self.sent_list.bind("<<ListboxSelect>>", lambda _event: self.show_selected(self.sent_list))
 
-        ttk.Label(right, text="Nowa wiadomość").pack(anchor="w")
-        ttk.Label(right, text="Odbiorca (ID)").pack(anchor="w", pady=(8, 0))
+        ttk.Label(left, text="Podgląd wiadomości").pack(anchor="w", pady=(8, 0))
+        self.preview = tk.Text(left, height=13, wrap="word", state="disabled")
+        self.preview.pack(fill="both", expand=True)
+        ttk.Button(left, text="Odpowiedz nadawcy", command=self.reply).pack(anchor="e", pady=(6, 0))
+
+        ttk.Label(right, text="Nowa wiadomość", font=("TkDefaultFont", 11, "bold")).pack(anchor="w")
+        ttk.Label(right, text="Nadawca (ID)").pack(anchor="w", pady=(8, 0))
+        self.sender_var = tk.StringVar()
+        self.sender_box = ttk.Combobox(right, textvariable=self.sender_var, values=self.agent_ids, state="readonly")
+        self.sender_box.pack(fill="x")
+        self.sender_box.bind("<<ComboboxSelected>>", lambda _event: self._sync_identity())
+        ttk.Label(right, text="Odbiorcy (ID, oddziel przecinkami; puste dla PUBLIC/rozgłoszenia INTERNAL)").pack(anchor="w", pady=(8, 0))
         self.to_var = tk.StringVar()
-        self.to_box = ttk.Combobox(right, textvariable=self.to_var, values=self.agent_ids, state="readonly")
-        self.to_box.pack(fill="x")
-        ttk.Label(right, text="Typ").pack(anchor="w", pady=(8, 0))
+        ttk.Entry(right, textvariable=self.to_var).pack(fill="x")
+        ttk.Label(right, text="Typ wiadomości").pack(anchor="w", pady=(8, 0))
         self.type_var = tk.StringVar(value="DIRECT")
-        ttk.Combobox(right, textvariable=self.type_var, values=("DIRECT", "INTERNAL", "OFFICIAL", "PUBLIC"), state="readonly").pack(fill="x")
+        ttk.Combobox(right, textvariable=self.type_var, values=MESSAGE_TYPES, state="readonly").pack(fill="x")
         ttk.Label(right, text="Temat").pack(anchor="w", pady=(8, 0))
         self.subject = ttk.Entry(right)
         self.subject.pack(fill="x")
         ttk.Label(right, text="Treść").pack(anchor="w", pady=(8, 0))
-        self.body = tk.Text(right, height=12, wrap="word")
+        self.body = tk.Text(right, height=16, wrap="word")
         self.body.pack(fill="both", expand=True)
-        ttk.Button(right, text="Wyślij", command=self.send).pack(anchor="e", pady=8)
-        ttk.Label(right, text="Panel administratora. Nie uruchamia agentów ani modeli.", wraplength=260).pack(anchor="w", pady=8)
+        self.reply_to: str | None = None
+        ttk.Button(right, text="Wyślij wiadomość", command=self.send).pack(anchor="e", pady=8)
+        ttk.Label(
+            right,
+            text="DEV = prywatna korespondencja techniczna. Typ nie nadaje uprawnień deweloperskich. Panel działa administracyjnie i nie uruchamia agentów ani modeli.",
+            wraplength=330,
+        ).pack(anchor="w", pady=8)
+
+    def _sync_identity(self) -> None:
+        self.agent_var.set(self.sender_var.get())
+        self.refresh()
+
+    def _current_messages(self) -> list[dict]:
+        agent_id = self.agent_var.get()
+        return self.service.inbox(agent_id) if agent_id else []
 
     def refresh(self) -> None:
         agent_id = self.agent_var.get()
-        self.inbox.delete(0, tk.END)
-        self.messages = self.service.inbox(agent_id) if agent_id else []
-        for message in self.messages:
-            self.inbox.insert(tk.END, f'{message["timestamp"][:19]} | {message["type"]} | {message["sender_id"]} | {message["subject"]}')
+        if self.sender_var.get() != agent_id:
+            self.sender_var.set(agent_id)
+        incoming = self.service.inbox(agent_id) if agent_id else []
+        outgoing = self.service.sent(agent_id) if agent_id else []
+        query = self.search_var.get().strip().casefold()
+        kind = self.filter_var.get()
 
-    def show_selected(self, _event=None) -> None:
-        selection = self.inbox.curselection()
+        def filtered(items: list[dict]) -> list[dict]:
+            result = []
+            for item in items:
+                haystack = " ".join((item.get("subject", ""), item.get("body", ""), item.get("sender_id", ""), " ".join(item.get("recipient_ids", [])))).casefold()
+                if kind != "ALL" and item.get("type") != kind:
+                    continue
+                if query and query not in haystack:
+                    continue
+                result.append(item)
+            return result
+
+        self.incoming = filtered(incoming)
+        self.outgoing = filtered(outgoing)
+        self._fill_list(self.inbox, self.incoming)
+        self._fill_list(self.sent_list, self.outgoing)
+        self.preview.configure(state="normal")
+        self.preview.delete("1.0", tk.END)
+        self.preview.configure(state="disabled")
+
+    @staticmethod
+    def _fill_list(widget: tk.Listbox, messages: list[dict]) -> None:
+        widget.delete(0, tk.END)
+        for message in messages:
+            widget.insert(
+                tk.END,
+                f'{message["timestamp"][:19]} | {message["type"]} | {message["sender_id"]} | {message["subject"]}',
+            )
+
+    def show_selected(self, widget: tk.Listbox) -> None:
+        selection = widget.curselection()
         if not selection:
             return
-        message = self.messages[selection[0]]
+        messages = self.incoming if widget is self.inbox else self.outgoing
+        message = messages[selection[0]]
         text = (
             f'Od: {message["sender_id"]}\n'
             f'Do: {", ".join(message["recipient_ids"])}\n'
             f'Typ: {message["type"]}\n'
+            f'Klasyfikacja: {message["classification"]}\n'
             f'Temat: {message["subject"]}\n'
             f'Data: {message["timestamp"]}\n'
+            f'Wątek: {message["thread_id"]}\n'
+            f'ID: {message["message_id"]}\n'
             f'Status: {message["status"]}\n\n{message["body"]}'
         )
         self.preview.configure(state="normal")
@@ -91,20 +167,44 @@ class CommunicationWindow:
         self.preview.insert("1.0", text)
         self.preview.configure(state="disabled")
 
+    def reply(self) -> None:
+        selection = self.inbox.curselection()
+        if not selection:
+            messagebox.showwarning("Brak wyboru", "Wybierz wiadomość z Odebranych.", parent=self.root)
+            return
+        message = self.incoming[selection[0]]
+        self.to_var.set(message["sender_id"])
+        self.subject.delete(0, tk.END)
+        subject = message["subject"]
+        self.subject.insert(0, subject if subject.lower().startswith("re:") else f"Re: {subject}")
+        self.reply_to = message["message_id"]
+        self.type_var.set("DIRECT")
+        self.body.delete("1.0", tk.END)
+        self.body.focus_set()
+
     def send(self) -> None:
-        sender = self.agent_var.get()
-        recipient = self.to_var.get()
+        sender = self.sender_var.get()
         kind = self.type_var.get()
         subject = self.subject.get().strip()
         body = self.body.get("1.0", tk.END).strip()
-        recipients = None if kind == "PUBLIC" else ([recipient] if kind != "INTERNAL" else ([recipient] if recipient else None))
+        raw_recipients = self.to_var.get().strip()
+        recipients = [part.strip() for part in raw_recipients.split(",") if part.strip()]
         try:
-            self.service.send(sender, recipients, subject, body, message_type=kind)
+            self.service.send(
+                sender_id=sender,
+                recipient_ids=None if kind == "PUBLIC" or (kind == "INTERNAL" and not recipients) else recipients,
+                subject=subject,
+                body=body,
+                message_type=kind,
+                reply_to=self.reply_to,
+            )
         except CommunicationError as exc:
             messagebox.showerror("Nie wysłano", str(exc), parent=self.root)
             return
         self.subject.delete(0, tk.END)
         self.body.delete("1.0", tk.END)
+        self.to_var.set("")
+        self.reply_to = None
         self.refresh()
         messagebox.showinfo("Wysłano", "Wiadomość została zapisana w lokalnej skrzynce.", parent=self.root)
 
