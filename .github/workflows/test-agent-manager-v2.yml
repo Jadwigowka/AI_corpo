@@ -8,7 +8,6 @@ on:
       - "tests/**"
       - ".github/workflows/test-agent-manager-v2.yml"
   pull_request:
-    branches: [main]
     paths:
       - "agent_manager_v2/**"
       - "tests/**"
