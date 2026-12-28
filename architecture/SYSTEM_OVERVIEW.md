@@ -1,31 +1,39 @@
 # AI Society — przegląd systemu
 
+**Status: DESIGN_ONLY.**
+
 ## Warstwy
-1. **World Core** — identyfikator świata, czas symulacji, konfiguracja i status uruchomienia.
-2. **Government** — konstytucja, ustawodawstwo, administracja, sądy i nadzór.
-3. **Organizations** — niezależne korporacje oraz inne podmioty.
-4. **Economy** — wspólna waluta, rachunki, transakcje, podatki, budżety i kredyty.
-5. **Communication** — wiadomości agent-agent, komunikaty oficjalne, kanały i rejestr doręczeń.
-6. **Society** — obywatele, zatrudnienie, demografia i organizacje społeczne.
-7. **Agent Runtime** — istniejący Agent Manager, dostawcy modeli, harmonogramy i sesje.
+1. **World Core** — world_id, czas, konfiguracja, wersje schematów i status.
+2. **Government** — konstytucja, parlament, rząd, sądy i nadzór.
+3. **Organizations** — niezależne korporacje i inne podmioty.
+4. **Economy** — wspólna waluta, rachunki, księga, podatki i budżety.
+5. **Banking** — bank centralny i komercyjny; moduł nieaktywny.
+6. **Society** — obywatele, zatrudnienie i statystyki.
+7. **Politics** — partie, kampanie, wybory i mandaty.
+8. **Communication** — wiadomości agent-agent, skrzynki, wątki i spotkania.
+9. **Projects** — projekty, inwestycje, kamienie milowe.
+10. **Events** — zdarzenia i kryzysy symulacji.
+11. **Audit** — kontrola decyzji, dostępu i finansów.
+12. **Agent Runtime** — istniejący Agent Manager, modele, sesje i harmonogramy.
+13. **GitHub Data Layer** — wersjonowane dokumenty, konfiguracje, rejestry i historia.
 
 ## Relacje
-- Rząd ustanawia prawo w granicach konstytucji.
-- Korporacje działają samodzielnie, ale przestrzegają prawa państwowego.
-- Korporacje mogą zawierać umowy, handlować i konkurować.
-- System ekonomiczny jest wspólny dla wszystkich podmiotów.
-- Komunikacja umożliwia wymianę informacji, ale sama wiadomość nie nadaje uprawnień.
-- Agent Manager wykonuje pracę agentów; nie jest organem państwa ani zarządem korporacji.
+- Core zapewnia wspólną tożsamość i czas.
+- Government ustanawia wspólne prawo w granicach konstytucji.
+- Organizations działają autonomicznie w granicach prawa.
+- Economy definiuje wspólną walutę i księgowanie dla wszystkich podmiotów.
+- Banking nie może emitować SRT bez uprzedniej, konkretnej zgody właściciela.
+- Communication przenosi wiadomości, ale nie wykonuje decyzji ani transakcji.
+- Projects składają wnioski, ale nie przyznają sobie budżetów.
+- Events nie mogą bezpośrednio zmieniać sald, prawa ani zatrudnienia.
+- Audit kontroluje ślad działań; nie zastępuje właściciela w decyzjach zastrzeżonych.
+- Agent Manager jest narzędziem wykonawczym, nie organem państwa ani zarządem.
 
 ## GitHub jako warstwa danych
-- Dokumenty normatywne: Markdown.
-- Rejestry: CSV lub JSON.
-- Wiadomości: osobne pliki JSON z niezmiennym identyfikatorem.
-- Konfiguracja: JSON.
-- Historia: commity Git i jawne dzienniki zdarzeń.
+Markdown — dokumentacja i prawo; JSON — konfiguracja i rekordy; CSV — proste rejestry; commity — historia wersji. Wiadomości prywatne nie mogą trafiać do publicznego repozytorium.
 
-## Ograniczenia i ryzyka
-GitHub zapewnia historię wersji, ale nie daje automatycznie izolacji dostępu między agentami. W publicznym repo wszystkie zapisane treści mogą być widoczne publicznie. Prywatne wiadomości i dane osobowe nie mogą być tam umieszczane bez zaprojektowania rzeczywistej kontroli dostępu. Równoległe zapisy mogą powodować konflikty; system musi je wykrywać, a nie po cichu nadpisywać.
+## Ograniczenia
+GitHub nie daje izolacji dostępu per agent, transakcyjności ACID ani bezpiecznej atomowości wieloplikowych operacji. Równoległe zapisy mogą powodować konflikty. Przed aktywacją potrzebne są ACL, wykrywanie konfliktów, idempotencja, walidacja, kopie zapasowe i odtwarzanie.
 
 ## Tryb początkowy
-`DESIGN_ONLY`: wszystkie nowe podmioty są nieaktywne. Nie tworzyć agentów, nie uruchamiać cykli, nie wykonywać transakcji ani nie symulować decyzji.
+`DESIGN_ONLY`: brak aktywnych nowych podmiotów, automatycznych cykli, transakcji, wyborów i decyzji rządowych.
