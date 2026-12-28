@@ -11,7 +11,17 @@ from agent_manager_v2.runtime import AgentRuntimeGateway, RuntimeGateError
 class RegistryLoaderTests(unittest.TestCase):
     def make_root(self, root: Path, runtime_status: str = "not_verified") -> None:
         (root / "society/registry").mkdir(parents=True)
-        (root / "organizations").mkdir()
+        org_dir = root / "organizations/corporations/ORG-001/HR"
+        org_dir.mkdir(parents=True)
+        (org_dir.parent / "profile.md").write_text("# Test organization", encoding="utf-8")
+        (org_dir / "pracownicy.csv").write_text(
+            "employee_id,role,department,manager_id,employment_status,verification_status\\n",
+            encoding="utf-8",
+        )
+        (org_dir / "stanowiska.csv").write_text(
+            "position_id,department,role,quantity,occupancy_status,verification_status\\n",
+            encoding="utf-8",
+        )
         (root / "core").mkdir()
         memory = root / "personal_memory/AGENT-001"
         memory.mkdir(parents=True)
@@ -20,13 +30,13 @@ class RegistryLoaderTests(unittest.TestCase):
         (memory / "osobowosc.md").write_text("# persona", encoding="utf-8")
         (memory / "profil.json").write_text(json.dumps({"agent_id": "AGENT-001"}), encoding="utf-8")
         (root / "society/registry/agents.csv").write_text(
-            "agent_id,hr_employee_id,employment_status,current_organization_id,pending_organization_id,runtime_status,memory_path\n"
-            f"AGENT-001,FORMER-001,unemployed,,,{runtime_status},personal_memory/AGENT-001\n",
+            "agent_id,hr_employee_id,social_status,employment_status,current_organization_id,pending_organization_id,runtime_status,memory_path\n"
+            f"AGENT-001,,resident,unemployed,,,{runtime_status},personal_memory/AGENT-001\n",
             encoding="utf-8",
         )
         (root / "organizations/REGISTRY.csv").write_text(
             "organization_id,name,type,status,industry,profile_path,agents_enabled,financial_operations_enabled\n"
-            "ORG-001,Test,CORPORATION,INACTIVE,TEST,profile.md,false,false\n",
+            "ORG-001,Test,CORPORATION,INACTIVE,TEST,organizations/corporations/ORG-001/profile.md,false,false\n",
             encoding="utf-8",
         )
         (root / "core/WORLD_CONFIG.json").write_text(
@@ -73,6 +83,16 @@ class RegistryLoaderTests(unittest.TestCase):
             self.assertTrue(report.ok, report.errors)
             self.assertEqual(len(report.agents), 1)
             self.assertEqual(report.launchable_agents, [])
+
+    def test_repository_registry_data_passes_full_audit(self):
+        root = Path(__file__).resolve().parents[1]
+        report = RegistryLoader(root).load()
+        self.assertTrue(report.ok, report.errors)
+        self.assertGreater(len(report.agents), 0)
+        self.assertGreater(len(report.organizations), 0)
+        self.assertGreater(len(report.hr_records), 0)
+        self.assertGreater(report.position_count, 0)
+        self.assertEqual(report.launchable_agents, [])
 
     def test_world_configuration_rejects_enabled_currency_issuance(self):
         with tempfile.TemporaryDirectory() as tmp:
