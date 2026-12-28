@@ -16,7 +16,7 @@ Lokalny panel sterowania uruchamiający osobne sesje AI dla pracowników z rejes
 
 ## Co robi Control Center
 
-- Odczytuje pracowników z `organizations/corporations/AI-CORPO-000/HR/pracownicy.csv`, ich indywidualne pliki `osobowosc.md` i `pamiec.md` z `personal_memory/AI-CORPO-000/`, oraz wspólne dokumenty organizacji.
+- Odczytuje pracowników z `organizations/corporations/AI-CORPO-000/HR/pracownicy.csv`, ich indywidualne pliki `osobowosc.md` i `pamiec.md` z `personal_memory/<AGENT_ID>/` (w okresie przejściowym obsługiwana jest też stara ścieżka), oraz wspólne dokumenty organizacji.
 - Uruchamia osobną historię rozmowy dla każdego pracownika.
 - Pracownicy wybierają zadania odpowiednie do stanowiska i przygotowują raporty/rezultaty.
 - Pracownicy są obsługiwani kolejno. Raport poprzednika trafia na wspólną tablicę korporacyjną, którą widzą następni pracownicy w cyklu.
@@ -42,7 +42,7 @@ Ta wersja wykonuje autonomiczne cykle planowania i przygotowywania rezultatów t
 - Raporty i tablica korporacyjna są zapisywane lokalnie, nie w repozytorium GitHub. Zmiany plików projektu wygenerowane przez pracownika są commitowane do GitHuba.
 - Wiadomości między pracownikami są przekazywane jako raporty na wspólnej tablicy, a nie jako prywatny kanał e-mail.
 - Program nie zapisuje automatycznie raportów do prywatnych plików `pamiec.md` ani `osobowosc.md`.
-- Zablokowane ścieżki obejmują `organizations/corporations/AI-CORPO-000/HR/`, `personal_memory/AI-CORPO-000/`, `agent_manager_data/`, `.env*`, `organizations/corporations/AI-CORPO-000/Structure`, `organizations/corporations/AI-CORPO-000/Regulations.md`, `organizations/corporations/AI-CORPO-000/Procedures.md`, `agent_manager.py`, `AGENT_MANAGER.md`, `.gitignore` i `.github/workflows/`. Pracownicy nie mogą usuwać plików. Dozwolone są wybrane typy plików tekstowych i źródłowych.
+- Zablokowane ścieżki obejmują `organizations/corporations/AI-CORPO-000/HR/`, całe `personal_memory/`, `agent_manager_data/`, `.env*`, `organizations/corporations/AI-CORPO-000/Structure`, `organizations/corporations/AI-CORPO-000/Regulations.md`, `organizations/corporations/AI-CORPO-000/Procedures.md`, `agent_manager.py`, `AGENT_MANAGER.md`, `.gitignore` i `.github/workflows/`. Pracownicy nie mogą usuwać plików. Dozwolone są wybrane typy plików tekstowych i źródłowych.
 - Limit pojedynczego pliku wynosi 100 KB, limit zestawu zmian 250 KB, maksymalnie 5 plików na cykl.
 - Nie deklaruj, że agent wykonał operację zewnętrzną, jeśli program nie ma odpowiedniego narzędzia.
 
@@ -92,11 +92,17 @@ Dotychczasowe GUI zarządzania kandydatami pozostaje w kodzie, ale głównym ekr
 - GitHub token tylko wtedy, gdy korzystasz z operacji zarządzania kandydatami
 
 
+## Pamięć osobista i kariera agenta
+
+Każda osoba ma jeden katalog pamięci `personal_memory/<AGENT_ID>/`, niezależny od korporacji, w której aktualnie pracuje lub do której aplikuje. Zmiana pracodawcy nie przenosi, nie kasuje i nie zmienia identyfikatora pamięci. Rejestr HR właściwej organizacji jest źródłem prawdy o aktualnym zatrudnieniu i statusie aplikacji; Agent Manager przekazuje agentowi nazwę organizacji, stanowisko, dział i status z rejestru. `profil.json` może przechowywać niesekretne dane identyfikacyjne i skrót kariery, ale nie zastępuje rejestru HR.
+
+Nowe katalogi mają nazwę dokładnie taką jak stabilne ID agenta, bez prefiksu `pracownik-` i bez katalogu organizacji. Skrypt `migrate_personal_memory.py` przenosi istniejące katalogi do tego układu. Uruchom go najpierw bez argumentów w trybie podglądu, a następnie z `--apply`, aby wykonać atomową migrację w GitHubie. Agent Manager zachowuje zgodność ze starą ścieżką do czasu migracji.
+
 ## Ręczne rozmowy z pracownikami
 
 Zaznacz dokładnie jednego pracownika na liście i kliknij **Otwórz czat z zaznaczonym**. Możesz prowadzić kilka oddzielnych rozmów z tym samym pracownikiem, wracać do zapisanych sesji i tworzyć nowe rozmowy. Każdy ręczny wątek jest zapisywany osobno w `agent_manager_data/<ID>/chats/<CHAT_ID>.json`.
 
-Ręczne rozmowy nie dopisują wiadomości do historii cykli automatycznych (`history.json`). Oba tryby korzystają jednak z aktualnego `pamiec.md` i `osobowosc.md` z katalogu `personal_memory/AI-CORPO-000/` oraz wspólnych dokumentów organizacji. Zmiany pamięci są tylko odczytywane — czat nie zapisuje samodzielnie pliku `pamiec.md`.
+Ręczne rozmowy nie dopisują wiadomości do historii cykli automatycznych (`history.json`). Oba tryby korzystają jednak z aktualnego `pamiec.md` i `osobowosc.md` z `personal_memory/<AGENT_ID>/` (z obsługą starej ścieżki do czasu migracji) oraz wspólnych dokumentów organizacji. Zmiany pamięci są tylko odczytywane — czat nie zapisuje samodzielnie pliku `pamiec.md`.
 
 ## Dodatkowy dostawca
 
