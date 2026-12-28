@@ -14,6 +14,7 @@ class DomainCommandType(str, Enum):
     UPDATE_APPLICATION_STATUS = "UPDATE_APPLICATION_STATUS"
     CREATE_RECRUITMENT_OPENING = "CREATE_RECRUITMENT_OPENING"
     UPDATE_RECRUITMENT_STATUS = "UPDATE_RECRUITMENT_STATUS"
+    HIRE_AGENT = "HIRE_AGENT"
 
 
 class PlanStatus(str, Enum):
@@ -102,6 +103,24 @@ _ALLOWED_PATHS = {
 _OPERATION_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{7,127}$")
 _SHA = re.compile(r"^[0-9a-f]{40}$")
 
+_ORGANIZATION_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{1,63}$")
+
+
+def allowed_paths_for_command(command: DomainCommand) -> set[str]:
+    if command.command_type != DomainCommandType.HIRE_AGENT:
+        return set(_ALLOWED_PATHS[command.command_type])
+    organization_id = command.actor_organization
+    if not _ORGANIZATION_ID.fullmatch(organization_id):
+        raise PlanValidationError("HIRE_AGENT requires a safe corporation organization ID.")
+    return {
+        "society/applications/APPLICATIONS.csv",
+        "society/registry/agents.csv",
+        f"organizations/corporations/{organization_id}/HR/pracownicy.csv",
+        f"organizations/corporations/{organization_id}/HR/stanowiska.csv",
+    }
+
+
+
 
 def _sha256(value: str) -> str:
     return hashlib.sha256(value.encode("utf-8")).hexdigest()
@@ -157,7 +176,9 @@ class DomainWritePlanner:
         if command.expected_head_sha != snapshot.commit_sha:
             raise PlanConflictError("Repository head differs from the command's expected SHA.")
 
-        allowed = _ALLOWED_PATHS[command.command_type]
+        allowed = allowed_paths_for_command(command)
+        if command.command_type == DomainCommandType.HIRE_AGENT and set(proposed_files) != allowed:
+            raise PlanValidationError("HIRE_AGENT must update exactly the application, Society, HR and position registers in one operation.")
         if not proposed_files:
             raise PlanValidationError("A write plan must contain at least one file change.")
         if set(proposed_files) - allowed:
