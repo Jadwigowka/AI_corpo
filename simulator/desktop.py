@@ -59,11 +59,13 @@ class CompanySimulationWindow:
         project_tab = ttk.Frame(tabs, padding=8)
         resource_tab = ttk.Frame(tabs, padding=8)
         product_tab = ttk.Frame(tabs, padding=8)
+        alerts_tab = ttk.Frame(tabs, padding=8)
         tabs.add(company_tab, text="Firmy i zatrudnienie")
         tabs.add(work_tab, text="Zadania firmowe")
         tabs.add(project_tab, text="Projekty")
         tabs.add(resource_tab, text="Zasoby")
         tabs.add(product_tab, text="Produkty i usługi")
+        tabs.add(alerts_tab, text="Alerty")
 
         self.company_tree = ttk.Treeview(
             company_tab,
@@ -266,6 +268,29 @@ class CompanySimulationWindow:
         self.product_tree.pack(side="left", fill="both", expand=True)
         product_scroll.pack(side="right", fill="y")
 
+        alert_frame = ttk.LabelFrame(alerts_tab, text="Bieżące alerty operacyjne", padding=4)
+        alert_frame.pack(fill="both", expand=True)
+        self.alert_tree = ttk.Treeview(
+            alert_frame,
+            columns=("severity", "organization", "type", "reference", "message"),
+            show="headings",
+            height=18,
+        )
+        alert_columns = {
+            "severity": ("Waga", 90),
+            "organization": ("Firma", 120),
+            "type": ("Rodzaj", 170),
+            "reference": ("ID obiektu", 180),
+            "message": ("Opis", 540),
+        }
+        for column, (heading, width) in alert_columns.items():
+            self.alert_tree.heading(column, text=heading)
+            self.alert_tree.column(column, width=width, minwidth=60, anchor="w")
+        alert_scroll = ttk.Scrollbar(alert_frame, orient="vertical", command=self.alert_tree.yview)
+        self.alert_tree.configure(yscrollcommand=alert_scroll.set)
+        self.alert_tree.pack(side="left", fill="both", expand=True)
+        alert_scroll.pack(side="right", fill="y")
+
         ttk.Label(
             outer,
             text=(
@@ -376,6 +401,21 @@ class CompanySimulationWindow:
                         reservation["quantity"],
                         reservation["remaining"],
                         reservation["status"],
+                    ),
+                )
+            for item in self.alert_tree.get_children():
+                self.alert_tree.delete(item)
+            for index, alert in enumerate(report["alerts"]):
+                self.alert_tree.insert(
+                    "",
+                    "end",
+                    iid=f"alert-{index}",
+                    values=(
+                        alert["severity"],
+                        alert["organization_id"],
+                        alert["type"],
+                        alert["reference_id"],
+                        alert["message"],
                     ),
                 )
             for item in self.product_tree.get_children():
