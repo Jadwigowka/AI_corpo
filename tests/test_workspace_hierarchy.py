@@ -1,4 +1,6 @@
 import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
 
 from agent_manager_v2.workspace import AgentManagerWorkspace
 
@@ -31,41 +33,73 @@ class PositionOrderingTests(unittest.TestCase):
 
 
 class ReportingHierarchyTests(unittest.TestCase):
-    def test_technical_team_is_nested_under_ceo_from_existing_hr_chain(self):
+    def test_department_is_nested_under_any_verified_manager(self):
         hr_records = {
-            "CEO-001": {
-                "role": "Chief Executive Officer (AI role)",
+            "DIRECTOR-001": {
+                "role": "Operations Director",
                 "department": "Executive",
-                "_organization_id": "AI-CORPO-000",
+                "manager_id": "BOARD-001",
+                "_organization_id": "CORP-777",
             },
-            "CAND-006": {
-                "role": "Technical Team Manager (temporary)",
-                "department": "Technical",
-                "manager_id": "CEO-001",
-                "_organization_id": "AI-CORPO-000",
+            "LEAD-009": {
+                "role": "Engineering Team Lead",
+                "department": "Engineering",
+                "manager_id": "DIRECTOR-001",
+                "_organization_id": "CORP-777",
+            },
+            "DEV-010": {
+                "role": "Developer",
+                "department": "Engineering",
+                "manager_id": "LEAD-009",
+                "_organization_id": "CORP-777",
             },
         }
         agents = [
-            {"agent_id": "GPT-6-CEO-001", "hr_employee_id": "CEO-001"},
-            {"agent_id": "GPT-6-CAND-006", "hr_employee_id": "CAND-006"},
+            {"agent_id": "AGENT-DIRECTOR", "hr_employee_id": "DIRECTOR-001"},
+            {"agent_id": "AGENT-LEAD", "hr_employee_id": "LEAD-009"},
         ]
 
-        parent = AgentManagerWorkspace._team_reporting_parent(
-            "AI-CORPO-000", "Technical", hr_records, agents
+        parent = AgentManagerWorkspace._department_reporting_parent(
+            "CORP-777", "Engineering", hr_records, agents
         )
 
-        self.assertEqual(parent, "GPT-6-CEO-001")
+        self.assertEqual(parent, "AGENT-DIRECTOR")
 
-    def test_unrelated_team_is_not_moved_under_ceo(self):
+    def test_department_with_ambiguous_heads_is_not_nested(self):
         hr_records = {
-            "CEO-001": {
-                "role": "Chief Executive Officer (AI role)",
+            "DIRECTOR-001": {
+                "role": "Operations Director",
                 "department": "Executive",
-                "_organization_id": "AI-CORPO-000",
+                "_organization_id": "CORP-777",
+            },
+            "DIRECTOR-002": {
+                "role": "Finance Director",
+                "department": "Executive",
+                "_organization_id": "CORP-777",
+            },
+            "LEAD-009": {
+                "role": "Engineering Team Lead",
+                "department": "Engineering",
+                "manager_id": "DIRECTOR-001",
+                "_organization_id": "CORP-777",
+            },
+            "LEAD-010": {
+                "role": "Engineering Operations Lead",
+                "department": "Engineering",
+                "manager_id": "DIRECTOR-002",
+                "_organization_id": "CORP-777",
             },
         }
-        parent = AgentManagerWorkspace._team_reporting_parent(
-            "AI-CORPO-000", "Marketing", hr_records, []
+
+        parent = AgentManagerWorkspace._department_reporting_parent(
+            "CORP-777", "Engineering", hr_records, []
+        )
+
+        self.assertIsNone(parent)
+
+    def test_missing_department_does_not_create_reporting_parent(self):
+        parent = AgentManagerWorkspace._department_reporting_parent(
+            "CORP-777", "Marketing", {}, []
         )
         self.assertIsNone(parent)
 
@@ -103,7 +137,8 @@ class FakeTree:
 
 
 
-    def test_ceo_team_and_direct_reports_are_visible_and_nested(self):
+class WorkspaceHierarchyIntegrationTests(unittest.TestCase):
+    def test_ceo_department_and_direct_reports_are_visible_and_nested(self):
         from types import SimpleNamespace
 
         workspace = AgentManagerWorkspace.__new__(AgentManagerWorkspace)
@@ -133,6 +168,18 @@ class FakeTree:
                     "pending_organization_id": "AI-CORPO-000",
                     "employment_status": "accepted_pending_start",
                 },
+                {
+                    "agent_id": "GPT-6-CAND-007",
+                    "hr_employee_id": "CAND-007",
+                    "pending_organization_id": "AI-CORPO-000",
+                    "employment_status": "accepted_pending_start",
+                },
+                {
+                    "agent_id": "GPT-6-CAND-005",
+                    "hr_employee_id": "CAND-005",
+                    "pending_organization_id": "AI-CORPO-000",
+                    "employment_status": "accepted_pending_start",
+                },
             ],
             hr_records={
                 "CEO-001": {
@@ -159,6 +206,18 @@ class FakeTree:
                     "manager_id": "CAND-006",
                     "_organization_id": "AI-CORPO-000",
                 },
+                "CAND-007": {
+                    "role": "Technical Team Manager (temporary)",
+                    "department": "Technical",
+                    "manager_id": "CEO-001",
+                    "_organization_id": "AI-CORPO-000",
+                },
+                "CAND-005": {
+                    "role": "Programmer",
+                    "department": "Technical",
+                    "manager_id": "CAND-007",
+                    "_organization_id": "AI-CORPO-000",
+                },
             },
             organizations={"AI-CORPO-000": {"name": "AI_corpo"}},
         )
@@ -173,19 +232,75 @@ class FakeTree:
 
         workspace._refresh()
 
-        ceo_role = "org::AI-CORPO-000::team::Executive::role::Chief Executive Officer (AI role)"
-        technical_team = "org::AI-CORPO-000::team::Technical"
-        manager_role = "org::AI-CORPO-000::team::Technical::role::Technical Team Manager (temporary)"
-        programmer_role = "org::AI-CORPO-000::team::Technical::role::Programmer"
+        ceo_role = "org::AI-CORPO-000::team::Executive::role::Chief Executive Officer (AI role)::manager::Board"
+        technical_department = "org::AI-CORPO-000::team::Technical"
+        technical_team_1 = f"{technical_department}::team::CAND-006"
+        technical_team_2 = f"{technical_department}::team::CAND-007"
+        programmer_role_1 = f"{technical_department}::role::Programmer::manager::CAND-006"
+        programmer_role_2 = f"{technical_department}::role::Programmer::manager::CAND-007"
 
         self.assertTrue(workspace.tree.nodes[ceo_role]["open"])
-        self.assertEqual(workspace.tree.nodes[technical_team]["parent"], "GPT-6-CEO-001")
-        self.assertEqual(workspace.tree.nodes[manager_role]["parent"], technical_team)
-        self.assertEqual(workspace.tree.nodes["GPT-6-CAND-006"]["parent"], manager_role)
-        self.assertEqual(workspace.tree.nodes[programmer_role]["parent"], "GPT-6-CAND-006")
-        self.assertEqual(workspace.tree.nodes["GPT-6-CAND-003"]["parent"], programmer_role)
-        self.assertEqual(workspace.tree.nodes["GPT-6-CAND-004"]["parent"], programmer_role)
-        self.assertTrue(workspace.tree.nodes[programmer_role]["open"])
+        self.assertEqual(workspace.tree.nodes[technical_department]["parent"], "GPT-6-CEO-001")
+        self.assertEqual(workspace.tree.nodes[technical_team_1]["parent"], technical_department)
+        self.assertEqual(workspace.tree.nodes[technical_team_2]["parent"], technical_department)
+        self.assertEqual(workspace.tree.nodes["GPT-6-CAND-006"]["parent"], technical_team_1)
+        self.assertEqual(workspace.tree.nodes["GPT-6-CAND-007"]["parent"], technical_team_2)
+        self.assertEqual(workspace.tree.nodes[programmer_role_1]["parent"], technical_team_1)
+        self.assertEqual(workspace.tree.nodes["GPT-6-CAND-003"]["parent"], programmer_role_1)
+        self.assertEqual(workspace.tree.nodes["GPT-6-CAND-004"]["parent"], programmer_role_1)
+        self.assertEqual(workspace.tree.nodes[programmer_role_2]["parent"], technical_team_2)
+        self.assertEqual(workspace.tree.nodes["GPT-6-CAND-005"]["parent"], programmer_role_2)
+        self.assertTrue(workspace.tree.nodes[technical_team_1]["open"])
+
+
+class RegistrySourceRefreshTests(unittest.TestCase):
+    def test_registry_signature_changes_when_hr_or_society_file_changes(self):
+        with TemporaryDirectory() as temporary_directory:
+            root = Path(temporary_directory)
+            society_dir = root / "society/registry"
+            organizations_dir = root / "organizations"
+            hr_dir = root / "organizations/corporations/CORP-777/HR"
+            society_dir.mkdir(parents=True)
+            organizations_dir.mkdir(parents=True)
+            hr_dir.mkdir(parents=True)
+
+            (society_dir / "agents.csv").write_text("agent_id\nA-001\n", encoding="utf-8")
+            (organizations_dir / "REGISTRY.csv").write_text("organization_id\nCORP-777\n", encoding="utf-8")
+            hr_file = hr_dir / "pracownicy.csv"
+            hr_file.write_text("employee_id\nHR-001\n", encoding="utf-8")
+
+            workspace = AgentManagerWorkspace.__new__(AgentManagerWorkspace)
+            workspace.root_path = root
+            first_signature = workspace._registry_source_signature()
+
+            hr_file.write_text("employee_id\nHR-001\nHR-002\n", encoding="utf-8")
+            second_signature = workspace._registry_source_signature()
+
+            self.assertNotEqual(first_signature, second_signature)
+
+    def test_new_corporation_hr_file_changes_registry_signature(self):
+        with TemporaryDirectory() as temporary_directory:
+            root = Path(temporary_directory)
+            society_dir = root / "society/registry"
+            organizations_dir = root / "organizations"
+            first_hr_dir = root / "organizations/corporations/CORP-001/HR"
+            society_dir.mkdir(parents=True)
+            organizations_dir.mkdir(parents=True)
+            first_hr_dir.mkdir(parents=True)
+            (society_dir / "agents.csv").write_text("agent_id\nA-001\n", encoding="utf-8")
+            (organizations_dir / "REGISTRY.csv").write_text("organization_id\nCORP-001\n", encoding="utf-8")
+            (first_hr_dir / "pracownicy.csv").write_text("employee_id\nHR-001\n", encoding="utf-8")
+
+            workspace = AgentManagerWorkspace.__new__(AgentManagerWorkspace)
+            workspace.root_path = root
+            first_signature = workspace._registry_source_signature()
+
+            second_hr_dir = root / "organizations/corporations/CORP-002/HR"
+            second_hr_dir.mkdir(parents=True)
+            (second_hr_dir / "pracownicy.csv").write_text("employee_id\nHR-002\n", encoding="utf-8")
+            second_signature = workspace._registry_source_signature()
+
+            self.assertNotEqual(first_signature, second_signature)
 
 class UnemployedPlacementTests(unittest.TestCase):
     def test_unemployed_people_are_individual_rows_at_the_bottom(self):

@@ -4,6 +4,7 @@ import csv
 import io
 import os
 from datetime import datetime, timezone
+from pathlib import Path
 import queue
 import tkinter as tk
 from tkinter import messagebox, ttk
@@ -12,7 +13,7 @@ from .communication import CommunicationService
 from .cycles import CycleError, CycleRunner
 from .desktop import CommunicationWindow
 from .providers import ChatCompletionClient, ModelAssignments, PROVIDERS, ProviderError, load_env_file
-from .registry import AuditReport
+from .registry import AuditReport, RegistryLoader
 from .runtime import AgentRuntimeGateway
 from .sessions import ManualChatService, ManualChatStore, SessionError
 from .domain_validation import validate_application_registries
@@ -48,7 +49,11 @@ class AgentManagerWorkspace:
         self.root.minsize(1050, 650)
         self._build()
         self._refresh()
+        self._last_registry_signature = self._registry_source_signature()
+        self._last_failed_registry_signature = None
+        self._registry_refresh_pending = False
         self.root.after(150, self._poll)
+        self.root.after(5000, self._poll_registry_sources)
         self.root.protocol("WM_DELETE_WINDOW", self._close)
 
     def _build(self):
@@ -103,7 +108,8 @@ class AgentManagerWorkspace:
         ttk.Entry(config, textvariable=self.model, width=36).grid(row=1, column=1, padx=(0, 8))
         ttk.Label(config, text="Department").grid(row=0, column=2, sticky="w")
         self.department = tk.StringVar(value=self.departments[0] if self.departments else "")
-        ttk.Combobox(config, textvariable=self.department, values=self.departments, state="readonly", width=22).grid(row=1, column=2, padx=(0, 8))
+        self.department_box = ttk.Combobox(config, textvariable=self.department, values=self.departments, state="readonly", width=22)
+        self.department_box.grid(row=1, column=2, padx=(0, 8))
         actions = ttk.Frame(config)
         actions.grid(row=1, column=3, sticky="w")
         for label, command in (
@@ -117,7 +123,7 @@ class AgentManagerWorkspace:
         frame.pack(fill="both", expand=True, pady=8)
         columns = ("agent_id", "hr_id", "role", "department", "employment", "runtime", "organization", "model", "activity")
         self.tree = ttk.Treeview(frame, columns=columns, show="tree headings", selectmode="extended")
-        self.tree.heading("#0", text="Korporacja / zespół / stanowisko / agent")
+        self.tree.heading("#0", text="Korporacja / dział / stanowisko / agent")
         self.tree.column("#0", width=390, minwidth=260, anchor="w")
         specs = {
             "agent_id": ("Agent ID", 155), "hr_id": ("HR employee ID", 125),
@@ -144,7 +150,8 @@ class AgentManagerWorkspace:
         ttk.Button(controls, text="START all eligible", command=self._start_all).pack(side="left", padx=3)
         ttk.Button(controls, text="STOP", command=self._stop).pack(side="left", padx=3)
         ttk.Button(controls, text="Manual chat", command=self._open_chat).pack(side="left", padx=3)
-        ttk.Button(controls, text="Refresh", command=self._refresh).pack(side="right")
+        ttk.Button(controls, text="Refresh HR / Society", command=self._reload_registry_snapshot).pack(side="right")
+        ttk.Label(controls, text="Auto-refresh lokalnych rejestrów: co 5 s").pack(side="right", padx=8)
         log_frame = ttk.LabelFrame(self.control_tab, text="Technical log", padding=6)
         log_frame.pack(fill="x")
         self.log = tk.Text(log_frame, height=6, wrap="word", state="disabled")
@@ -757,43 +764,63 @@ class AgentManagerWorkspace:
         return rank, value
 
     @staticmethod
-    def _team_reporting_parent(org_id, team, hr_records, agents):
-        """Return the agent ID of the CEO when this team's manager reports to that CEO.
+    def _department_reporting_parent(org_id, department, hr_records, agents):
+        """Return the verified manager that heads a department.
 
-        The hierarchy is derived from existing HR manager_id relationships; this
-        method does not modify employment records or create reporting assignments.
+        The department is placed beneath its manager only when all top-level
+        HR records in that department point to one unambiguous manager outside
+        the department, and that manager is represented by an agent in the
+        same organization. No corporation ID, CEO title, or department name
+        is special-cased.
         """
-        if org_id != "AI-CORPO-000":
+        department_records = {
+            employee_id: record
+            for employee_id, record in hr_records.items()
+            if record.get("_organization_id") == org_id
+            and record.get("department", "").strip() == department
+        }
+        if not department_records:
             return None
 
-        ceo_hr_id = next(
-            (
-                employee_id for employee_id, record in hr_records.items()
-                if "chief executive officer" in record.get("role", "").casefold()
-            ),
-            None,
-        )
-        if not ceo_hr_id:
+        department_heads = []
+        for employee_id, record in department_records.items():
+            manager_id = record.get("manager_id", "").strip()
+            if not manager_id:
+                return None
+
+            manager = hr_records.get(manager_id)
+            manager_is_internal = (
+                manager is not None
+                and manager.get("_organization_id") == org_id
+                and manager.get("department", "").strip() == department
+            )
+            if not manager_is_internal:
+                department_heads.append((employee_id, manager_id))
+
+        if not department_heads:
             return None
 
-        team_manager_hr_id = next(
-            (
-                employee_id for employee_id, record in hr_records.items()
-                if record.get("_organization_id") == org_id
-                and record.get("department", "").strip() == team
-                and record.get("manager_id", "").strip() == ceo_hr_id
-                and "manager" in record.get("role", "").casefold()
-            ),
-            None,
-        )
-        if not team_manager_hr_id:
+        manager_ids = {manager_id for _employee_id, manager_id in department_heads}
+        if len(manager_ids) != 1:
+            return None
+
+        manager_hr_id = next(iter(manager_ids))
+        manager = hr_records.get(manager_hr_id)
+        if not manager or manager.get("_organization_id") != org_id:
+            return None
+        if manager.get("department", "").strip() == department:
             return None
 
         return next(
             (
                 row.get("agent_id")
                 for row in agents
-                if row.get("hr_employee_id", "").strip() == ceo_hr_id
+                if row.get("hr_employee_id", "").strip() == manager_hr_id
+                and (
+                    row.get("current_organization_id", "").strip()
+                    or row.get("pending_organization_id", "").strip()
+                    or manager.get("_organization_id", "").strip()
+                ) == org_id
             ),
             None,
         )
@@ -841,6 +868,111 @@ class AgentManagerWorkspace:
             None,
         )
 
+    def _nest_department_teams(self, org_id, department, department_node, roles):
+        """Generate team nodes from live HR manager_id relationships.
+
+        A team is represented when an employee in this department manages at
+        least one other employee in the same department. Its manager is shown
+        inside the team node and all direct-report role groups are placed
+        inside it. Nested managers produce nested teams. No team names, roles,
+        or organization identifiers are hardcoded.
+        """
+        hr_records = self.report.hr_records
+        agent_by_hr_id = {
+            row.get("hr_employee_id", "").strip(): row
+            for row in self.report.agents
+            if row.get("hr_employee_id", "").strip()
+        }
+
+        department_records = {
+            employee_id: record
+            for employee_id, record in hr_records.items()
+            if record.get("_organization_id") == org_id
+            and record.get("department", "").strip() == department
+        }
+
+        # A team leader must be an HR employee in this department, have a
+        # corresponding Society agent, and have at least one direct report here.
+        manager_ids = {
+            record.get("manager_id", "").strip()
+            for record in department_records.values()
+            if record.get("manager_id", "").strip() in department_records
+        }
+        manager_ids = {
+            manager_id for manager_id in manager_ids
+            if manager_id in agent_by_hr_id
+        }
+        if not manager_ids:
+            return
+
+        created_nodes = {}
+        pending = set(manager_ids)
+
+        # Create parent teams before their subordinate teams. If a cycle or
+        # broken manager chain exists, the unresolved teams remain at department
+        # level rather than being attached to an arbitrary employee.
+        while pending:
+            progressed = False
+            for manager_hr_id in sorted(pending):
+                manager = department_records[manager_hr_id]
+                parent_hr_id = manager.get("manager_id", "").strip()
+                if parent_hr_id in manager_ids and parent_hr_id not in created_nodes:
+                    continue
+
+                manager_agent = agent_by_hr_id[manager_hr_id]
+                manager_agent_id = manager_agent.get("agent_id", "").strip()
+                if not manager_agent_id or not self.tree.exists(manager_agent_id):
+                    pending.remove(manager_hr_id)
+                    progressed = True
+                    break
+
+                parent_node = created_nodes.get(parent_hr_id, department_node)
+                team_node = f"{department_node}::team::{manager_hr_id}"
+                team_label = (
+                    f"Zespół: {manager.get('role', 'Team manager').strip()} "
+                    f"[{manager_agent_id}]"
+                )
+                self.tree.insert(
+                    parent_node,
+                    "end",
+                    iid=team_node,
+                    text=team_label,
+                    values=("", "", "", "", "", "", "", "", ""),
+                    open=True,
+                )
+
+                # The manager is a direct child of their own generated team.
+                self.tree.move(manager_agent_id, team_node, "end")
+
+                # Place every role group managed by this person in the team.
+                for (role, reporting_manager_id), _role_agents in roles.items():
+                    if reporting_manager_id != manager_hr_id:
+                        continue
+                    role_node = (
+                        f"{department_node}::role::{role}::manager::{manager_hr_id}"
+                    )
+                    if self.tree.exists(role_node):
+                        self.tree.move(role_node, team_node, "end")
+
+                created_nodes[manager_hr_id] = team_node
+                pending.remove(manager_hr_id)
+                progressed = True
+                break
+
+            if not progressed:
+                # The remaining items form a cycle. Keep their employees visible
+                # at the department level; do not fabricate a team relationship.
+                break
+
+        # Remove empty position containers left behind after their manager was
+        # moved into a dedicated team node.
+        for (role, reporting_manager_id), _role_agents in roles.items():
+            role_node = (
+                f"{department_node}::role::{role}::manager::{reporting_manager_id or 'unassigned'}"
+            )
+            if self.tree.exists(role_node) and not self.tree.get_children(role_node):
+                self.tree.delete(role_node)
+
     def _insert_agent_row(self, parent_id, row):
         agent_id = row["agent_id"]
         hr = self.report.hr_records.get(row.get("hr_employee_id", "").strip(), {})
@@ -860,6 +992,99 @@ class AgentManagerWorkspace:
             row.get("runtime_status", ""), organization_label, model,
             self.activity.get(agent_id, "IDLE"),
         ))
+
+    def _registry_source_signature(self):
+        """Return a cheap signature for files that determine the live hierarchy."""
+        root = Path(self.root_path)
+        paths = [
+            root / "society/registry/agents.csv",
+            root / "organizations/REGISTRY.csv",
+            *sorted((root / "organizations/corporations").glob("*/HR/pracownicy.csv")),
+        ]
+        signature = []
+        for path in paths:
+            try:
+                stat = path.stat()
+                signature.append((
+                    path.relative_to(root).as_posix(),
+                    stat.st_mtime_ns,
+                    stat.st_size,
+                ))
+            except OSError:
+                signature.append((str(path), None, None))
+        return tuple(signature)
+
+    def _reload_registry_snapshot(self, manual=True):
+        """Reload validated local HR/Society data and regenerate the tree."""
+        signature = self._registry_source_signature()
+        if self.runner.running:
+            self._registry_refresh_pending = True
+            if manual:
+                messagebox.showinfo(
+                    "Refresh wstrzymany",
+                    "Rejestry zostaną odświeżone po zatrzymaniu aktywnego cyklu agentów.",
+                    parent=self.root,
+                )
+            return False
+
+        report = RegistryLoader(Path(self.root_path)).load()
+        if not report.ok:
+            details = "\n".join(report.errors[:8])
+            if manual or signature != self._last_failed_registry_signature:
+                self._log(
+                    "Odrzucono odświeżenie rejestrów — poprzedni poprawny widok pozostaje bez zmian. "
+                    + details.replace("\n", " | ")
+                )
+            self._last_failed_registry_signature = signature
+            if manual:
+                messagebox.showwarning(
+                    "Nie można odświeżyć rejestrów",
+                    "Nowe dane nie przeszły walidacji. Widok pozostaje przy ostatnim poprawnym snapshotcie.\n\n"
+                    + details,
+                    parent=self.root,
+                )
+            return False
+
+        self.report = report
+        self.agents = {row["agent_id"]: row for row in report.agents}
+        self.departments = sorted({
+            row.get("department", "").strip()
+            for row in report.hr_records.values()
+            if row.get("department", "").strip()
+        })
+
+        # Keep the read-only UI and runtime gates on the same validated snapshot.
+        self.gateway.report = report
+        self.gateway.agents = dict(self.agents)
+        self.runner.report = report
+        self.communication.agents = dict(self.agents)
+        self.department_box.configure(values=self.departments)
+        if self.department.get() not in self.departments:
+            self.department.set(self.departments[0] if self.departments else "")
+
+        self._refresh()
+        self._last_registry_signature = signature
+        self._last_failed_registry_signature = None
+        self._registry_refresh_pending = False
+        self._log(
+            f"Rejestry odświeżone: {len(report.agents)} agentów, "
+            f"{len(report.hr_records)} rekordów HR, "
+            f"{len(report.organizations)} organizacji."
+        )
+        return True
+
+    def _poll_registry_sources(self):
+        """Notice local Git-pull or registry-file changes without rebuilding on every tick."""
+        if not self.root.winfo_exists():
+            return
+
+        signature = self._registry_source_signature()
+        if signature != self._last_registry_signature or self._registry_refresh_pending:
+            if not self.runner.running:
+                self._reload_registry_snapshot(manual=False)
+
+        if self.root.winfo_exists():
+            self.root.after(5000, self._poll_registry_sources)
 
     def _refresh(self):
         for item in self.tree.get_children():
@@ -898,7 +1123,8 @@ class AgentManagerWorkspace:
                 or "Stanowisko nieustalone"
             )
             hierarchy.setdefault(org_id, {"label": org_label, "teams": {}})
-            hierarchy[org_id]["teams"].setdefault(team, {}).setdefault(role, []).append(row)
+            role_group = (role, hr.get("manager_id", "").strip())
+            hierarchy[org_id]["teams"].setdefault(team, {}).setdefault(role_group, []).append(row)
 
         corporations_node = "unit::corporations"
         self.tree.insert(
@@ -917,11 +1143,14 @@ class AgentManagerWorkspace:
             for team, roles in sorted(org_data["teams"].items(), key=lambda item: item[0].casefold()):
                 team_node = f"{org_node}::team::{team}"
                 self.tree.insert(
-                    org_node, "end", iid=team_node, text=f"Zespół: {team}",
+                    org_node, "end", iid=team_node, text=f"Dział: {team}",
                     values=("", "", "", "", "", "", "", "", ""), open=True,
                 )
-                for role, agents in sorted(roles.items(), key=lambda item: self._position_sort_key(item[0])):
-                    role_node = f"{team_node}::role::{role}"
+                for (role, manager_hr_id), agents in sorted(
+                    roles.items(),
+                    key=lambda item: (self._position_sort_key(item[0][0]), item[0][1].casefold()),
+                ):
+                    role_node = f"{team_node}::role::{role}::manager::{manager_hr_id or 'unassigned'}"
                     self.tree.insert(
                         team_node, "end", iid=role_node, text=f"Stanowisko: {role}",
                         values=("", "", "", "", "", "", "", "", ""), open=True,
@@ -929,27 +1158,20 @@ class AgentManagerWorkspace:
                     for row in sorted(agents, key=lambda item: item["agent_id"].casefold()):
                         self._insert_agent_row(role_node, row)
 
-            # Reflect only reporting relationships already present in HR.
-            # Department nodes are placed under their manager (for example CEO).
-            for team, roles in org_data["teams"].items():
-                parent_agent_id = self._team_reporting_parent(
-                    org_id, team, self.report.hr_records, self.report.agents
+            # Both department nesting and team construction are derived from
+            # current HR records. Teams are generated from manager_id chains.
+            for department, roles in org_data["teams"].items():
+                parent_agent_id = self._department_reporting_parent(
+                    org_id, department, self.report.hr_records, self.report.agents
                 )
-                team_node = f"{org_node}::team::{team}"
+                department_node = f"{org_node}::team::{department}"
                 if parent_agent_id and self.tree.exists(parent_agent_id):
-                    self.tree.move(team_node, parent_agent_id, "end")
+                    self.tree.move(department_node, parent_agent_id, "end")
                     self.tree.item(parent_agent_id, open=True)
 
-                # If every employee in a position group reports to the same manager
-                # in this department, nest that position directly under the manager.
-                for role, role_agents in roles.items():
-                    manager_agent_id = self._role_reporting_parent(
-                        org_id, team, role_agents, self.report.hr_records, self.report.agents
-                    )
-                    role_node = f"{team_node}::role::{role}"
-                    if manager_agent_id and self.tree.exists(manager_agent_id):
-                        self.tree.move(role_node, manager_agent_id, "end")
-                        self.tree.item(manager_agent_id, open=True)
+                self._nest_department_teams(
+                    org_id, department, department_node, roles
+                )
 
         unemployed_node = "unit::unemployed"
         self.tree.insert(
