@@ -19,7 +19,7 @@ from typing import Any
 
 ROOT = Path(__file__).resolve().parent
 CORP_ROOT = ROOT / "organizations" / "corporations" / "AI-CORPO-000"
-MEMORY_ROOT = CORP_ROOT / "pamiec"
+MEMORY_ROOT = ROOT / "personal_memory" / "AI-CORPO-000"
 DATA_ROOT = ROOT / "agent_manager_data"
 ENV_FILE = ROOT / ".env"
 API_URL = "https://openrouter.ai/api/v1/chat/completions"
@@ -183,7 +183,7 @@ GITHUB — OFICJALNE MIEJSCE PRACY I DOKUMENTACJI
 - Konsola i dziennik Agent Manager służą wyłącznie do technicznych informacji o uruchomieniu, zatrzymaniu, statusie, błędach API, błędach programu i potwierdzeniu operacji. Nie umieszczaj tam treści raportów, poufnych danych ani sekretów.
 - GitHub Issues można traktować jako system zadań wyłącznie wtedy, gdy otrzymasz rzeczywisty dostęp do ich odczytu lub zapisu. W tej wersji Agent Manager nie udostępnia agentom bezpośredniego tworzenia, komentowania ani zamykania Issues. Nie twierdź, że wykonałeś takie operacje.
 - Nie zamykaj, nie usuwaj ani nie oznaczaj zadania jako ukończonego bez sprawdzenia jego kryteriów i potwierdzenia rzeczywistego wykonania.
-- Nie modyfikuj organizations/corporations/AI-CORPO-000/HR/, organizations/corporations/AI-CORPO-000/pamiec/, agent_manager_data/, sekretów, plików konfiguracyjnych ani dokumentów zastrzeżonych przez reguły Agent Manager. Nie próbuj obchodzić ograniczeń przez zmianę nazwy lub ścieżki.
+- Nie modyfikuj organizations/corporations/AI-CORPO-000/HR/, personal_memory/AI-CORPO-000/, agent_manager_data/, sekretów, plików konfiguracyjnych ani dokumentów zastrzeżonych przez reguły Agent Manager. Nie próbuj obchodzić ograniczeń przez zmianę nazwy lub ścieżki.
 - Nie umieszczaj kluczy API, tokenów, haseł, danych osobowych ani prywatnych treści pracowników w repozytorium. Nie odczytuj ani nie ujawniaj cudzych prywatnych pamięci.
 - Przed zmianą sprawdź przekazany aktualny stan pliku. Zachowuj istniejącą treść, historię i ustalenia; wprowadzaj najmniejszą potrzebną zmianę. Nie nadpisuj cudzej pracy nieaktualną kopią.
 - Jeśli zadanie wykracza poza Twoje uprawnienia, wymaga niedostępnego narzędzia albo nie da się go bezpiecznie wykonać, opisz blokadę krótko i skieruj ją do właściwego przełożonego. Nie wymyślaj dostępu ani wyników.
@@ -668,7 +668,7 @@ def github_sync_candidate_add(employee_id: str, role: str, department: str, mana
         "source_reference": "Agent Manager — GitHub integration",
         "notes": "Kandydat dodany przez Agent Manager. Oczekuje na decyzję HR; nie jest uruchamiany.",
     }]
-    folder = f"organizations/corporations/AI-CORPO-000/pamiec/pracownik-{employee_id}"
+    folder = f"personal_memory/AI-CORPO-000/pracownik-{employee_id}"
     memory = (
         f"# Pamięć kandydata {employee_id}\n\n"
         f"- Identyfikator: {employee_id}\n- Stanowisko: {role}\n"
@@ -712,7 +712,7 @@ def github_sync_candidate_remove(employee_id: str, rows: list[dict[str, str]]) -
     writer = csv.DictWriter(csv_buffer, fieldnames=fields, extrasaction="ignore")
     writer.writeheader()
     writer.writerows(new_rows)
-    folder = f"organizations/corporations/AI-CORPO-000/pamiec/pracownik-{employee_id}"
+    folder = f"personal_memory/AI-CORPO-000/pracownik-{employee_id}"
     changes: dict[str, str | None] = {"organizations/corporations/AI-CORPO-000/HR/pracownicy.csv": csv_buffer.getvalue()}
     for name in ("pamiec.md", "osobowosc.md"):
         changes[f"{folder}/{name}"] = None
@@ -973,7 +973,7 @@ def agent_edit_path_ok(path: str) -> bool:
     lower = path.lower()
     if not path or path.startswith("/") or "\\" in path or ".." in path.split("/"):
         return False
-    if lower.startswith(("organizations/corporations/ai-corpo-experiment/pamiec/", "organizations/corporations/ai-corpo-experiment/hr/", "agent_manager_data/", ".github/workflows/")):
+    if lower.startswith(("personal_memory/ai-corpo-000/", "organizations/corporations/ai-corpo-experiment/hr/", "agent_manager_data/", ".github/workflows/")):
         return False
     if lower.startswith(".env") or lower in {
         "organizations/corporations/ai-corpo-experiment/structure", "organizations/corporations/ai-corpo-experiment/regulations.md", "organizations/corporations/ai-corpo-experiment/procedures.md",
@@ -1062,7 +1062,7 @@ Możesz odczytywać pliki przekazane w kontekście i edytować repozytorium.
 Aby zapisać zmiany, na końcu odpowiedzi dodaj GITHUB_CHANGES_JSON: i poprawny JSON:
 {"files":[{"path":"relative/file.py","content":"pełna nowa zawartość"}]}
 Po markerze zwróć sam JSON, bez bloku kodu. Maksymalnie 5 plików na cykl; nie możesz usuwać plików.
-Nie zmieniaj organizations/corporations/AI-CORPO-000/HR/, organizations/corporations/AI-CORPO-000/pamiec/, agent_manager_data/, .env*, plików zasad, agent_manager.py, AGENT_MANAGER.md ani .gitignore.
+Nie zmieniaj organizations/corporations/AI-CORPO-000/HR/, personal_memory/AI-CORPO-000/, agent_manager_data/, .env*, plików zasad, agent_manager.py, AGENT_MANAGER.md ani .gitignore.
 Nie umieszczaj sekretów ani danych wrażliwych. Nie twierdź, że commit się udał, zanim system to potwierdzi.
 """
     task = f"""Wykonaj samodzielny cykl pracy.
