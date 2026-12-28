@@ -17,7 +17,7 @@ The legacy root-level `agent_manager.py` remains disabled. Use the v2 package an
 - Cycle runner with explicit START, selected agents, department and all currently eligible agents, configurable interval, and STOP.
 - Before every cycle API call, the runner re-checks world state, registry eligibility and runtime identity.
 - Cycle reports and a rolling local cycle board stored under ignored `agent_manager_data/`.
-- Restricted GitHub repository context and multi-file commits, with path restrictions, file-count and size limits, and non-force branch updates.
+- Read-only GitHub repository context for work cycles. Simulator source changes are converted into local proposals; they are never committed by the agent cycle itself.
 - Tkinter Control Center with agent registry, provider/model assignments, persistent manual chats, cycle controls, technical log and a separate agent-mail window.
 - Hierarchical Control Center registry with three distinct Society units: `Korporacje` (corporation → team/department → position → agent), `Bezrobotni` (unemployed residents as individual entries, without invented roles or employer), and `Rząd` (a separate government hierarchy, not a corporation). The government outline shows the executive branch with an unfilled Prime Minister position at its top, then the Council of Ministers and a placeholder for ministries; Parliament and Courts are represented as separate branches. These are structural placeholders only: no government employees, HR records, appointments or active government operations are created. Reporting relationships inside corporations are reflected only when supported by existing HR `manager_id` records. All tree changes are presentation-only and do not alter employment or HR data.
 
@@ -37,10 +37,18 @@ The legacy root-level `agent_manager.py` remains disabled. Use the v2 package an
 | Cycle interval | Control Center |
 | Cycle history and reports | `cycle_history.json`, `cycle_reports/` |
 | Shared cycle board | `cycle_board.md` |
-| GitHub repository context and agent commits | `github_adapter.py` |
+| GitHub repository context and simulator proposals | `github_adapter.py`, `development.py` and the owner-approval tab |
 | Agent communication | Communication tab/window, including DEV |
 
 Candidate creation/removal remains disabled. HR and Society registry writes are not part of this manager.
+
+## Simulator development with owner approval
+
+Agents can work on the separate AI Society Simulator under `simulator/`. Each code proposal is queued locally for review. The Control Center has a **Rozwój symulatora** tab where the owner can inspect the complete proposal, reject it or explicitly approve a single commit to a dedicated non-main branch. The approval audit is appended in the same commit. A model cycle never commits simulator code by itself.
+
+See `simulator_development/DEVELOPMENT_POLICY.md` and `simulator_development/REWARD_POLICY.md`. A feature earns an SRT reward only after the owner accepts the completed functionality; the amount and funded budget must be agreed before work begins. Reward payments are design-only while finance writes remain disabled.
+
+The current model default for DeepSeek is `deepseek-flash`; `deepseek-v4-pro` is available by entering its model ID. Cost assumptions and hourly estimates are in `simulator_development/DEEPSEEK_COST_ESTIMATE.md`.
 
 ## Platform architecture
 
