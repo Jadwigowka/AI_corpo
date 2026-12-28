@@ -114,6 +114,8 @@ def validate_application_registries(files: Mapping[str, str]) -> None:
                 "HIRED is blocked until a separately approved atomic HR and Society employment workflow exists."
             )
         opening_id = row["opening_id"].strip()
+        if row["status"] != "DRAFT" and not opening_id:
+            raise DomainValidationError(f"Application {app_id}: a submitted application must reference an opening.")
         if opening_id and opening_id not in opening_by_id:
             raise DomainValidationError(f"Application {app_id}: referenced opening does not exist.")
         if opening_id:
