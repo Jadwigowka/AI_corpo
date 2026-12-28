@@ -99,7 +99,9 @@ def audit_society_and_organizations(root, agents, organizations, hr_records) -> 
             result.errors.append(f"{agent_id}: unsupported social_status {social_status!r}.")
         if employment_status not in EMPLOYMENT_STATUSES:
             result.errors.append(f"{agent_id}: unsupported employment_status {employment_status!r}.")
-        if hr_id:
+        # Unemployed residents may keep a historical HR identifier. It is not
+        # a current employment link and must not be resolved against active HR.
+        if hr_id and employment_status != "unemployed":
             agent_by_hr[hr_id].append(agent)
 
     for org_id, org in organizations.items():
