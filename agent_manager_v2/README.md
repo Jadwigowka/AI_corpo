@@ -76,7 +76,6 @@ Communication is disabled unless explicitly enabled for the command/service. `Ag
 ## Not implemented yet
 
 - Model-provider router and model API calls.
-- Model-provider router and model API calls.
 - Agent execution, scheduler and global STOP coordination.
 - Persistent manual-chat UI and per-agent provider configuration.
 - Cryptographic identity, OS-level mailbox isolation and encrypted storage.
