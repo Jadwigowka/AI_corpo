@@ -57,8 +57,8 @@ def main() -> int:
         if args.gui:
             if not args.enable_communication:
                 raise CommunicationError("GUI requires --enable-communication.")
-            from .desktop import launch_communication_gui
-            launch_communication_gui(service)
+            from .workspace import launch_agent_manager
+            launch_agent_manager(root, report, service)
             return 0
         if args.inbox:
             if not args.enable_communication:
