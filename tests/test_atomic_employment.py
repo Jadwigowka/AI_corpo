@@ -7,6 +7,7 @@ import unittest
 
 from agent_manager_v2.authorization import ActorAuthenticator, AuthorizationPolicy
 from agent_manager_v2.domain_write_service import DomainWriteService, DomainWritesDisabled
+from agent_manager_v2.write_api import DomainCommand, DomainCommandType
 from agent_manager_v2.employment import (
     EmploymentCommandError,
     HireInput,
@@ -291,6 +292,56 @@ class AtomicEmploymentTests(unittest.TestCase):
         self.assertEqual(len(plan.changes), 4)
         with self.assertRaises(ValueError):
             DomainWritePlanner().build_plan(command, snapshot, {APP_PATH: proposal[APP_PATH]})
+
+    def test_service_rejects_forged_hire_payload_with_inconsistent_hr(self):
+        snapshot = self.make_snapshot()
+        authenticator = ActorAuthenticator("atomic-employment-test-secret-over-32-bytes")
+        actor = authenticator.authenticate("MANAGER-1", ORG)
+        command, proposal = build_hire_command(
+            snapshot, hire_input(), actor,
+            operation_id="OP-HIRE-0101",
+            reason="Test forged inconsistent payload.",
+        )
+        employees = list(csv.DictReader(io.StringIO(proposal[HR_PATH])))
+        hired = next(row for row in employees if row["employee_id"] == "AGENT-0001")
+        hired["employment_status"] = "accepted_pending_start"
+        proposal[HR_PATH] = write_csv(HR_EMPLOYEE_FIELDS, employees)
+        service = DomainWriteService(
+            planner=DomainWritePlanner(),
+            authorization=AuthorizationPolicy({
+                (ORG, "employment_admin"): frozenset({"MANAGER-1"}),
+            }, authenticator),
+            adapter=GitHubDataAdapter(FakeTransport(), "Jadwigowka/AI_corpo", "main"),
+        )
+        with self.assertRaises(ValueError):
+            service.prepare(actor, command, snapshot, proposal)
+
+    def test_non_hire_command_cannot_create_hired_application(self):
+        snapshot = self.make_snapshot()
+        authenticator = ActorAuthenticator("atomic-employment-test-secret-over-32-bytes")
+        actor = authenticator.authenticate("MANAGER-1", ORG)
+        policy = AuthorizationPolicy({
+            (ORG, "recruitment_decide"): frozenset({"MANAGER-1"}),
+        }, authenticator)
+        applications = list(csv.DictReader(io.StringIO(snapshot.files[APP_PATH])))
+        applications[0]["status"] = "HIRED"
+        proposed = {APP_PATH: write_csv(APPLICATION_FIELDS, applications)}
+        command = DomainCommand(
+            operation_id="OP-HIRE-0102",
+            command_type=DomainCommandType.UPDATE_APPLICATION_STATUS,
+            actor_id=actor.actor_id,
+            actor_organization=actor.organization_id,
+            reason="Attempted direct HIRED status change.",
+            expected_head_sha=snapshot.commit_sha,
+            expected_record_versions={"application:APP-0001": snapshot.record_versions["application:APP-0001"]},
+        )
+        service = DomainWriteService(
+            planner=DomainWritePlanner(),
+            authorization=policy,
+            adapter=GitHubDataAdapter(FakeTransport(), "Jadwigowka/AI_corpo", "main"),
+        )
+        with self.assertRaises(ValueError):
+            service.prepare(actor, command, snapshot, proposed)
 
     def test_domain_service_keeps_hire_writes_disabled(self):
         snapshot = self.make_snapshot()
