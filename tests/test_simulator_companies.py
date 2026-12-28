@@ -456,6 +456,43 @@ class CompanySimulatorTests(unittest.TestCase):
         self.assertEqual(len(self.company._project_work_state()["daily_cycles"]), 3)
         self.assertEqual(second["daily_cycles"][-1]["date"], "2026-01-04")
 
+
+    def test_daily_report_detects_overdue_work_stock_alerts_and_blocked_projects(self):
+        item = self.company.create_work_item(
+            "ACME-001",
+            "Urgent release task",
+            "Prepare and verify the urgent release checklist.",
+            "Technical",
+            priority="URGENT",
+            due_at="2026-01-01T00:00:00Z",
+        )
+        self.company.create_resource(
+            "ACME-001", "Spare server", "HARDWARE", "pcs", quantity=1, reorder_level=1
+        )
+        project = self.company.create_project(
+            "ACME-001",
+            "Blocked integration",
+            "Integrate the internal systems and resolve dependencies.",
+        )
+        self.company.change_project_status(project["project_id"], "PLANNING")
+        self.company.change_project_status(project["project_id"], "ACTIVE")
+        self.company.change_project_status(
+            project["project_id"], "BLOCKED", reason="Waiting for integration access."
+        )
+        self.company.run_days(1)
+        report = self.company.report()
+        alert_types = {item["type"] for item in report["alerts"]}
+        self.assertIn("TASK_OVERDUE", alert_types)
+        self.assertIn("HIGH_PRIORITY_UNASSIGNED", alert_types)
+        self.assertIn("RESOURCE_REORDER", alert_types)
+        self.assertIn("PROJECT_BLOCKED", alert_types)
+        daily_event = next(
+            event for event in self.engine.state["domain_events"]
+            if event["event_type"] == "company.daily_cycle_recorded"
+        )
+        self.assertEqual(len(daily_event["payload"]["alerts"]), len(report["alerts"]))
+        self.assertEqual(report["totals"]["alerts"], len(report["alerts"]))
+
     def test_company_module_rejects_live_world_engine(self):
         live = SimulationEngine(self.root, self.root / "live.sqlite3", sandbox=False)
         with self.assertRaisesRegex(SimulationError, "isolated sandbox"):

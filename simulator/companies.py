@@ -1181,6 +1181,82 @@ class CompanySimulator:
                 and parse_datetime(item["due_at"]) < self.engine.simulation_time
                 and item["status"] not in {"COMPLETED", "CANCELLED"}
             )
+            alerts = []
+            for item in org_work:
+                if (
+                    item.get("due_at")
+                    and parse_datetime(item["due_at"]) < self.engine.simulation_time
+                    and item["status"] not in {"ACCEPTED", "CANCELLED"}
+                ):
+                    alerts.append({
+                        "organization_id": org_id,
+                        "type": "TASK_OVERDUE",
+                        "severity": "HIGH",
+                        "reference_id": item["work_item_id"],
+                        "message": f"Task is overdue: {item['title']}",
+                    })
+                if item["status"] == "SUBMITTED_FOR_REVIEW":
+                    alerts.append({
+                        "organization_id": org_id,
+                        "type": "TASK_PENDING_REVIEW",
+                        "severity": "INFO",
+                        "reference_id": item["work_item_id"],
+                        "message": f"Task awaits owner review: {item['title']}",
+                    })
+                if (
+                    item["status"] == "OPEN"
+                    and item["priority"] in {"HIGH", "URGENT"}
+                    and not item.get("assignee_id")
+                ):
+                    alerts.append({
+                        "organization_id": org_id,
+                        "type": "HIGH_PRIORITY_UNASSIGNED",
+                        "severity": "MEDIUM",
+                        "reference_id": item["work_item_id"],
+                        "message": f"High-priority task is not assigned: {item['title']}",
+                    })
+            for milestone in org_milestones:
+                if (
+                    milestone.get("due_at")
+                    and parse_datetime(milestone["due_at"]) < self.engine.simulation_time
+                    and milestone["status"] not in {"COMPLETED", "CANCELLED"}
+                ):
+                    alerts.append({
+                        "organization_id": org_id,
+                        "type": "MILESTONE_OVERDUE",
+                        "severity": "HIGH",
+                        "reference_id": milestone["milestone_id"],
+                        "message": f"Milestone is overdue: {milestone['title']}",
+                    })
+            for project in org_projects:
+                if project["status"] == "BLOCKED":
+                    alerts.append({
+                        "organization_id": org_id,
+                        "type": "PROJECT_BLOCKED",
+                        "severity": "MEDIUM",
+                        "reference_id": project["project_id"],
+                        "message": f"Project is blocked: {project['title']}",
+                    })
+            for resource in org_resources:
+                available = resource["quantity"] - resource["reserved"]
+                if available <= resource["reorder_level"]:
+                    alerts.append({
+                        "organization_id": org_id,
+                        "type": "RESOURCE_REORDER",
+                        "severity": "MEDIUM",
+                        "reference_id": resource["resource_id"],
+                        "message": (
+                            f"Resource at or below reorder level: {resource['name']} "
+                            f"({available} {resource['unit']} available)"
+                        ),
+                    })
+            alerts.sort(
+                key=lambda item: (
+                    {"HIGH": 0, "MEDIUM": 1, "INFO": 2}.get(item["severity"], 3),
+                    item["type"],
+                    item["reference_id"],
+                )
+            )
             attrs = organization["attributes"]
             results.append({
                 "organization_id": org_id,
@@ -1218,12 +1294,18 @@ class CompanySimulator:
                 "work_items_total": len(org_work),
                 "work_items_by_status": dict(sorted(task_counts.items())),
                 "work_items_overdue": overdue,
+                "alerts": alerts,
             })
+        all_alerts = [
+            alert for organization in results
+            for alert in organization["alerts"]
+        ]
         return {
             "world_id": self.engine.world_id,
             "mode": "SANDBOX",
             "simulation_time": utc_iso(self.engine.simulation_time),
             "organizations": results,
+            "alerts": all_alerts,
             "totals": {
                 "organizations": len(results),
                 "employees": sum(item["employees_total"] for item in results),
@@ -1239,6 +1321,7 @@ class CompanySimulator:
                 "milestones": sum(item["milestones_total"] for item in results),
                 "milestones_completed": sum(item["milestones_completed"] for item in results),
                 "work_items": sum(item["work_items_total"] for item in results),
+                "alerts": len(all_alerts),
             },
             "financial_operations_performed": False,
         }
@@ -1263,6 +1346,7 @@ class CompanySimulator:
                 "simulation_time": daily_report["simulation_time"],
                 "summary": daily_report["totals"],
                 "organization_count": len(daily_report["organizations"]),
+                "alerts": daily_report["alerts"],
             }
             self.engine.record_domain_event("company.daily_cycle_recorded", payload)
             results.append(payload)
