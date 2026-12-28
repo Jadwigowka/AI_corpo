@@ -69,5 +69,97 @@ class ReportingHierarchyTests(unittest.TestCase):
         )
         self.assertIsNone(parent)
 
+
+class FakeTree:
+    def __init__(self):
+        self.nodes = {}
+        self.roots = []
+
+    def get_children(self, parent=""):
+        if not parent:
+            return list(self.roots)
+        return [iid for iid, node in self.nodes.items() if node["parent"] == parent]
+
+    def delete(self, iid):
+        self.nodes.pop(iid, None)
+        if iid in self.roots:
+            self.roots.remove(iid)
+
+    def insert(self, parent, index, iid, text, values, open=False):
+        self.nodes[iid] = {"parent": parent, "text": text, "values": values, "open": open}
+        if not parent:
+            self.roots.append(iid)
+
+    def exists(self, iid):
+        return iid in self.nodes
+
+    def move(self, iid, parent, index):
+        self.nodes[iid]["parent"] = parent
+        if iid in self.roots:
+            self.roots.remove(iid)
+
+    def item(self, iid, **kwargs):
+        self.nodes[iid].update(kwargs)
+
+
+class UnemployedPlacementTests(unittest.TestCase):
+    def test_unemployed_people_are_individual_rows_at_the_bottom(self):
+        from types import SimpleNamespace
+
+        workspace = AgentManagerWorkspace.__new__(AgentManagerWorkspace)
+        workspace.report = SimpleNamespace(
+            agents=[
+                {
+                    "agent_id": "EMPLOYED-001",
+                    "hr_employee_id": "HR-001",
+                    "current_organization_id": "CORP-001",
+                    "employment_status": "active",
+                    "runtime_status": "stopped",
+                },
+                {
+                    "agent_id": "UNEMPLOYED-001",
+                    "hr_employee_id": "",
+                    "employment_status": "unemployed",
+                    "runtime_status": "stopped",
+                    "career_interest_department": "Engineering",
+                    "career_interest_role": "Programmer",
+                },
+            ],
+            hr_records={
+                "HR-001": {
+                    "_organization_id": "CORP-001",
+                    "department": "Engineering",
+                    "role": "Programmer",
+                }
+            },
+            organizations={"CORP-001": {"name": "Example Corp"}},
+        )
+        workspace.tree = FakeTree()
+        workspace.activity = {}
+        workspace.assignments = SimpleNamespace(
+            resolve=lambda _agent_id, _department: {
+                "provider": "openrouter",
+                "model": "test-model",
+            }
+        )
+
+        workspace._refresh()
+
+        unemployed_group = "org::__UNASSIGNED__"
+        self.assertEqual(workspace.tree.roots[-1], unemployed_group)
+        self.assertEqual(
+            workspace.tree.nodes["UNEMPLOYED-001"]["parent"],
+            unemployed_group,
+        )
+        self.assertEqual(
+            workspace.tree.get_children(unemployed_group),
+            ["UNEMPLOYED-001"],
+        )
+        self.assertEqual(
+            workspace.tree.nodes[unemployed_group]["text"],
+            "Osoby bez zatrudnienia — poza korporacjami",
+        )
+
+
 if __name__ == "__main__":
     unittest.main()
