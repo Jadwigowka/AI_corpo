@@ -213,11 +213,38 @@ class AtomicEmploymentTests(unittest.TestCase):
         positions = list(csv.DictReader(io.StringIO(proposal[POSITIONS_PATH])))
 
         self.assertEqual(application["status"], "HIRED")
+        self.assertEqual(applicant["employment_status"], "accepted_pending_start")
+        self.assertEqual(applicant["current_organization_id"], "")
+        self.assertEqual(applicant["pending_organization_id"], ORG)
+        self.assertEqual(applicant["runtime_status"], "not_verified")
+        self.assertEqual(hired_employee["employment_status"], "accepted_pending_start")
+        self.assertEqual(hired_employee["manager_id"], "MANAGER-1")
+        self.assertEqual(positions[0]["occupancy_status"], "obsadzone_wstepnie:AGENT-0001")
+
+    def test_hire_on_start_date_marks_active_without_starting_agent_runtime(self):
+        snapshot = self.make_snapshot()
+        proposal = create_hire_proposal(
+            snapshot.files,
+            hire_input(start_date="2026-12-28"),
+        )
+        complete = dict(snapshot.files)
+        complete.update(proposal)
+        validate_hired_employment_consistency(complete)
+        applicant = next(
+            row for row in csv.DictReader(io.StringIO(proposal[SOCIETY_REGISTRY_PATH]))
+            if row["agent_id"] == "AGENT-0001"
+        )
+        hired_employee = next(
+            row for row in csv.DictReader(io.StringIO(proposal[HR_PATH]))
+            if row["employee_id"] == "AGENT-0001"
+        )
+        position = next(csv.DictReader(io.StringIO(proposal[POSITIONS_PATH])))
         self.assertEqual(applicant["employment_status"], "active_working_assignment")
         self.assertEqual(applicant["current_organization_id"], ORG)
+        self.assertEqual(applicant["pending_organization_id"], "")
         self.assertEqual(applicant["runtime_status"], "not_verified")
-        self.assertEqual(hired_employee["manager_id"], "MANAGER-1")
-        self.assertEqual(positions[0]["occupancy_status"], "occupied:AGENT-0001")
+        self.assertEqual(hired_employee["employment_status"], "active_working_assignment")
+        self.assertEqual(position["occupancy_status"], "occupied:AGENT-0001")
 
     def test_hire_requires_accepted_pending_hr_application(self):
         files, _ = fixtures()
