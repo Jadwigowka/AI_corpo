@@ -138,7 +138,7 @@ def audit_world_configuration(root: Path) -> WorldAudit:
             result.errors.append(f"{prefix}.path must be a non-empty relative path.")
             continue
         pure_path = PurePosixPath(module_rel)
-        if pure_path.is_absolute() or ".." in pure_path.parts:
+        if "\\" in module_rel or pure_path.is_absolute() or ".." in pure_path.parts:
             result.errors.append(f"{prefix}.path must stay inside the repository.")
             continue
         normalized = pure_path.as_posix().rstrip("/") + "/"
