@@ -33,6 +33,7 @@ def account(account_id, account_type, normal_side, owner_type, owner_id):
         "account_type": account_type,
         "normal_side": normal_side,
         "status": "ACTIVE",
+        "closed_at": "",
     }
 
 
@@ -182,6 +183,70 @@ class EconomyLedgerTests(unittest.TestCase):
             ],
         )
         with self.assertRaisesRegex(LedgerValidationError, "SRT issuance"):
+            validate_economy_ledger(snapshot)
+
+    def test_closed_account_can_keep_history_when_reversed_to_zero_before_closure(self):
+        accounts = [
+            account("EXP-001", "EXPENSE", "DEBIT", "ORGANIZATION", "AI-CORPO-000"),
+            account("PAY-001", "LIABILITY", "CREDIT", "AGENT", "AGENT-001"),
+        ]
+        for item in accounts:
+            item["status"] = "CLOSED"
+            item["closed_at"] = "2026-12-29T12:00:00Z"
+        snapshot = files(
+            accounts=accounts,
+            transactions=[
+                transaction("TXN-001", "OP-000001", timestamp="2026-12-29T10:00:00Z"),
+                transaction(
+                    "TXN-002", "OP-000002", "REVERSAL",
+                    timestamp="2026-12-29T11:00:00Z", reverses="TXN-001",
+                ),
+            ],
+            entries=[
+                entry("ENT-001", "TXN-001", "EXP-001", "DEBIT", 500),
+                entry("ENT-002", "TXN-001", "PAY-001", "CREDIT", 500),
+                entry("ENT-003", "TXN-002", "EXP-001", "CREDIT", 500),
+                entry("ENT-004", "TXN-002", "PAY-001", "DEBIT", 500),
+            ],
+        )
+        report = validate_economy_ledger(snapshot)
+        self.assertEqual(report.balances_minor["EXP-001"], 0)
+        self.assertEqual(report.balances_minor["PAY-001"], 0)
+
+    def test_rejects_posting_after_account_close_time(self):
+        cash = account("CASH-001", "ASSET", "DEBIT", "AGENT", "AGENT-001")
+        liability = account("LIAB-001", "LIABILITY", "CREDIT", "ORGANIZATION", "AI-CORPO-000")
+        cash.update({"status": "CLOSED", "closed_at": "2026-12-29T12:00:00Z"})
+        snapshot = files(
+            accounts=[cash, liability],
+            transactions=[
+                transaction("TXN-001", "OP-000001", "INTERNAL_TRANSFER", "2026-12-29T13:00:00Z")
+            ],
+            entries=[
+                entry("ENT-001", "TXN-001", "CASH-001", "DEBIT", 100),
+                entry("ENT-002", "TXN-001", "LIAB-001", "CREDIT", 100),
+            ],
+        )
+        with self.assertRaisesRegex(LedgerValidationError, "later than account"):
+            validate_economy_ledger(snapshot)
+
+    def test_closed_account_must_have_zero_final_balance(self):
+        accounts = [
+            account("EXP-001", "EXPENSE", "DEBIT", "ORGANIZATION", "AI-CORPO-000"),
+            account("PAY-001", "LIABILITY", "CREDIT", "AGENT", "AGENT-001"),
+        ]
+        for item in accounts:
+            item["status"] = "CLOSED"
+            item["closed_at"] = "2026-12-29T12:00:00Z"
+        snapshot = files(
+            accounts=accounts,
+            transactions=[transaction("TXN-001", "OP-000001")],
+            entries=[
+                entry("ENT-001", "TXN-001", "EXP-001", "DEBIT", 500),
+                entry("ENT-002", "TXN-001", "PAY-001", "CREDIT", 500),
+            ],
+        )
+        with self.assertRaisesRegex(LedgerValidationError, "zero final balance"):
             validate_economy_ledger(snapshot)
 
     def test_rejects_timestamp_without_timezone(self):
