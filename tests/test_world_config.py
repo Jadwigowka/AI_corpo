@@ -73,6 +73,17 @@ class WorldConfigurationAuditTests(unittest.TestCase):
             result = audit_world_configuration(root)
             self.assertTrue(any("inside the repository" in item for item in result.errors))
 
+    def test_module_path_rejects_windows_separator_traversal(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self.make_root(root)
+            path = root / "shared/MODULE_REGISTRY.json"
+            data = json.loads(path.read_text(encoding="utf-8"))
+            data["modules"][0]["path"] = "..\\outside/"
+            path.write_text(json.dumps(data), encoding="utf-8")
+            result = audit_world_configuration(root)
+            self.assertTrue(any("inside the repository" in item for item in result.errors))
+
     def test_module_directory_must_exist(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
