@@ -17,6 +17,7 @@ from .context_optimizer import (
     CORE_SYSTEM_PROMPT, CYCLE_POLICY_PROMPT, LocalDocumentCache,
     bounded_text, compact_history, load_shared_document_sources,
 )
+from simulator import CompanySimulator, SimulationEngine, SimulationError
 
 MAX_CYCLE_HISTORY = 24
 
@@ -346,6 +347,37 @@ class CycleRunner:
                 self.on_event("error", candidate_id, str(exc))
         self.on_event("stopped", "", "Candidate recruitment round finished. No HR/employment records were changed.")
 
+    def _assigned_company_task(self, agent_id: str):
+        database_path = self.root / "agent_manager_data" / "simulator" / "sandbox.sqlite3"
+        if not database_path.is_file():
+            return None, None
+        try:
+            engine = SimulationEngine(
+                self.root,
+                database_path=database_path,
+                sandbox=True,
+            )
+            company = CompanySimulator(engine)
+            candidates = [
+                item for item in company.list_work_items()
+                if item.get("assignee_id") == agent_id
+                and item.get("status") in {"ASSIGNED", "CHANGES_REQUESTED"}
+            ]
+            if not candidates:
+                return None, None
+            candidates.sort(
+                key=lambda item: (
+                    {"URGENT": 0, "HIGH": 1, "NORMAL": 2, "LOW": 3}.get(item.get("priority"), 4),
+                    item.get("due_at") or "9999",
+                    item.get("created_at", ""),
+                    item["work_item_id"],
+                )
+            )
+            return company, candidates[0]
+        except (SimulationError, OSError, ValueError) as exc:
+            self.on_event("warning", agent_id, f"Company task queue unavailable: {exc}")
+            return None, None
+
     def _run(self, targets: list[dict[str, str]], once: bool) -> None:
         cycle = 0
         while not self.stop_event.is_set():
@@ -356,6 +388,9 @@ class CycleRunner:
                     break
                 agent_id = agent["agent_id"]
                 self.on_event("working", agent_id, "Cycle started.")
+                company_service = None
+                work_item = None
+                work_item_started = False
                 try:
                     # Re-read world configuration and re-check the full allowlist before every API call.
                     self.validate_targets([agent_id])
@@ -374,10 +409,41 @@ class CycleRunner:
                             "DeepSeek działa teraz w godzinach peak; stawki input i output są 2x wyższe niż off-peak."
                         )
                     history = self._load_history(agent_id)
-                    task = {
-                        "role": "user",
-                        "content": "Perform one work cycle appropriate to your role. If no actionable work is available, state that clearly. Do not claim repository changes unless they are actually committed by an available tool.",
-                    }
+                    company_service, work_item = self._assigned_company_task(agent_id)
+                    if work_item is not None:
+                        company_service.start_work_item(
+                            work_item["work_item_id"],
+                            actor_id=agent_id,
+                        )
+                        work_item_started = True
+                        feedback = work_item.get("review_feedback", "").strip()
+                        task_content = (
+                            "WYKONAJ PRZYDZIELONE ZADANIE W FIRMIE.\n"
+                            f"ID: {work_item['work_item_id']}\n"
+                            f"Organizacja: {work_item['organization_id']}\n"
+                            f"Dział: {work_item['department']}\n"
+                            f"Tytuł: {work_item['title']}\n"
+                            f"Opis: {work_item['description']}\n"
+                            f"Priorytet: {work_item['priority']}\n"
+                            f"Termin UTC: {work_item.get('due_at') or 'nie określono'}\n"
+                            + (f"Uwagi do poprawy: {feedback}\n" if feedback else "")
+                            + "Przygotuj konkretny rezultat i opisz, co zostało wykonane. "
+                            "Nie zgłaszaj fikcyjnych działań. Nie zmieniaj HR, zatrudnienia, "
+                            "prawa, rachunków, sald ani emisji waluty. Nie wykonuj commitów. "
+                            "Zmiany kodu przedstawiaj wyłącznie przez istniejący mechanizm "
+                            "propozycji rozwoju symulatora. Wynik trafi do akceptacji właściciela."
+                        )
+                        task = {"role": "user", "content": task_content}
+                        self.on_event(
+                            "task",
+                            agent_id,
+                            f"Started assigned work item {work_item['work_item_id']}: {work_item['title']}",
+                        )
+                    else:
+                        task = {
+                            "role": "user",
+                            "content": "Perform one work cycle appropriate to your role. If no actionable work is available, state that clearly. Do not claim repository changes unless they are actually committed by an available tool.",
+                        }
                     shared_query = "\n".join([
                         str(agent.get("agent_id", "")),
                         str(hr.get("role", "")),
@@ -410,6 +476,8 @@ class CycleRunner:
                         employee_id=agent_id,
                         department=hr.get("department"),
                     )
+                    if not isinstance(answer, str) or not answer.strip():
+                        raise CycleError("Agent returned an empty work result.")
                     status_text = answer
                     if CHANGE_MARKER in answer:
                         try:
@@ -428,12 +496,38 @@ class CycleRunner:
                         except DevelopmentProposalError as exc:
                             status_text = answer.split(CHANGE_MARKER, 1)[0].rstrip()
                             status_text += f"\\n\\n[Simulator proposal rejected: {exc}]"
+                    if work_item is not None and company_service is not None:
+                        submitted = company_service.submit_work_item(
+                            work_item["work_item_id"],
+                            agent_id,
+                            bounded_text(status_text, 3800, "company work result"),
+                        )
+                        work_item_started = False
+                        self.on_event(
+                            "task",
+                            agent_id,
+                            f"Work item {submitted['work_item_id']} submitted for owner review.",
+                        )
                     history.extend([task, {"role": "assistant", "content": status_text}])
                     self._save_history(agent_id, history)
                     self._write_report(agent_id, status_text, model)
                     self._board_append(agent_id, hr.get("role", ""), status_text)
                     self.on_event("agent", agent_id, f"Cycle complete ({model}).")
-                except (CycleError, RuntimeGateError, ProviderError, GitHubAdapterError, DevelopmentProposalError, OSError, ValueError) as exc:
+                except (CycleError, RuntimeGateError, ProviderError, GitHubAdapterError, DevelopmentProposalError, SimulationError, OSError, ValueError) as exc:
+                    if company_service is not None and work_item is not None and work_item_started:
+                        try:
+                            company_service.fail_work_item(
+                                work_item["work_item_id"],
+                                agent_id,
+                                str(exc),
+                            )
+                            self.on_event(
+                                "task",
+                                agent_id,
+                                f"Work item {work_item['work_item_id']} failed and can be reassigned.",
+                            )
+                        except SimulationError as failure_error:
+                            self.on_event("warning", agent_id, f"Could not record work-item failure: {failure_error}")
                     self.on_event("error", agent_id, str(exc))
             if once or self.stop_event.is_set():
                 break
