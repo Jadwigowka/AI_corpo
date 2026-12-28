@@ -57,9 +57,11 @@ class CompanySimulationWindow:
         company_tab = ttk.Frame(tabs, padding=8)
         work_tab = ttk.Frame(tabs, padding=8)
         project_tab = ttk.Frame(tabs, padding=8)
+        resource_tab = ttk.Frame(tabs, padding=8)
         tabs.add(company_tab, text="Firmy i zatrudnienie")
         tabs.add(work_tab, text="Zadania firmowe")
         tabs.add(project_tab, text="Projekty")
+        tabs.add(resource_tab, text="Zasoby")
 
         self.company_tree = ttk.Treeview(
             company_tab,
@@ -173,6 +175,65 @@ class CompanySimulationWindow:
         self.milestone_tree.pack(side="left", fill="both", expand=True)
         milestone_scroll.pack(side="right", fill="y")
 
+        resource_toolbar = ttk.Frame(resource_tab)
+        resource_toolbar.pack(fill="x", pady=(0, 6))
+        ttk.Button(resource_toolbar, text="Nowy zasób", command=self.create_resource).pack(side="left", padx=(0, 4))
+        ttk.Button(resource_toolbar, text="Korekta stanu", command=self.adjust_resource_stock).pack(side="left", padx=4)
+        ttk.Button(resource_toolbar, text="Rezerwuj", command=self.reserve_resource).pack(side="left", padx=4)
+        ttk.Button(resource_toolbar, text="Zwolnij rezerwację", command=self.release_resource).pack(side="left", padx=4)
+        ttk.Button(resource_toolbar, text="Zużyj", command=self.consume_resource).pack(side="left", padx=4)
+
+        resource_frame = ttk.LabelFrame(resource_tab, text="Zasoby organizacji", padding=4)
+        resource_frame.pack(fill="both", expand=True, pady=(0, 6))
+        self.resource_tree = ttk.Treeview(
+            resource_frame,
+            columns=("id", "organization", "name", "category", "unit", "quantity", "reserved", "available", "reorder"),
+            show="headings",
+            height=8,
+        )
+        resource_columns = {
+            "id": ("ID", 145),
+            "organization": ("Firma", 120),
+            "name": ("Zasób", 190),
+            "category": ("Kategoria", 145),
+            "unit": ("Jednostka", 85),
+            "quantity": ("Stan", 70),
+            "reserved": ("Zarezerwowane", 105),
+            "available": ("Dostępne", 75),
+            "reorder": ("Próg", 70),
+        }
+        for column, (heading, width) in resource_columns.items():
+            self.resource_tree.heading(column, text=heading)
+            self.resource_tree.column(column, width=width, minwidth=55, anchor="w")
+        resource_scroll = ttk.Scrollbar(resource_frame, orient="vertical", command=self.resource_tree.yview)
+        self.resource_tree.configure(yscrollcommand=resource_scroll.set)
+        self.resource_tree.pack(side="left", fill="both", expand=True)
+        resource_scroll.pack(side="right", fill="y")
+
+        reservation_frame = ttk.LabelFrame(resource_tab, text="Rezerwacje", padding=4)
+        reservation_frame.pack(fill="both", expand=True)
+        self.reservation_tree = ttk.Treeview(
+            reservation_frame,
+            columns=("id", "resource", "project", "quantity", "remaining", "status"),
+            show="headings",
+            height=7,
+        )
+        reservation_columns = {
+            "id": ("Rezerwacja", 170),
+            "resource": ("Zasób", 150),
+            "project": ("Projekt", 150),
+            "quantity": ("Początkowo", 90),
+            "remaining": ("Pozostało", 90),
+            "status": ("Status", 135),
+        }
+        for column, (heading, width) in reservation_columns.items():
+            self.reservation_tree.heading(column, text=heading)
+            self.reservation_tree.column(column, width=width, minwidth=55, anchor="w")
+        reservation_scroll = ttk.Scrollbar(reservation_frame, orient="vertical", command=self.reservation_tree.yview)
+        self.reservation_tree.configure(yscrollcommand=reservation_scroll.set)
+        self.reservation_tree.pack(side="left", fill="both", expand=True)
+        reservation_scroll.pack(side="right", fill="y")
+
         ttk.Label(
             outer,
             text=(
@@ -250,6 +311,41 @@ class CompanySimulationWindow:
                     ),
                 )
             self.refresh_milestones()
+            for item in self.resource_tree.get_children():
+                self.resource_tree.delete(item)
+            for resource in self.company.list_resources():
+                self.resource_tree.insert(
+                    "",
+                    "end",
+                    iid=resource["resource_id"],
+                    values=(
+                        resource["resource_id"],
+                        resource["organization_id"],
+                        resource["name"],
+                        resource["category"],
+                        resource["unit"],
+                        resource["quantity"],
+                        resource["reserved"],
+                        resource["available"],
+                        resource["reorder_level"],
+                    ),
+                )
+            for item in self.reservation_tree.get_children():
+                self.reservation_tree.delete(item)
+            for reservation in self.company.list_reservations(active_only=False):
+                self.reservation_tree.insert(
+                    "",
+                    "end",
+                    iid=reservation["reservation_id"],
+                    values=(
+                        reservation["reservation_id"],
+                        reservation["resource_id"],
+                        reservation.get("project_id") or "—",
+                        reservation["quantity"],
+                        reservation["remaining"],
+                        reservation["status"],
+                    ),
+                )
             totals = report["totals"]
             self.summary_var.set(
                 f"Czas symulacji: {report['simulation_time']} | Firmy: {totals['organizations']} "
@@ -263,6 +359,160 @@ class CompanySimulationWindow:
             )
         except (SimulationError, IntegrityError, OSError, ValueError) as exc:
             messagebox.showerror("Błąd symulatora", str(exc), parent=self.window)
+
+    def _selected_resource_id(self) -> str | None:
+        selection = self.resource_tree.selection()
+        return selection[0] if selection else None
+
+    def _selected_reservation_id(self) -> str | None:
+        selection = self.reservation_tree.selection()
+        return selection[0] if selection else None
+
+    def create_resource(self) -> None:
+        organization_ids = [
+            row["organization_id"] for row in self.company.report()["organizations"]
+        ]
+        organization_id = simpledialog.askstring(
+            "Nowy zasób",
+            "ID organizacji:\n" + ", ".join(organization_ids),
+            parent=self.window,
+        )
+        if not organization_id:
+            return
+        name = simpledialog.askstring("Nowy zasób", "Nazwa zasobu:", parent=self.window)
+        if not name:
+            return
+        category = simpledialog.askstring(
+            "Nowy zasób",
+            "Kategoria: HARDWARE, SOFTWARE_LICENSE, MATERIAL, FACILITY, OTHER",
+            initialvalue="OTHER",
+            parent=self.window,
+        )
+        if not category:
+            return
+        unit = simpledialog.askstring(
+            "Nowy zasób",
+            "Jednostka ilości (np. szt., licencje, GB):",
+            initialvalue="pcs",
+            parent=self.window,
+        )
+        if not unit:
+            return
+        quantity = simpledialog.askinteger(
+            "Nowy zasób", "Ilość początkowa:", initialvalue=0, minvalue=0, parent=self.window
+        )
+        if quantity is None:
+            return
+        reorder_level = simpledialog.askinteger(
+            "Nowy zasób", "Próg uzupełnienia:", initialvalue=0, minvalue=0, parent=self.window
+        )
+        if reorder_level is None:
+            return
+        description = simpledialog.askstring("Nowy zasób", "Opis (opcjonalnie):", parent=self.window) or ""
+        try:
+            self.company.create_resource(
+                organization_id.strip(), name.strip(), category.strip().upper(), unit.strip(),
+                quantity=quantity, reorder_level=reorder_level, description=description,
+            )
+            self.refresh()
+        except SimulationError as exc:
+            messagebox.showerror("Nie utworzono zasobu", str(exc), parent=self.window)
+
+    def adjust_resource_stock(self) -> None:
+        resource_id = self._selected_resource_id()
+        if not resource_id:
+            messagebox.showwarning("Wybór zasobu", "Najpierw wybierz zasób.", parent=self.window)
+            return
+        delta = simpledialog.askinteger(
+            "Korekta stanu",
+            "Zmiana ilości (dodatnia = przyjęcie, ujemna = korekta rozchodu):",
+            parent=self.window,
+        )
+        if delta is None:
+            return
+        reason = simpledialog.askstring("Korekta stanu", "Uzasadnienie:", parent=self.window)
+        if not reason:
+            return
+        try:
+            self.company.adjust_resource_stock(resource_id, delta, reason)
+            self.refresh()
+        except SimulationError as exc:
+            messagebox.showerror("Nie zmieniono stanu", str(exc), parent=self.window)
+
+    def reserve_resource(self) -> None:
+        resource_id = self._selected_resource_id()
+        if not resource_id:
+            messagebox.showwarning("Wybór zasobu", "Najpierw wybierz zasób.", parent=self.window)
+            return
+        quantity = simpledialog.askinteger(
+            "Rezerwacja zasobu", "Ilość do rezerwacji:", minvalue=1, parent=self.window
+        )
+        if quantity is None:
+            return
+        project_id = simpledialog.askstring(
+            "Rezerwacja zasobu",
+            "ID projektu (opcjonalnie, puste = rezerwacja ogólna):",
+            parent=self.window,
+        ) or ""
+        reason = simpledialog.askstring("Rezerwacja zasobu", "Cel rezerwacji:", parent=self.window) or ""
+        try:
+            reservation = self.company.reserve_resource(
+                resource_id, quantity, project_id=project_id.strip() or None, reason=reason,
+            )
+            self.refresh()
+            messagebox.showinfo(
+                "Zasób zarezerwowany",
+                f"Rezerwacja: {reservation['reservation_id']}",
+                parent=self.window,
+            )
+        except SimulationError as exc:
+            messagebox.showerror("Nie zarezerwowano zasobu", str(exc), parent=self.window)
+
+    def release_resource(self) -> None:
+        reservation_id = self._selected_reservation_id()
+        if not reservation_id:
+            messagebox.showwarning("Wybór rezerwacji", "Najpierw wybierz rezerwację.", parent=self.window)
+            return
+        quantity = simpledialog.askinteger(
+            "Zwolnij rezerwację",
+            "Ilość do zwolnienia (wpisz 0, aby zwolnić całość):",
+            minvalue=0,
+            parent=self.window,
+        )
+        if quantity is None:
+            return
+        try:
+            self.company.release_resource_reservation(
+                reservation_id,
+                None if quantity == 0 else quantity,
+                reason="Released from company simulator window.",
+            )
+            self.refresh()
+        except SimulationError as exc:
+            messagebox.showerror("Nie zwolniono rezerwacji", str(exc), parent=self.window)
+
+    def consume_resource(self) -> None:
+        reservation_id = self._selected_reservation_id()
+        if not reservation_id:
+            messagebox.showwarning("Wybór rezerwacji", "Najpierw wybierz rezerwację.", parent=self.window)
+            return
+        quantity = simpledialog.askinteger(
+            "Zużycie zasobu",
+            "Ilość do zużycia (wpisz 0, aby zużyć całość):",
+            minvalue=0,
+            parent=self.window,
+        )
+        if quantity is None:
+            return
+        try:
+            self.company.consume_resource_reservation(
+                reservation_id,
+                None if quantity == 0 else quantity,
+                reason="Consumed from company simulator window.",
+            )
+            self.refresh()
+        except SimulationError as exc:
+            messagebox.showerror("Nie zużyto zasobu", str(exc), parent=self.window)
 
     def _selected_project_id(self) -> str | None:
         selection = self.project_tree.selection()
