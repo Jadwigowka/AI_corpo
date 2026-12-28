@@ -1,0 +1,298 @@
+from __future__ import annotations
+
+import csv
+import io
+import re
+from collections import defaultdict
+from dataclasses import dataclass
+from datetime import datetime
+from types import MappingProxyType
+from typing import Mapping
+
+
+ACCOUNTS_PATH = "economy/ledger/ACCOUNTS.csv"
+TRANSACTIONS_PATH = "economy/ledger/TRANSACTIONS.csv"
+JOURNAL_PATH = "economy/ledger/JOURNAL.csv"
+
+ACCOUNT_FIELDS = (
+    "account_id", "owner_type", "owner_id", "currency",
+    "account_type", "normal_side", "status",
+)
+TRANSACTION_FIELDS = (
+    "transaction_id", "operation_id", "actor_id", "timestamp",
+    "transaction_type", "status", "reference", "description",
+)
+JOURNAL_FIELDS = (
+    "entry_id", "transaction_id", "account_id", "side", "amount_minor",
+)
+
+OWNER_TYPES = {"AGENT", "ORGANIZATION", "GOVERNMENT", "BANK", "SYSTEM"}
+ACCOUNT_NORMAL_SIDES = {
+    "ASSET": "DEBIT",
+    "EXPENSE": "DEBIT",
+    "LIABILITY": "CREDIT",
+    "EQUITY": "CREDIT",
+    "REVENUE": "CREDIT",
+}
+TRANSACTION_TYPES = {
+    "INTERNAL_TRANSFER",
+    "PAYROLL",
+    "MAINTENANCE_FEE",
+    "TAX",
+    "LOAN_DISBURSEMENT",
+    "LOAN_REPAYMENT",
+    "REVERSAL",
+}
+_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{2,127}$")
+
+
+class LedgerValidationError(ValueError):
+    pass
+
+
+@dataclass(frozen=True, slots=True)
+class LedgerAccount:
+    account_id: str
+    owner_type: str
+    owner_id: str
+    currency: str
+    account_type: str
+    normal_side: str
+    status: str
+
+
+@dataclass(frozen=True, slots=True)
+class LedgerTransaction:
+    transaction_id: str
+    operation_id: str
+    actor_id: str
+    timestamp: str
+    transaction_type: str
+    status: str
+    reference: str
+    description: str
+
+
+@dataclass(frozen=True, slots=True)
+class JournalEntry:
+    entry_id: str
+    transaction_id: str
+    account_id: str
+    side: str
+    amount_minor: int
+
+
+@dataclass(frozen=True, slots=True)
+class LedgerReport:
+    accounts: tuple[LedgerAccount, ...]
+    transactions: tuple[LedgerTransaction, ...]
+    entries: tuple[JournalEntry, ...]
+    balances_minor: Mapping[str, int]
+    debit_totals_minor: Mapping[str, int]
+    credit_totals_minor: Mapping[str, int]
+
+    @property
+    def account_count(self) -> int:
+        return len(self.accounts)
+
+    @property
+    def transaction_count(self) -> int:
+        return len(self.transactions)
+
+    @property
+    def entry_count(self) -> int:
+        return len(self.entries)
+
+    @property
+    def total_supply_minor(self) -> int:
+        """Sum of customer/system asset account balances is not a money-supply measure."""
+        return 0
+
+
+def _read_csv(path: str, content: str, fields: tuple[str, ...]) -> list[dict[str, str]]:
+    try:
+        reader = csv.DictReader(io.StringIO(content, newline=""))
+        if tuple(reader.fieldnames or ()) != fields:
+            raise LedgerValidationError(f"{path}: CSV header does not match the canonical ledger schema.")
+        rows = []
+        for line_number, row in enumerate(reader, start=2):
+            if None in row:
+                raise LedgerValidationError(f"{path}:{line_number}: unexpected extra CSV fields.")
+            rows.append({key: value or "" for key, value in row.items()})
+        return rows
+    except csv.Error as exc:
+        raise LedgerValidationError(f"{path}: malformed CSV.") from exc
+
+
+def _require_id(value: str, label: str) -> None:
+    if not value or not _ID.fullmatch(value):
+        raise LedgerValidationError(f"{label} must be a safe identifier.")
+
+
+def _require_timestamp(value: str, label: str) -> None:
+    try:
+        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except (TypeError, ValueError) as exc:
+        raise LedgerValidationError(f"{label} must be an ISO-8601 timestamp.") from exc
+    if parsed.tzinfo is None or parsed.utcoffset() is None:
+        raise LedgerValidationError(f"{label} must include an explicit timezone offset.")
+
+
+def validate_economy_ledger(files: Mapping[str, str]) -> LedgerReport:
+    """Validate a complete immutable ledger snapshot and derive account balances."""
+    required_paths = (ACCOUNTS_PATH, TRANSACTIONS_PATH, JOURNAL_PATH)
+    missing = [path for path in required_paths if path not in files]
+    if missing:
+        raise LedgerValidationError("Economy snapshot is missing: " + ", ".join(missing))
+
+    account_rows = _read_csv(ACCOUNTS_PATH, files[ACCOUNTS_PATH], ACCOUNT_FIELDS)
+    transaction_rows = _read_csv(TRANSACTIONS_PATH, files[TRANSACTIONS_PATH], TRANSACTION_FIELDS)
+    journal_rows = _read_csv(JOURNAL_PATH, files[JOURNAL_PATH], JOURNAL_FIELDS)
+
+    accounts: dict[str, LedgerAccount] = {}
+    account_owners: set[tuple[str, str, str]] = set()
+    for row in account_rows:
+        account_id = row["account_id"].strip()
+        _require_id(account_id, "account_id")
+        if account_id in accounts:
+            raise LedgerValidationError(f"Duplicate account_id: {account_id}")
+        owner_type = row["owner_type"].strip()
+        owner_id = row["owner_id"].strip()
+        currency = row["currency"].strip()
+        account_type = row["account_type"].strip()
+        normal_side = row["normal_side"].strip()
+        status = row["status"].strip()
+        if owner_type not in OWNER_TYPES or not owner_id:
+            raise LedgerValidationError(f"{account_id}: invalid account owner.")
+        if (owner_type, owner_id, account_type) in account_owners:
+            raise LedgerValidationError(f"{account_id}: duplicate owner/account-type mapping.")
+        account_owners.add((owner_type, owner_id, account_type))
+        if currency != "SRT":
+            raise LedgerValidationError(f"{account_id}: only SRT is allowed in the Social Redit ledger.")
+        if account_type not in ACCOUNT_NORMAL_SIDES:
+            raise LedgerValidationError(f"{account_id}: unsupported account_type.")
+        if normal_side != ACCOUNT_NORMAL_SIDES[account_type]:
+            raise LedgerValidationError(
+                f"{account_id}: {account_type} must use normal side {ACCOUNT_NORMAL_SIDES[account_type]}."
+            )
+        if status not in {"ACTIVE", "CLOSED"}:
+            raise LedgerValidationError(f"{account_id}: unsupported account status.")
+        accounts[account_id] = LedgerAccount(
+            account_id, owner_type, owner_id, currency, account_type, normal_side, status
+        )
+
+    transactions: dict[str, LedgerTransaction] = {}
+    operation_ids: set[str] = set()
+    for row in transaction_rows:
+        transaction_id = row["transaction_id"].strip()
+        operation_id = row["operation_id"].strip()
+        _require_id(transaction_id, "transaction_id")
+        _require_id(operation_id, "operation_id")
+        if transaction_id in transactions:
+            raise LedgerValidationError(f"Duplicate transaction_id: {transaction_id}")
+        if operation_id in operation_ids:
+            raise LedgerValidationError(f"operation_id reused in economy ledger: {operation_id}")
+        operation_ids.add(operation_id)
+        actor_id = row["actor_id"].strip()
+        transaction_type = row["transaction_type"].strip()
+        status = row["status"].strip()
+        reference = row["reference"].strip()
+        if not actor_id or not reference:
+            raise LedgerValidationError(f"{transaction_id}: actor_id and reference are required.")
+        if transaction_type not in TRANSACTION_TYPES:
+            raise LedgerValidationError(
+                f"{transaction_id}: unsupported transaction type; SRT issuance is not a normal ledger transaction."
+            )
+        if status != "POSTED":
+            raise LedgerValidationError(f"{transaction_id}: only immutable POSTED transactions are supported.")
+        _require_timestamp(row["timestamp"].strip(), f"{transaction_id}.timestamp")
+        transactions[transaction_id] = LedgerTransaction(
+            transaction_id=transaction_id,
+            operation_id=operation_id,
+            actor_id=actor_id,
+            timestamp=row["timestamp"].strip(),
+            transaction_type=transaction_type,
+            status=status,
+            reference=reference,
+            description=row["description"].strip(),
+        )
+
+    entries: list[JournalEntry] = []
+    entry_ids: set[str] = set()
+    grouped: dict[str, list[JournalEntry]] = defaultdict(list)
+    for row in journal_rows:
+        entry_id = row["entry_id"].strip()
+        transaction_id = row["transaction_id"].strip()
+        account_id = row["account_id"].strip()
+        side = row["side"].strip()
+        _require_id(entry_id, "entry_id")
+        if entry_id in entry_ids:
+            raise LedgerValidationError(f"Duplicate journal entry_id: {entry_id}")
+        entry_ids.add(entry_id)
+        if transaction_id not in transactions:
+            raise LedgerValidationError(f"{entry_id}: unknown transaction_id {transaction_id}.")
+        account = accounts.get(account_id)
+        if account is None:
+            raise LedgerValidationError(f"{entry_id}: unknown account_id {account_id}.")
+        if account.status != "ACTIVE":
+            raise LedgerValidationError(f"{entry_id}: account {account_id} is closed.")
+        if account.currency != "SRT":
+            raise LedgerValidationError(f"{entry_id}: mixed-currency postings are not supported.")
+        if side not in {"DEBIT", "CREDIT"}:
+            raise LedgerValidationError(f"{entry_id}: side must be DEBIT or CREDIT.")
+        try:
+            raw_amount = row["amount_minor"].strip()
+            if not re.fullmatch(r"[0-9]+", raw_amount):
+                raise ValueError
+            amount = int(raw_amount)
+        except ValueError as exc:
+            raise LedgerValidationError(f"{entry_id}: amount_minor must be a positive whole number.") from exc
+        if amount <= 0:
+            raise LedgerValidationError(f"{entry_id}: amount_minor must be greater than zero.")
+        entry = JournalEntry(entry_id, transaction_id, account_id, side, amount)
+        entries.append(entry)
+        grouped[transaction_id].append(entry)
+
+    debit_totals: dict[str, int] = defaultdict(int)
+    credit_totals: dict[str, int] = defaultdict(int)
+    account_debits: dict[str, int] = defaultdict(int)
+    account_credits: dict[str, int] = defaultdict(int)
+
+    for transaction_id, transaction in transactions.items():
+        lines = grouped.get(transaction_id, [])
+        if len(lines) < 2:
+            raise LedgerValidationError(f"{transaction_id}: a posted transaction needs at least two journal entries.")
+        debit = sum(entry.amount_minor for entry in lines if entry.side == "DEBIT")
+        credit = sum(entry.amount_minor for entry in lines if entry.side == "CREDIT")
+        if debit <= 0 or credit <= 0 or debit != credit:
+            raise LedgerValidationError(
+                f"{transaction_id}: debits and credits must be present and balance exactly."
+            )
+        debit_totals[transaction_id] = debit
+        credit_totals[transaction_id] = credit
+        for entry in lines:
+            if entry.side == "DEBIT":
+                account_debits[entry.account_id] += entry.amount_minor
+            else:
+                account_credits[entry.account_id] += entry.amount_minor
+
+    balances: dict[str, int] = {}
+    for account_id, account in accounts.items():
+        if account.normal_side == "DEBIT":
+            balance = account_debits[account_id] - account_credits[account_id]
+        else:
+            balance = account_credits[account_id] - account_debits[account_id]
+        if balance < 0:
+            raise LedgerValidationError(
+                f"{account_id}: transaction would create a negative normal balance; overdrafts are disabled."
+            )
+        balances[account_id] = balance
+
+    return LedgerReport(
+        accounts=tuple(accounts.values()),
+        transactions=tuple(transactions.values()),
+        entries=tuple(entries),
+        balances_minor=MappingProxyType(balances),
+        debit_totals_minor=MappingProxyType(dict(debit_totals)),
+        credit_totals_minor=MappingProxyType(dict(credit_totals)),
+    )
