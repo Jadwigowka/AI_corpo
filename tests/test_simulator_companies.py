@@ -287,6 +287,95 @@ class CompanySimulatorTests(unittest.TestCase):
             self.company.start_work_item(item["work_item_id"])
 
 
+
+    def test_resource_reservation_consumption_and_release_are_replayable(self):
+        resource = self.company.create_resource(
+            "ACME-001",
+            "Laptop",
+            "HARDWARE",
+            "pcs",
+            quantity=10,
+            reorder_level=2,
+        )
+        self.assertEqual(resource["available"], 10)
+        reservation = self.company.reserve_resource(
+            resource["resource_id"],
+            4,
+            reason="Equipment for an internal project.",
+        )
+        self.assertEqual(reservation["remaining"], 4)
+        after_reserve = self.company._get_resource(resource["resource_id"])
+        self.assertEqual(after_reserve["available"], 6)
+        self.assertEqual(after_reserve["reserved"], 4)
+
+        partial = self.company.consume_resource_reservation(reservation["reservation_id"], 2)
+        self.assertEqual(partial["remaining"], 2)
+        after_consume = self.company._get_resource(resource["resource_id"])
+        self.assertEqual(after_consume["quantity"], 8)
+        self.assertEqual(after_consume["reserved"], 2)
+        self.assertEqual(after_consume["available"], 6)
+
+        released = self.company.release_resource_reservation(reservation["reservation_id"])
+        self.assertEqual(released["remaining"], 0)
+        final = self.company._get_resource(resource["resource_id"])
+        self.assertEqual(final["quantity"], 8)
+        self.assertEqual(final["reserved"], 0)
+        self.assertEqual(final["available"], 8)
+
+        replayed = SimulationEngine(
+            self.root,
+            self.root / "sandbox/company.sqlite3",
+            sandbox=True,
+        )
+        restored = CompanySimulator(replayed)
+        self.assertEqual(restored._get_resource(resource["resource_id"])["quantity"], 8)
+        self.assertEqual(restored._get_resource(resource["resource_id"])["reserved"], 0)
+        self.assertTrue(replayed.audit()["ok"])
+
+    def test_resource_reservations_prevent_overbooking_and_negative_stock(self):
+        resource = self.company.create_resource(
+            "ACME-001", "License", "SOFTWARE_LICENSE", "seats", quantity=5
+        )
+        reservation = self.company.reserve_resource(resource["resource_id"], 4)
+        with self.assertRaisesRegex(SimulationError, "Insufficient available"):
+            self.company.reserve_resource(resource["resource_id"], 2)
+        with self.assertRaisesRegex(SimulationError, "below the quantity already reserved"):
+            self.company.adjust_resource_stock(resource["resource_id"], -2, "Remove unused stock.")
+        self.assertEqual(self.company._get_reservation(reservation["reservation_id"])["remaining"], 4)
+
+    def test_resource_reservation_project_must_belong_to_same_company(self):
+        self.engine.create_entity("org-OTHER-001", "organization", {
+            "organization_id": "OTHER-001",
+            "name": "Other Company",
+            "type": "CORPORATION",
+            "status": "EXISTING",
+            "agents_enabled": "false",
+            "financial_operations_enabled": "false",
+        }, status="EXISTING")
+        project = self.company.create_project(
+            "ACME-001", "Infrastructure", "Maintain internal company infrastructure."
+        )
+        self.company.change_project_status(project["project_id"], "PLANNING")
+        resource = self.company.create_resource(
+            "OTHER-001", "Server", "HARDWARE", "pcs", quantity=2
+        )
+        with self.assertRaisesRegex(SimulationError, "same organization"):
+            self.company.reserve_resource(
+                resource["resource_id"], 1, project_id=project["project_id"]
+            )
+
+    def test_resource_report_contains_quantities_but_no_money(self):
+        self.company.create_resource(
+            "ACME-001", "Storage", "FACILITY", "TB", quantity=12,
+            reorder_level=3,
+        )
+        report = self.company.report()
+        company = report["organizations"][0]
+        self.assertEqual(company["resources_total"], 1)
+        self.assertEqual(company["resource_quantity_available"], 12)
+        self.assertFalse(report["financial_operations_performed"])
+        self.assertNotIn("resource_value", company)
+
     def test_company_report_summarizes_workforce_and_work_items(self):
         item = self.create_item()
         self.company.assign_work_item(item["work_item_id"], "AGENT-001")

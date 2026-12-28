@@ -30,6 +30,9 @@ class CompanySimulator:
         state: dict[str, Any] = {
             "projects": {},
             "milestones": {},
+            "resources": {},
+            "reservations": {},
+            "resource_movements": [],
             "work_items": {},
             "daily_cycles": [],
         }
@@ -63,6 +66,69 @@ class CompanySimulator:
                         "at": event["occurred_at"],
                         "actor_id": payload.get("actor_id", "OWNER"),
                         "reason": payload.get("reason", ""),
+                    })
+            elif event_type == "company.resource_created":
+                resource = deepcopy(payload["resource"])
+                state["resources"][resource["resource_id"]] = resource
+            elif event_type == "company.resource_stock_adjusted":
+                resource = state["resources"].get(payload["resource_id"])
+                if resource is not None:
+                    resource["quantity"] += payload["delta"]
+                    resource["updated_at"] = event["occurred_at"]
+                    state["resource_movements"].append({
+                        "movement_id": event["event_id"],
+                        "resource_id": payload["resource_id"],
+                        "movement_type": "STOCK_ADJUSTMENT",
+                        "quantity": payload["delta"],
+                        "reason": payload["reason"],
+                        "at": event["occurred_at"],
+                    })
+            elif event_type == "company.resource_reserved":
+                reservation = deepcopy(payload["reservation"])
+                state["reservations"][reservation["reservation_id"]] = reservation
+                resource = state["resources"].get(reservation["resource_id"])
+                if resource is not None:
+                    resource["reserved"] += reservation["remaining"]
+                    resource["updated_at"] = event["occurred_at"]
+                state["resource_movements"].append({
+                    "movement_id": event["event_id"],
+                    "resource_id": reservation["resource_id"],
+                    "reservation_id": reservation["reservation_id"],
+                    "movement_type": "RESERVED",
+                    "quantity": reservation["remaining"],
+                    "at": event["occurred_at"],
+                })
+            elif event_type in {"company.resource_released", "company.resource_consumed"}:
+                reservation = state["reservations"].get(payload["reservation_id"])
+                if reservation is not None:
+                    resource = state["resources"].get(reservation["resource_id"])
+                    quantity = payload["quantity"]
+                    reservation["remaining"] -= quantity
+                    reservation["updated_at"] = event["occurred_at"]
+                    if reservation["remaining"] == 0:
+                        reservation["status"] = (
+                            "CONSUMED" if event_type == "company.resource_consumed" else "RELEASED"
+                        )
+                    else:
+                        reservation["status"] = (
+                            "PARTIALLY_CONSUMED" if event_type == "company.resource_consumed"
+                            else "PARTIALLY_RELEASED"
+                        )
+                    if resource is not None:
+                        resource["reserved"] -= quantity
+                        if event_type == "company.resource_consumed":
+                            resource["quantity"] -= quantity
+                        resource["updated_at"] = event["occurred_at"]
+                    state["resource_movements"].append({
+                        "movement_id": event["event_id"],
+                        "resource_id": reservation["resource_id"],
+                        "reservation_id": payload["reservation_id"],
+                        "movement_type": (
+                            "CONSUMED" if event_type == "company.resource_consumed" else "RELEASED"
+                        ),
+                        "quantity": quantity,
+                        "reason": payload.get("reason", ""),
+                        "at": event["occurred_at"],
                     })
             elif event_type == "company.work_item_created":
                 item = deepcopy(payload["work_item"])
@@ -152,6 +218,240 @@ class CompanySimulator:
             elif event_type == "company.daily_cycle_recorded":
                 state["daily_cycles"].append(deepcopy(payload))
         return state
+
+    RESOURCE_CATEGORIES = {
+        "HARDWARE", "SOFTWARE_LICENSE", "MATERIAL", "FACILITY", "OTHER"
+    }
+
+    def list_resources(self, organization_id: str | None = None) -> list[dict[str, Any]]:
+        resources = self._project_work_state()["resources"].values()
+        results = []
+        for resource in resources:
+            if organization_id and resource["organization_id"] != organization_id:
+                continue
+            item = deepcopy(resource)
+            item["available"] = item["quantity"] - item["reserved"]
+            item["below_reorder_level"] = item["available"] <= item["reorder_level"]
+            results.append(item)
+        return sorted(
+            results,
+            key=lambda resource: (
+                resource["organization_id"],
+                resource["category"],
+                resource["name"].casefold(),
+                resource["resource_id"],
+            ),
+        )
+
+    def create_resource(
+        self,
+        organization_id: str,
+        name: str,
+        category: str,
+        unit: str,
+        *,
+        quantity: int = 0,
+        reorder_level: int = 0,
+        description: str = "",
+        created_by: str = "OWNER",
+    ) -> dict[str, Any]:
+        self._organization(organization_id)
+        if not isinstance(name, str) or not 2 <= len(name.strip()) <= 120:
+            raise SimulationError("Resource name must contain 2–120 characters.")
+        category = str(category).upper()
+        if category not in self.RESOURCE_CATEGORIES:
+            raise SimulationError(f"Unsupported resource category: {category}")
+        if not isinstance(unit, str) or not 1 <= len(unit.strip()) <= 24:
+            raise SimulationError("Resource unit must contain 1–24 characters.")
+        if type(quantity) is not int or quantity < 0:
+            raise SimulationError("Resource quantity must be a non-negative integer.")
+        if type(reorder_level) is not int or reorder_level < 0:
+            raise SimulationError("Resource reorder level must be a non-negative integer.")
+        if not isinstance(description, str) or len(description) > 2000:
+            raise SimulationError("Resource description cannot exceed 2000 characters.")
+        now = utc_iso(self.engine.simulation_time)
+        resource_id = f"resource-{uuid.uuid4().hex[:16]}"
+        resource = {
+            "resource_id": resource_id,
+            "organization_id": organization_id,
+            "name": name.strip(),
+            "category": category,
+            "unit": unit.strip(),
+            "quantity": quantity,
+            "reserved": 0,
+            "reorder_level": reorder_level,
+            "description": description.strip(),
+            "created_by": created_by,
+            "created_at": now,
+            "updated_at": now,
+        }
+        self.engine.record_domain_event(
+            "company.resource_created",
+            {"resource": resource},
+        )
+        return next(
+            item for item in self.list_resources(organization_id)
+            if item["resource_id"] == resource_id
+        )
+
+    def _get_resource(self, resource_id: str) -> dict[str, Any]:
+        resource = self._project_work_state()["resources"].get(resource_id)
+        if resource is None:
+            raise SimulationError(f"Unknown resource: {resource_id}")
+        item = deepcopy(resource)
+        item["available"] = item["quantity"] - item["reserved"]
+        return item
+
+    def adjust_resource_stock(
+        self,
+        resource_id: str,
+        delta: int,
+        reason: str,
+        *,
+        actor_id: str = "OWNER",
+    ) -> dict[str, Any]:
+        resource = self._get_resource(resource_id)
+        if type(delta) is not int or delta == 0:
+            raise SimulationError("Stock adjustment must be a non-zero integer.")
+        if not isinstance(reason, str) or not 4 <= len(reason.strip()) <= 1000:
+            raise SimulationError("Stock adjustment requires a 4–1000 character reason.")
+        if resource["quantity"] + delta < resource["reserved"]:
+            raise SimulationError("Stock cannot be reduced below the quantity already reserved.")
+        self.engine.record_domain_event(
+            "company.resource_stock_adjusted",
+            {
+                "resource_id": resource_id,
+                "delta": delta,
+                "reason": reason.strip(),
+                "actor_id": actor_id,
+            },
+        )
+        return self._get_resource(resource_id)
+
+    def list_reservations(
+        self,
+        organization_id: str | None = None,
+        project_id: str | None = None,
+        active_only: bool = True,
+    ) -> list[dict[str, Any]]:
+        reservations = self._project_work_state()["reservations"].values()
+        results = []
+        for reservation in reservations:
+            if organization_id and reservation["organization_id"] != organization_id:
+                continue
+            if project_id and reservation.get("project_id") != project_id:
+                continue
+            if active_only and reservation["remaining"] <= 0:
+                continue
+            results.append(deepcopy(reservation))
+        return sorted(
+            results,
+            key=lambda reservation: (
+                reservation["created_at"],
+                reservation["reservation_id"],
+            ),
+        )
+
+    def reserve_resource(
+        self,
+        resource_id: str,
+        quantity: int,
+        *,
+        project_id: str | None = None,
+        created_by: str = "OWNER",
+        reason: str = "",
+    ) -> dict[str, Any]:
+        resource = self._get_resource(resource_id)
+        if type(quantity) is not int or quantity <= 0:
+            raise SimulationError("Reservation quantity must be a positive integer.")
+        if quantity > resource["available"]:
+            raise SimulationError(
+                f"Insufficient available resource quantity: {resource['available']} {resource['unit']}."
+            )
+        if project_id:
+            project = self._get_project(project_id)
+            if project["organization_id"] != resource["organization_id"]:
+                raise SimulationError("Resource and project must belong to the same organization.")
+            if project["status"] not in {"PLANNING", "ACTIVE"}:
+                raise SimulationError("Resources can be reserved only for planning or active projects.")
+        now = utc_iso(self.engine.simulation_time)
+        reservation_id = f"reservation-{uuid.uuid4().hex[:16]}"
+        reservation = {
+            "reservation_id": reservation_id,
+            "organization_id": resource["organization_id"],
+            "resource_id": resource_id,
+            "project_id": project_id,
+            "quantity": quantity,
+            "remaining": quantity,
+            "status": "RESERVED",
+            "reason": reason.strip(),
+            "created_by": created_by,
+            "created_at": now,
+            "updated_at": now,
+        }
+        self.engine.record_domain_event(
+            "company.resource_reserved",
+            {"reservation": reservation},
+        )
+        return deepcopy(self._project_work_state()["reservations"][reservation_id])
+
+    def _get_reservation(self, reservation_id: str) -> dict[str, Any]:
+        reservation = self._project_work_state()["reservations"].get(reservation_id)
+        if reservation is None:
+            raise SimulationError(f"Unknown reservation: {reservation_id}")
+        return reservation
+
+    def release_resource_reservation(
+        self,
+        reservation_id: str,
+        quantity: int | None = None,
+        reason: str = "Reservation released.",
+        *,
+        actor_id: str = "OWNER",
+    ) -> dict[str, Any]:
+        reservation = self._get_reservation(reservation_id)
+        if reservation["remaining"] <= 0:
+            raise SimulationError("This reservation has no remaining quantity.")
+        amount = reservation["remaining"] if quantity is None else quantity
+        if type(amount) is not int or amount <= 0 or amount > reservation["remaining"]:
+            raise SimulationError("Release quantity must be positive and no greater than the remaining reservation.")
+        if not isinstance(reason, str) or len(reason.strip()) > 1000:
+            raise SimulationError("Invalid reservation release reason.")
+        self.engine.record_domain_event(
+            "company.resource_released",
+            {
+                "reservation_id": reservation_id,
+                "quantity": amount,
+                "reason": reason.strip(),
+                "actor_id": actor_id,
+            },
+        )
+        return deepcopy(self._get_reservation(reservation_id))
+
+    def consume_resource_reservation(
+        self,
+        reservation_id: str,
+        quantity: int | None = None,
+        *,
+        actor_id: str = "SYSTEM",
+        reason: str = "",
+    ) -> dict[str, Any]:
+        reservation = self._get_reservation(reservation_id)
+        if reservation["remaining"] <= 0:
+            raise SimulationError("This reservation has no remaining quantity.")
+        amount = reservation["remaining"] if quantity is None else quantity
+        if type(amount) is not int or amount <= 0 or amount > reservation["remaining"]:
+            raise SimulationError("Consumption quantity must be positive and no greater than the remaining reservation.")
+        self.engine.record_domain_event(
+            "company.resource_consumed",
+            {
+                "reservation_id": reservation_id,
+                "quantity": amount,
+                "reason": reason.strip(),
+                "actor_id": actor_id,
+            },
+        )
+        return deepcopy(self._get_reservation(reservation_id))
 
     PROJECT_STATUSES = {
         "IDEA", "PLANNING", "ACTIVE", "BLOCKED", "PAUSED", "COMPLETED", "ABANDONED"
@@ -721,6 +1021,15 @@ class CompanySimulator:
                 project for project in projects.values()
                 if project["organization_id"] == org_id
             ]
+            org_resources = [
+                resource for resource in company_state["resources"].values()
+                if resource["organization_id"] == org_id
+            ]
+            org_reservations = [
+                reservation for reservation in company_state["reservations"].values()
+                if reservation["organization_id"] == org_id
+                and reservation["remaining"] > 0
+            ]
             org_milestones = [
                 milestone for milestone in milestones.values()
                 if milestone["organization_id"] == org_id
@@ -750,6 +1059,17 @@ class CompanySimulator:
                 "departments": {key: dict(value) for key, value in sorted(department_counts.items())},
                 "projects_total": len(org_projects),
                 "projects_by_status": dict(sorted(project_counts.items())),
+                "resources_total": len(org_resources),
+                "resource_quantity_total": sum(item["quantity"] for item in org_resources),
+                "resource_quantity_reserved": sum(item["reserved"] for item in org_resources),
+                "resource_quantity_available": sum(
+                    item["quantity"] - item["reserved"] for item in org_resources
+                ),
+                "resources_below_reorder_level": sum(
+                    item["quantity"] - item["reserved"] <= item["reorder_level"]
+                    for item in org_resources
+                ),
+                "active_reservations": len(org_reservations),
                 "milestones_total": len(org_milestones),
                 "milestones_completed": sum(
                     milestone["status"] == "COMPLETED" for milestone in org_milestones
@@ -771,6 +1091,9 @@ class CompanySimulator:
                 "positions": sum(item["positions_total"] for item in results),
                 "vacancies": sum(item["positions_vacant"] for item in results),
                 "projects": sum(item["projects_total"] for item in results),
+                "resources": sum(item["resources_total"] for item in results),
+                "resource_quantity_available": sum(item["resource_quantity_available"] for item in results),
+                "active_reservations": sum(item["active_reservations"] for item in results),
                 "milestones": sum(item["milestones_total"] for item in results),
                 "milestones_completed": sum(item["milestones_completed"] for item in results),
                 "work_items": sum(item["work_items_total"] for item in results),
