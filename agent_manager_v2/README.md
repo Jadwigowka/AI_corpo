@@ -42,6 +42,10 @@ The legacy root-level `agent_manager.py` remains disabled. Use the v2 package an
 
 Candidate creation/removal remains disabled. HR and Society registry writes are not part of this manager.
 
+## Platform architecture
+
+The complete cross-domain contracts, sources of truth, transaction rules, safety invariants and implementation stages are documented in [`PLATFORM_ARCHITECTURE.md`](PLATFORM_ARCHITECTURE.md). The document is an architecture specification, not evidence that every domain is implemented or active.
+
 ## Domain write API
 
 The domain write platform is implemented as a gated foundation. It supports planning, trusted-identity authorization, full recruitment CSV validation, an append-only operation ledger, audit events, a GitHub Git Data API adapter, consistent snapshot reads and verified backup/restore. The Control Center exposes a read-only domain tab for loading and validating the GitHub snapshot. Its only domain-write targets are the two recruitment CSV registries.
