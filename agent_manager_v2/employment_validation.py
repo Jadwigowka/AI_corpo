@@ -172,11 +172,9 @@ def validate_hired_employment_consistency(files: Mapping[str, str]) -> None:
             raise DomainValidationError(
                 f"HIRED application {application_id}: employment start date precedes approval."
             )
-        has_started = start_date <= approval_date
-        if has_started:
+        if employee["employment_status"] == "active_working_assignment":
             if (
-                employee["employment_status"] != "active_working_assignment"
-                or employee["verification_status"] != "employment_confirmed"
+                employee["verification_status"] != "employment_confirmed"
                 or agent["current_organization_id"] != organization_id
                 or agent["pending_organization_id"]
                 or agent["current_role"] != employee["role"]
@@ -186,12 +184,35 @@ def validate_hired_employment_consistency(files: Mapping[str, str]) -> None:
                 raise DomainValidationError(
                     f"HIRED application {application_id}: active Society and HR fields do not match."
                 )
+            if start_date > approval_date:
+                markers = dict(
+                    part.split("=", 1)
+                    for part in employee["notes"].split(";")
+                    if "=" in part
+                )
+                try:
+                    confirmation_date = date.fromisoformat(markers["start_confirmed_on"])
+                    confirmation_reference = markers["start_confirmation_reference"].strip()
+                    confirmation_actor = markers["start_confirmed_by"].strip()
+                except (KeyError, TypeError, ValueError) as exc:
+                    raise DomainValidationError(
+                        f"HIRED application {application_id}: future start activation requires a recorded confirmation date, actor and reference."
+                    ) from exc
+                if (
+                    confirmation_date < start_date
+                    or confirmation_date < approval_date
+                    or not confirmation_reference
+                    or not confirmation_actor
+                ):
+                    raise DomainValidationError(
+                        f"HIRED application {application_id}: employment start confirmation metadata is invalid."
+                    )
             expected_occupancy = f"occupied:{hr_employee_id}"
             expected_verification = "employment_confirmed"
-        else:
+        elif employee["employment_status"] == "accepted_pending_start":
             if (
-                employee["employment_status"] != "accepted_pending_start"
-                or employee["verification_status"] != "employment_pending_start"
+                employee["verification_status"] not in {"accepted", "employment_pending_start"}
+                or start_date <= approval_date
                 or agent["current_organization_id"]
                 or agent["pending_organization_id"] != organization_id
                 or agent["current_role"]
@@ -202,7 +223,11 @@ def validate_hired_employment_consistency(files: Mapping[str, str]) -> None:
                     f"HIRED application {application_id}: future start must remain pending in Society and HR."
                 )
             expected_occupancy = f"obsadzone_wstepnie:{hr_employee_id}"
-            expected_verification = "employment_pending_start"
+            expected_verification = employee["verification_status"]
+        else:
+            raise DomainValidationError(
+                f"HIRED application {application_id}: unsupported employment state."
+            )
 
         positions_path = f"organizations/corporations/{organization_id}/HR/stanowiska.csv"
         if positions_path not in files:
