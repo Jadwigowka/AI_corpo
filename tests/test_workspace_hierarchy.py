@@ -145,8 +145,11 @@ class UnemployedPlacementTests(unittest.TestCase):
 
         workspace._refresh()
 
-        unemployed_group = "org::__UNASSIGNED__"
-        self.assertEqual(workspace.tree.roots[-1], unemployed_group)
+        unemployed_group = "unit::unemployed"
+        self.assertEqual(
+            workspace.tree.roots,
+            ["unit::corporations", unemployed_group, "unit::government"],
+        )
         self.assertEqual(
             workspace.tree.nodes["UNEMPLOYED-001"]["parent"],
             unemployed_group,
@@ -155,9 +158,18 @@ class UnemployedPlacementTests(unittest.TestCase):
             workspace.tree.get_children(unemployed_group),
             ["UNEMPLOYED-001"],
         )
+        self.assertEqual(workspace.tree.nodes[unemployed_group]["text"], "Bezrobotni")
         self.assertEqual(
-            workspace.tree.nodes[unemployed_group]["text"],
-            "Osoby bez zatrudnienia — poza korporacjami",
+            workspace.tree.nodes["unit::government"]["text"],
+            "Rząd",
+        )
+        self.assertEqual(
+            workspace.tree.nodes["unit::government::executive::prime-minister"]["text"],
+            "Premier — stanowisko nieobsadzone",
+        )
+        self.assertEqual(
+            workspace.tree.nodes["unit::government::executive::prime-minister::cabinet"]["text"],
+            "Rada Ministrów",
         )
 
 
