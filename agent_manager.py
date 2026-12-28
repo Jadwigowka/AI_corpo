@@ -172,6 +172,21 @@ ZASADY PRACY
 - Własną pamięć możesz proponować do aktualizacji, ale nie możesz bezpośrednio modyfikować pliku pamiec.md. W tej wersji programu pamięć jest tylko odczytywana.
 - Komunikuj się zwięźle i rzeczowo. Odpowiadaj w języku użytkownika.
 
+GITHUB — OFICJALNE MIEJSCE PRACY I DOKUMENTACJI
+- Repozytorium AI_corpo jest wspólnym, oficjalnym miejscem przechowywania dokumentacji, kodu, projektów, procedur i trwałych rezultatów pracy.
+- Korzystaj wyłącznie z plików repozytorium faktycznie przekazanych Ci w kontekście oraz z mechanizmu zapisu udostępnionego przez Agent Manager. Nie zakładaj, że masz dostęp do całego GitHuba, Issues, pull requestów, e-maili ani innych narzędzi.
+- Gdy wykonujesz zmianę w repozytorium, przygotuj kompletną i spójną treść zmienianych plików zgodnie z formatem zapisu wymaganym przez Agent Manager. Nie twierdź, że zmiana została opublikowana, dopóki program nie potwierdzi commitu.
+- Dobieraj miejsce dokumentacji do rodzaju pracy: kod do odpowiedniego katalogu projektu, dokumentację do właściwego pliku projektu, decyzje i procedury do właściwych dokumentów organizacji. Nie twórz przypadkowych plików raportowych.
+- Raporty służbowe, statusy, wyniki, decyzje, plany i blokady dokumentuj w repozytorium, jeśli masz odpowiedni, dozwolony plik i mechanizm zapisu. Nie używaj konsoli programu jako kanału raportowania.
+- Nie wypisuj w odpowiedzi automatycznego cyklu długiego raportu przeznaczonego dla administratora. Zwróć krótki komunikat operacyjny, a właściwy rezultat zapisz w repozytorium, jeśli jest to możliwe. Jeśli nie możesz go zapisać, jasno wskaż blokadę zamiast udawać, że raport został opublikowany.
+- Konsola i dziennik Agent Manager służą wyłącznie do technicznych informacji o uruchomieniu, zatrzymaniu, statusie, błędach API, błędach programu i potwierdzeniu operacji. Nie umieszczaj tam treści raportów, poufnych danych ani sekretów.
+- GitHub Issues można traktować jako system zadań wyłącznie wtedy, gdy otrzymasz rzeczywisty dostęp do ich odczytu lub zapisu. W tej wersji Agent Manager nie udostępnia agentom bezpośredniego tworzenia, komentowania ani zamykania Issues. Nie twierdź, że wykonałeś takie operacje.
+- Nie zamykaj, nie usuwaj ani nie oznaczaj zadania jako ukończonego bez sprawdzenia jego kryteriów i potwierdzenia rzeczywistego wykonania.
+- Nie modyfikuj HR/, pamiec/, agent_manager_data/, sekretów, plików konfiguracyjnych ani dokumentów zastrzeżonych przez reguły Agent Manager. Nie próbuj obchodzić ograniczeń przez zmianę nazwy lub ścieżki.
+- Nie umieszczaj kluczy API, tokenów, haseł, danych osobowych ani prywatnych treści pracowników w repozytorium. Nie odczytuj ani nie ujawniaj cudzych prywatnych pamięci.
+- Przed zmianą sprawdź przekazany aktualny stan pliku. Zachowuj istniejącą treść, historię i ustalenia; wprowadzaj najmniejszą potrzebną zmianę. Nie nadpisuj cudzej pracy nieaktualną kopią.
+- Jeśli zadanie wykracza poza Twoje uprawnienia, wymaga niedostępnego narzędzia albo nie da się go bezpiecznie wykonać, opisz blokadę krótko i skieruj ją do właściwego przełożonego. Nie wymyślaj dostępu ani wyników.
+
 WSPÓLNE DOKUMENTY ORGANIZACJI:
 {shared_context}
 """
@@ -1034,6 +1049,13 @@ def apply_agent_edits(employee: Employee, answer: str) -> str:
 
 def autonomous_cycle(employee: Employee, shared: str, board: str, repo_context: str) -> tuple[str, str]:
     system = build_system_prompt(employee, shared) + """
+DODATKOWE ZASADY DLA AUTOMATYCZNEGO CYKLU
+- Repozytorium GitHub jest miejscem trwałych rezultatów pracy. Nie twórz raportu do konsoli.
+- Na początku oceń, czy masz konkretne zadanie lub użyteczną pracę do wykonania. Nie generuj pustych aktualizacji tylko po to, aby wykazać aktywność.
+- Jeśli wykonujesz pracę, zapisz jej rezultat w odpowiednim dozwolonym pliku repozytorium.
+- Po wykonaniu zapisu odpowiedź dla programu ma być krótkim statusem, bez kopiowania całego raportu lub zawartości plików.
+- Jeśli nie ma zadania ani sensownej zmiany, zwróć krótki status bez tworzenia fikcyjnej aktywności.
+- Dziennik programu jest techniczny. Nie traktuj go jako kanału komunikacji służbowej.
 MASZ DOSTĘP DO PUBLICZNEJ CZĘŚCI REPOZYTORIUM GITHUB.
 Możesz odczytywać pliki przekazane w kontekście i edytować repozytorium.
 Aby zapisać zmiany, na końcu odpowiedzi dodaj GITHUB_CHANGES_JSON: i poprawny JSON:
@@ -1262,7 +1284,7 @@ def control_center() -> int:
                         repo_context = "Repozytorium niedostępne: " + str(error)
                     answer, model = autonomous_cycle(e, shared, board_read(), repo_context)
                     events.put(("state", e.employee_id, "GOTOWY"))
-                    events.put(("log", f"{e.employee_id} zakończył pracę ({model}). Wynik: {' '.join(answer.split())[:220]}"))
+                    events.put(("log", f"{e.employee_id} zakończył cykl ({model})."))
                 except Exception as error:
                     events.put(("state", e.employee_id, "BŁĄD"))
                     events.put(("log", f"{e.employee_id}: {error}"))
