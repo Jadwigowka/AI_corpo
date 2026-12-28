@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import base64
 import csv
 import io
 import unittest
@@ -27,6 +28,7 @@ from agent_manager_v2.domain_validation import (
     validate_application_registries,
 )
 from agent_manager_v2.github_data_adapter import GitHubDataAdapter
+from agent_manager_v2.github_snapshot import GitHubSnapshotReader
 from agent_manager_v2.write_api import DomainSnapshot, DomainWritePlanner
 
 
@@ -344,3 +346,77 @@ class AtomicEmploymentTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+
+class SnapshotTransport:
+    def __init__(self, path_contents):
+        self.blobs = {}
+        entries = []
+        for index, (path, text) in enumerate(path_contents.items(), start=1):
+            sha = f"{index:040x}"
+            self.blobs[sha] = base64.b64encode(text.encode("utf-8")).decode("ascii")
+            entries.append({"path": path, "type": "blob", "sha": sha})
+        self.entries = entries
+
+    def request(self, method, path, payload=None):
+        if method == "GET" and "/git/ref/" in path:
+            return {"object": {"sha": HEAD}}
+        if method == "GET" and "/git/commits/" in path:
+            return {"tree": {"sha": "b" * 40}}
+        if method == "GET" and "/git/trees/" in path:
+            return {"truncated": False, "tree": self.entries}
+        if method == "GET" and "/git/blobs/" in path:
+            sha = path.rsplit("/", 1)[-1]
+            return {"content": self.blobs[sha]}
+        raise AssertionError((method, path, payload))
+
+
+class SnapshotReaderTests(unittest.TestCase):
+    def test_reads_society_and_all_corporation_hr_registers(self):
+        org_fields = ORGANIZATION_FIELDS
+        org_rows = [
+            {
+                "organization_id": org_id,
+                "name": org_id,
+                "type": "CORPORATION",
+                "status": "EXISTING" if org_id == ORG else "INACTIVE",
+                "industry": "test",
+                "profile_path": "profile.md",
+                "agents_enabled": "false",
+                "financial_operations_enabled": "false",
+            }
+            for org_id in (ORG, "CORP-001", "CORP-002")
+        ]
+        role_position_fields = ("role_id", "title", "department", "manager_role", "status", "notes")
+        position_rows = [
+            {
+                "role_id": "CEO", "title": "Chief Executive Officer",
+                "department": "Executive", "manager_role": "Board",
+                "status": "vacant", "notes": "",
+            }
+        ]
+        path_contents = {
+            APP_PATH: write_csv(APPLICATION_FIELDS, []),
+            OPEN_PATH: write_csv(OPENING_FIELDS, []),
+            SOCIETY_REGISTRY_PATH: write_csv(SOCIETY_FIELDS, [
+                society_row("AGENT-0001", "", "unemployed")
+            ]),
+            ORGANIZATIONS_REGISTRY_PATH: write_csv(org_fields, org_rows),
+            HR_PATH: write_csv(HR_EMPLOYEE_FIELDS, []),
+            POSITIONS_PATH: write_csv(HR_POSITION_FIELDS, []),
+            f"organizations/corporations/CORP-001/HR/pracownicy.csv": write_csv(HR_EMPLOYEE_FIELDS, []),
+            f"organizations/corporations/CORP-001/HR/stanowiska.csv": write_csv(role_position_fields, position_rows),
+            f"organizations/corporations/CORP-002/HR/pracownicy.csv": write_csv(HR_EMPLOYEE_FIELDS, []),
+            f"organizations/corporations/CORP-002/HR/stanowiska.csv": write_csv(role_position_fields, position_rows),
+        }
+        reader = GitHubSnapshotReader(
+            SnapshotTransport(path_contents), "Jadwigowka/AI_corpo", "main"
+        )
+        snapshot = reader.read_snapshot()
+
+        self.assertIn(f"organizations/corporations/CORP-001/HR/pracownicy.csv", snapshot.files)
+        self.assertIn(f"organizations/corporations/CORP-002/HR/stanowiska.csv", snapshot.files)
+        self.assertIn("agent:AGENT-0001", snapshot.record_versions)
+        self.assertIn("position:CORP-001:CEO", snapshot.record_versions)
+        self.assertEqual(snapshot.files["audit/DOMAIN_EVENTS.jsonl"], "")
