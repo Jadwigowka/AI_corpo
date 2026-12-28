@@ -514,3 +514,199 @@ def validate_hire_transition(
     )
     if target_org is None or target_org["type"] != "CORPORATION" or target_org["status"] not in {"EXISTING", "ACTIVE"}:
         raise DomainValidationError("HIRE_AGENT target corporation must exist and be operationally registered.")
+
+
+
+def validate_employment_start_transition(
+    before_files: Mapping[str, str],
+    proposed_files: Mapping[str, str],
+    *,
+    actor_id: str,
+    organization_id: str,
+    effective_date: str,
+    confirmation_reference: str,
+) -> None:
+    """Require one pending employee to be confirmed active across Society, HR and position."""
+    employees_path = f"organizations/corporations/{organization_id}/HR/pracownicy.csv"
+    positions_path = f"organizations/corporations/{organization_id}/HR/stanowiska.csv"
+    expected_paths = {SOCIETY_REGISTRY_PATH, employees_path, positions_path}
+    if set(proposed_files) != expected_paths:
+        raise DomainValidationError(
+            "CONFIRM_EMPLOYMENT_START must update exactly Society, HR employees and positions."
+        )
+    for path in expected_paths | {ORGANIZATIONS_REGISTRY_PATH}:
+        if path not in before_files:
+            raise DomainValidationError(f"Employment-start snapshot is missing {path}.")
+    try:
+        confirmed_date = date.fromisoformat(effective_date)
+    except (TypeError, ValueError) as exc:
+        raise DomainValidationError("Employment confirmation date must use YYYY-MM-DD.") from exc
+    if not confirmation_reference.strip() or not actor_id.strip():
+        raise DomainValidationError("Employment confirmation requires an actor and reference.")
+
+    old_agents = _index_unique(
+        _rows(SOCIETY_REGISTRY_PATH, before_files[SOCIETY_REGISTRY_PATH], SOCIETY_FIELDS),
+        "agent_id",
+        SOCIETY_REGISTRY_PATH,
+    )
+    new_agents = _index_unique(
+        _rows(SOCIETY_REGISTRY_PATH, proposed_files[SOCIETY_REGISTRY_PATH], SOCIETY_FIELDS),
+        "agent_id",
+        SOCIETY_REGISTRY_PATH,
+    )
+    changed_agents = [
+        agent_id for agent_id in set(old_agents) | set(new_agents)
+        if old_agents.get(agent_id) != new_agents.get(agent_id)
+    ]
+    if len(changed_agents) != 1:
+        raise DomainValidationError("Employment-start confirmation must modify exactly one Society agent.")
+    agent_id = changed_agents[0]
+    old_agent = old_agents.get(agent_id)
+    new_agent = new_agents.get(agent_id)
+    if old_agent is None or new_agent is None:
+        raise DomainValidationError("Employment-start confirmation cannot create or delete a Society identity.")
+    if (
+        old_agent["social_status"] != "resident"
+        or old_agent["employment_status"] != "accepted_pending_start"
+        or old_agent["current_organization_id"]
+        or old_agent["pending_organization_id"] != organization_id
+    ):
+        raise DomainValidationError("Only an accepted, pending-start resident assigned to this organization can start.")
+
+    permitted_agent_changes = {
+        "employment_status", "current_organization_id", "pending_organization_id",
+        "current_department", "current_role", "manager_id", "source_reference",
+    }
+    changed_agent_fields = {
+        key for key in SOCIETY_FIELDS if old_agent[key] != new_agent[key]
+    }
+    if changed_agent_fields - permitted_agent_changes:
+        raise DomainValidationError("Employment-start confirmation cannot alter identity, memory, preferences or runtime.")
+    if (
+        new_agent["employment_status"] != "active_working_assignment"
+        or new_agent["current_organization_id"] != organization_id
+        or new_agent["pending_organization_id"]
+        or new_agent["runtime_status"] != old_agent["runtime_status"]
+        or new_agent["memory_path"] != old_agent["memory_path"]
+        or new_agent["hr_employee_id"] != old_agent["hr_employee_id"]
+    ):
+        raise DomainValidationError("Society employment-start update is incomplete or changes protected identity data.")
+
+    employees_path = f"organizations/corporations/{organization_id}/HR/pracownicy.csv"
+    old_employees = _index_unique(
+        _rows(employees_path, before_files[employees_path], HR_EMPLOYEE_FIELDS),
+        "employee_id",
+        employees_path,
+    )
+    new_employees = _index_unique(
+        _rows(employees_path, proposed_files[employees_path], HR_EMPLOYEE_FIELDS),
+        "employee_id",
+        employees_path,
+    )
+    changed_employee_ids = [
+        employee_id for employee_id in set(old_employees) | set(new_employees)
+        if old_employees.get(employee_id) != new_employees.get(employee_id)
+    ]
+    employee_id = old_agent["hr_employee_id"].strip()
+    if not employee_id or changed_employee_ids != [employee_id] and set(changed_employee_ids) != {employee_id}:
+        raise DomainValidationError("Employment-start confirmation must modify exactly the linked HR employee.")
+    old_employee = old_employees.get(employee_id)
+    new_employee = new_employees.get(employee_id)
+    if old_employee is None or new_employee is None:
+        raise DomainValidationError("Linked HR employee is missing.")
+    if old_employee["employment_status"] != "accepted_pending_start":
+        raise DomainValidationError("Only accepted_pending_start HR assignments can be confirmed as started.")
+    if old_employee["verification_status"] not in {"accepted", "employment_pending_start"}:
+        raise DomainValidationError("HR assignment does not have a recognized pending-start verification status.")
+    try:
+        start_date = date.fromisoformat(old_employee["start_date"])
+    except (TypeError, ValueError) as exc:
+        raise DomainValidationError("HR start_date must be a valid ISO date.") from exc
+    if start_date > confirmed_date:
+        raise DomainValidationError("The employee's planned start date has not arrived.")
+    if (
+        new_employee["employment_status"] != "active_working_assignment"
+        or new_employee["verification_status"] != "employment_confirmed"
+        or new_employee["role"] != old_employee["role"]
+        or new_employee["department"] != old_employee["department"]
+        or new_employee["manager_id"] != old_employee["manager_id"]
+        or new_employee["start_date"] != old_employee["start_date"]
+        or new_employee["source_reference"] != old_employee["source_reference"]
+    ):
+        raise DomainValidationError("HR start confirmation changed more than employment status and verification.")
+    note_markers = dict(
+        part.split("=", 1)
+        for part in new_employee["notes"].split(";")
+        if "=" in part
+    )
+    if (
+        note_markers.get("start_confirmed_on") != effective_date
+        or note_markers.get("start_confirmation_reference") != confirmation_reference
+        or note_markers.get("start_confirmed_by") != actor_id
+    ):
+        raise DomainValidationError("HR start confirmation must preserve the date, approver and reference.")
+
+    for path, content in before_files.items():
+        if path.startswith("organizations/corporations/") and path.endswith("/HR/pracownicy.csv"):
+            if path == employees_path:
+                continue
+            other_employees = _rows(path, content, HR_EMPLOYEE_FIELDS)
+            if any(row["employee_id"] == employee_id for row in other_employees):
+                raise DomainValidationError("The employee ID is duplicated in another corporation.")
+
+    old_positions = _index_unique(
+        _rows(positions_path, before_files[positions_path], HR_POSITION_FIELDS),
+        "position_id",
+        positions_path,
+    )
+    new_positions = _index_unique(
+        _rows(positions_path, proposed_files[positions_path], HR_POSITION_FIELDS),
+        "position_id",
+        positions_path,
+    )
+    changed_positions = [
+        position_id for position_id in set(old_positions) | set(new_positions)
+        if old_positions.get(position_id) != new_positions.get(position_id)
+    ]
+    if len(changed_positions) != 1:
+        raise DomainValidationError("Employment-start confirmation must update exactly one position.")
+    position_id = changed_positions[0]
+    old_position = old_positions.get(position_id)
+    new_position = new_positions.get(position_id)
+    if old_position is None or new_position is None:
+        raise DomainValidationError("Employment-start confirmation cannot create or delete a position.")
+    if (
+        old_position["occupancy_status"] != f"obsadzone_wstepnie:{employee_id}"
+        or new_position["occupancy_status"] != f"occupied:{employee_id}"
+        or new_position["verification_status"] != "employment_confirmed"
+        or new_position["role"] != new_employee["role"]
+        or new_position["department"] != new_employee["department"]
+    ):
+        raise DomainValidationError("Position must transition from provisional to occupied by the same employee.")
+
+    organizations = _rows(
+        ORGANIZATIONS_REGISTRY_PATH,
+        before_files[ORGANIZATIONS_REGISTRY_PATH],
+        ORGANIZATION_FIELDS,
+    )
+    organization = next(
+        (row for row in organizations if row["organization_id"] == organization_id),
+        None,
+    )
+    if organization is None or organization["type"] != "CORPORATION" or organization["status"] not in {"EXISTING", "ACTIVE"}:
+        raise DomainValidationError("Employment-start confirmation requires a registered operational corporation.")
+    if (
+        new_employee["role"] != new_agent["current_role"]
+        or new_employee["department"] != new_agent["current_department"]
+        or new_employee["manager_id"] != new_agent["manager_id"]
+    ):
+        raise DomainValidationError("Confirmed HR and Society role/department/manager fields must match.")
+    manager_id = new_employee["manager_id"]
+    if manager_id == employee_id:
+        raise DomainValidationError("An employee cannot manage themselves.")
+    if manager_id != "BOARD":
+        manager = old_employees.get(manager_id)
+        if manager is None or manager["employment_status"] not in {
+            "active_working_assignment", "role_recorded_launch_unverified"
+        }:
+            raise DomainValidationError("The confirming employee's manager must have an active HR assignment.")
