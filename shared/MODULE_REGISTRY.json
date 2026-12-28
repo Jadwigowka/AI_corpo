@@ -4,7 +4,7 @@
     {
       "id": "CORE",
       "path": "core/",
-      "status": "DESIGN_ONLY"
+      "status": "PARTIALLY_IMPLEMENTED"
     },
     {
       "id": "GOVERNMENT",
@@ -14,7 +14,7 @@
     {
       "id": "ORGANIZATIONS",
       "path": "organizations/",
-      "status": "DESIGN_ONLY"
+      "status": "PARTIALLY_IMPLEMENTED"
     },
     {
       "id": "ECONOMY",
@@ -29,7 +29,7 @@
     {
       "id": "SOCIETY",
       "path": "society/",
-      "status": "INACTIVE"
+      "status": "PARTIALLY_IMPLEMENTED"
     },
     {
       "id": "POLITICS",
@@ -54,6 +54,21 @@
     {
       "id": "AUDIT",
       "path": "audit/",
+      "status": "PARTIALLY_IMPLEMENTED"
+    },
+    {
+      "id": "AGENT_MANAGER",
+      "path": "agent_manager_v2/",
+      "status": "PARTIALLY_IMPLEMENTED"
+    },
+    {
+      "id": "PERSONAL_MEMORY",
+      "path": "personal_memory/",
+      "status": "PARTIALLY_IMPLEMENTED"
+    },
+    {
+      "id": "SHARED_MEMORY",
+      "path": "shared_memory/",
       "status": "DESIGN_ONLY"
     }
   ],
