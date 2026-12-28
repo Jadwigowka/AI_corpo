@@ -38,7 +38,17 @@ class AgentManagerWorkspace:
         outer = ttk.Frame(self.root, padding=10)
         outer.pack(fill="both", expand=True)
         ttk.Label(outer, text="AI SOCIETY — AGENT MANAGER v2", font=("TkDefaultFont", 17, "bold")).pack(anchor="w")
-        ttk.Label(outer, text=f"Agenci: {len(self.report.agents)} | runtime-eligible: {len(self.report.launchable_agents)} | registry audit: {'OK' if self.report.ok else 'ERROR'}").pack(anchor="w", pady=(2, 8))
+        linked_hr_ids = {row.get("hr_employee_id", "").strip() for row in self.report.agents if row.get("hr_employee_id", "").strip()}
+        unlinked_hr_count = len(set(self.report.hr_records) - linked_hr_ids)
+        ttk.Label(
+            outer,
+            text=(
+                f"Agenci: {len(self.report.agents)} | rekordy HR: {len(self.report.hr_records)} "
+                f"| HR bez powiązanego agenta: {unlinked_hr_count} "
+                f"| runtime-eligible: {len(self.report.launchable_agents)} "
+                f"| registry audit: {'OK' if self.report.ok else 'ERROR'}"
+            ),
+        ).pack(anchor="w", pady=(2, 8))
         tabs = ttk.Notebook(outer)
         tabs.pack(fill="both", expand=True)
         self.control_tab = ttk.Frame(tabs, padding=8)
@@ -71,13 +81,14 @@ class AgentManagerWorkspace:
 
         frame = ttk.LabelFrame(self.control_tab, text="Registered agents — select one or more", padding=6)
         frame.pack(fill="both", expand=True, pady=8)
-        columns = ("role", "department", "employment", "runtime", "organization", "model", "activity")
+        columns = ("agent_id", "hr_id", "role", "department", "employment", "runtime", "organization", "model", "activity")
         self.tree = ttk.Treeview(frame, columns=columns, show="headings", selectmode="extended")
         specs = {
-            "role": ("Role", 190), "department": ("Department", 130),
+            "agent_id": ("Agent ID", 155), "hr_id": ("HR employee ID", 125),
+            "role": ("Role", 190), "department": ("Department", 115),
             "employment": ("HR status", 180), "runtime": ("Runtime", 100),
-            "organization": ("Organization", 150), "model": ("Provider / model", 280),
-            "activity": ("Activity", 100),
+            "organization": ("Organization / pending", 190),
+            "model": ("Provider / model", 250), "activity": ("Activity", 100),
         }
         for col, (label, width) in specs.items():
             self.tree.heading(col, text=label)
@@ -157,9 +168,13 @@ class AgentManagerWorkspace:
                 model = f'{cfg["provider"]} / {cfg["model"]}'
             except ProviderError as exc:
                 model = str(exc)
+            current_org = row.get("current_organization_id", "").strip()
+            pending_org = row.get("pending_organization_id", "").strip()
+            organization_label = current_org or (f"PENDING: {pending_org}" if pending_org else "")
             self.tree.insert("", "end", iid=agent_id, values=(
-                hr.get("role", ""), hr.get("department", ""), row.get("employment_status", ""),
-                row.get("runtime_status", ""), row.get("current_organization_id", ""), model,
+                agent_id, row.get("hr_employee_id", ""), hr.get("role", ""),
+                hr.get("department", ""), row.get("employment_status", ""),
+                row.get("runtime_status", ""), organization_label, model,
                 self.activity.get(agent_id, "IDLE"),
             ))
 
@@ -302,8 +317,8 @@ class AgentManagerWorkspace:
         self.activity[agent_id] = state
         if self.tree.exists(agent_id):
             values = list(self.tree.item(agent_id, "values"))
-            if len(values) >= 7:
-                values[6] = state
+            if len(values) >= 9:
+                values[8] = state
                 self.tree.item(agent_id, values=values)
 
     def _log(self, message):
