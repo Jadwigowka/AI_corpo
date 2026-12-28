@@ -9,7 +9,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
-from .store import EventStore, IntegrityError, StoredEvent, StoreError, utc_iso
+from .store import ZERO_HASH, EventStore, IntegrityError, StoredEvent, StoreError, utc_iso
 
 _ENTITY_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$")
 _RESERVED_EVENT_TYPES = {
@@ -254,6 +254,7 @@ class SimulationEngine:
                 start,
                 "world.created",
                 {"world_id": self.world_id, "simulation_time": utc_iso(start)},
+                expected_previous_hash=ZERO_HASH,
             )
             state = _empty_state(self.world_id)
             _apply_event(state, event)
