@@ -32,6 +32,7 @@ Dostępne funkcje:
 - zlecenia produkcyjne rezerwujące wszystkie składniki atomowo;
 - rozpoczęcie, ukończenie i anulowanie produkcji; ukończenie zużywa materiały i zwiększa stan produktu;
 - raporty ilości dostępnych i zarezerwowanych zasobów, poziomów uzupełnienia oraz wielkości produkcji;
+- zamówienia klientów dla dostępnych produktów fizycznych, rezerwacja gotowego stanu, dostawa i anulowanie bez obsługi płatności;
 - dzienne cykle firmowe i raporty operacyjne.
 
 ## Połączenie z Agent Managerem
