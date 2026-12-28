@@ -3,12 +3,15 @@ from __future__ import annotations
 import csv
 import json
 import io
+import re
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
 from .domain_validation import validate_application_registries
 from .employment_validation import validate_hired_employment_consistency
+
+_ORG_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{1,63}$")
 
 
 @dataclass(frozen=True, slots=True)
@@ -146,6 +149,8 @@ class PlatformAuditor:
                 if organization.get("type", "").strip() != "CORPORATION":
                     continue
                 organization_id = (organization.get("organization_id") or "").strip()
+                if not _ORG_ID.fullmatch(organization_id):
+                    raise ValueError("Organizations registry contains an unsafe organization_id.")
                 for suffix in ("pracownicy.csv", "stanowiska.csv"):
                     relative = (
                         f"organizations/corporations/{organization_id}/HR/{suffix}"
