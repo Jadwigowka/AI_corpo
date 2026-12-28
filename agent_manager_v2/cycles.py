@@ -117,7 +117,14 @@ class CycleRunner:
                         f"PERSONALITY:\n{context.memory['osobowosc.md']}\n"
                         f"PERSONAL MEMORY:\n{context.memory['pamiec.md']}\n"
                         f"SHARED CONTEXT:\n{shared}\n"
-                        f"INBOX:\n{json.dumps(list(context.inbox), ensure_ascii=False)}"
+                        f"INBOX:\n{json.dumps(list(context.inbox), ensure_ascii=False)}\n"
+                        "GITHUB WORK RULES: You may edit only files included in repository context. "
+                        "Never change HR, personal_memory, agent_manager_data, manager code, laws, economy, "
+                        "world config, organization registries, secrets or workflows. Never invent file contents. "
+                        "If you have a concrete justified change, append GITHUB_CHANGES_JSON: followed by valid JSON "
+                        '{"files":[{"path":"relative/path","content":"complete file content"}]}. '
+                        "Maximum 5 files and 250 KB total. A commit is complete only after manager confirmation.\n"
+                        f"BOARD:\n{board}\nREPOSITORY CONTEXT:\n{repository_context}"
                     )
                     history = self._load_history(agent_id)
                     task = {
