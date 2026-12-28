@@ -110,7 +110,8 @@ class RegistryLoader:
             agent_id = row.get("agent_id", "").strip()
             if not agent_id:
                 continue
-            report.status_counts[row.get("employment_status", "").strip() or "(empty)"] += 1
+            employment_status = row.get("employment_status", "").strip()
+            report.status_counts[employment_status or "(empty)"] += 1
 
             memory_rel = row.get("memory_path", "").strip().rstrip("/")
             expected_rel = f"personal_memory/{agent_id}"
@@ -134,16 +135,23 @@ class RegistryLoader:
                 except (OSError, ValueError, json.JSONDecodeError) as exc:
                     report.errors.append(f"{agent_id}: invalid profil.json: {exc}")
 
+            # Unemployed people may retain a historical HR identifier. It is not
+            # a live HR relationship and must not be required to resolve.
             hr_id = row.get("hr_employee_id", "").strip()
-            if hr_id:
+            if employment_status == "unemployed":
+                if hr_id and hr_id in report.hr_records:
+                    report.errors.append(f"{agent_id}: unemployed agent still appears in an HR register.")
+            elif hr_id:
                 hr = report.hr_records.get(hr_id)
                 if hr is None:
-                    report.errors.append(f"{agent_id}: HR reference {hr_id} does not exist.")
+                    report.errors.append(f"{agent_id}: active/pending HR reference {hr_id} does not exist.")
                 else:
-                    if hr.get("employment_status", "").strip() != row.get("employment_status", "").strip():
+                    if hr.get("employment_status", "").strip() != employment_status:
                         report.errors.append(f"{agent_id}: Society/HR employment status mismatch.")
                     if hr.get("_organization_id") not in report.organizations:
                         report.errors.append(f"{agent_id}: HR organization is missing from organization registry.")
+            elif employment_status != "unemployed":
+                report.errors.append(f"{agent_id}: non-unemployed agent has no HR employee reference.")
 
             current_org = row.get("current_organization_id", "").strip()
             if current_org and current_org not in report.organizations:
@@ -152,10 +160,9 @@ class RegistryLoader:
             if pending_org and pending_org not in report.organizations:
                 report.errors.append(f"{agent_id}: unknown pending organization {pending_org}.")
 
-            # Runtime stays disabled until world and organization are explicitly enabled.
             org = report.organizations.get(current_org, {})
             if (
-                row.get("employment_status", "").strip() == "active_working_assignment"
+                employment_status == "active_working_assignment"
                 and org.get("agents_enabled", "").lower() == "true"
                 and row.get("runtime_status", "").strip() == "verified"
             ):
