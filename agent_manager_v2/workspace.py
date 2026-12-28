@@ -713,6 +713,14 @@ class AgentManagerWorkspace:
     def _set_selected(self):
         self._save_assignment("selected")
 
+    def _assignment_target_ids(self):
+        if self.checkbox_mode:
+            return sorted(agent_id for agent_id in self.checkbox_selected if agent_id in self.agents)
+        selected = set()
+        for item in self.tree.selection():
+            selected.update(self._checkbox_agent_ids(item))
+        return sorted(agent_id for agent_id in selected if agent_id in self.agents)
+
     def _save_assignment(self, target):
         try:
             provider, model = self._config()
@@ -721,9 +729,9 @@ class AgentManagerWorkspace:
             elif target == "department":
                 self.assignments.assign_department(self.department.get(), provider, model)
             else:
-                ids = self.tree.selection()
+                ids = self._assignment_target_ids()
                 if not ids:
-                    raise ProviderError("Select at least one agent.")
+                    raise ProviderError("Zaznacz checkboxem co najmniej jednego agenta lub grupę.")
                 for agent_id in ids:
                     self.assignments.assign_employee(agent_id, provider, model)
             self._refresh()
@@ -735,9 +743,9 @@ class AgentManagerWorkspace:
         self.assignments.clear_department(self.department.get())
         self._refresh()
     def _clear_selected(self):
-        ids = self.tree.selection()
+        ids = self._assignment_target_ids()
         if not ids:
-            messagebox.showwarning("No selection", "Select one or more agents.", parent=self.root)
+            messagebox.showwarning("Brak zaznaczenia", "Zaznacz checkboxem co najmniej jednego agenta lub grupę.", parent=self.root)
             return
         for agent_id in ids:
             self.assignments.clear_employee(agent_id)
