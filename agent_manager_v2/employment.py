@@ -184,11 +184,10 @@ def create_hire_proposal(files: Mapping[str, str], item: HireInput) -> dict[str,
         raise EmploymentCommandError("Atomic hire currently requires a single-seat position record.")
     if (
         position["role"] != application["position_title_snapshot"]
-        or position["department"] != opening["position_title_snapshot"] and False
+        or opening["position_title_snapshot"] != position["role"]
+        or position["department"] == ""
     ):
-        raise EmploymentCommandError("Application title does not match the HR position.")
-    if position["role"] != application["position_title_snapshot"]:
-        raise EmploymentCommandError("Application role title does not match the HR position.")
+        raise EmploymentCommandError("Application, opening and HR position details do not match.")
 
     managers = {row["employee_id"]: row for row in employees}
     if item.manager_id != "BOARD":
@@ -261,20 +260,34 @@ def build_hire_command(
     operation_id: str,
     reason: str,
 ) -> tuple[DomainCommand, dict[str, str]]:
-    """Bind the hire proposal to the snapshot versions and authenticated organization."""
+    """Bind the hire proposal to snapshot versions and an authenticated organization."""
     if actor.organization_id != item.organization_id:
         raise EmploymentCommandError("Authenticated actor must belong to the hiring organization.")
     if actor.actor_id != item.approved_by:
         raise EmploymentCommandError("The hire approver must match the authenticated actor.")
+
     proposed = create_hire_proposal(snapshot.files, item)
+    applications = _read_csv(
+        "society/applications/APPLICATIONS.csv",
+        snapshot.files["society/applications/APPLICATIONS.csv"],
+        APPLICATION_FIELDS,
+    )
+    application = next(
+        row for row in applications if row["application_id"] == item.application_id
+    )
+    agent_id = application["agent_id"]
+    position_id = application["position_id"]
     expected_keys = (
         f"application:{item.application_id}",
-        f"agent:{next(row['agent_id'] for row in _read_csv(SOCIETY_REGISTRY_PATH, snapshot.files[SOCIETY_REGISTRY_PATH], SOCIETY_FIELDS) if row['agent_id'] == next(app['agent_id'] for app in _read_csv('society/applications/APPLICATIONS.csv', snapshot.files['society/applications/APPLICATIONS.csv'], APPLICATION_FIELDS) if app['application_id'] == item.application_id))}",
-        f"position:{item.organization_id}:{next(row['position_id'] for row in _read_csv(f'organizations/corporations/{item.organization_id}/HR/stanowiska.csv', snapshot.files[f'organizations/corporations/{item.organization_id}/HR/stanowiska.csv'], HR_POSITION_FIELDS) if row['position_id'] == next(app['position_id'] for app in _read_csv('society/applications/APPLICATIONS.csv', snapshot.files['society/applications/APPLICATIONS.csv'], APPLICATION_FIELDS) if app['application_id'] == item.application_id))}",
+        f"agent:{agent_id}",
+        f"position:{item.organization_id}:{position_id}",
     )
     missing = [key for key in expected_keys if key not in snapshot.record_versions]
     if missing:
-        raise EmploymentCommandError("Snapshot is missing concurrency versions: " + ", ".join(missing))
+        raise EmploymentCommandError(
+            "Snapshot is missing concurrency versions: " + ", ".join(missing)
+        )
+
     command = DomainCommand(
         operation_id=operation_id,
         command_type=DomainCommandType.HIRE_AGENT,
