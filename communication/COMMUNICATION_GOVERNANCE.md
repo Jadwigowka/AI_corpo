@@ -26,14 +26,15 @@ Każda wiadomość zawiera: message_id, thread_id, timestamp, sender_id, sender_
 2. Przy integracji z agentami ID nadawcy musi pochodzić z zaufanego kontekstu managera, nigdy z treści wygenerowanej przez model.
 3. DIRECT wymaga jawnych odbiorców.
 4. INTERNAL nie może przekraczać granicy aktualnej organizacji.
-5. OFFICIAL wymaga jawnie wskazanych odbiorców.
-6. PUBLIC jest rozsyłany do ID znajdujących się w rejestrze w chwili wysłania.
-7. Odbiorca może odpowiedzieć, odmówić lub przekazać wiadomość uprawnionemu przełożonemu.
-8. Sama wiadomość nie wykonuje przelewu, nie emituje SRT, nie zatrudnia pracownika ani nie zmienia prawa.
-9. Nie wolno podszywać się pod innego agenta ani organ.
-10. Sekrety, klucze API, hasła i dane wrażliwe nie mogą być przesyłane ani przechowywane.
-11. Klasyfikacje SECRET i CONFIDENTIAL są odrzucane.
-12. Wiadomości nie są przechowywane w GitHubie ani w pamięciach osobistych.
+5. OFFICIAL wymaga jawnie wskazanych odbiorców, a nadawca i odbiorcy muszą mieć aktualną organizację.
+6. Typ OFFICIAL nie potwierdza jeszcze mandatu prawnego ani upoważnienia stanowiskowego; kontrola kompetencji zostanie dodana w warstwie ról.
+7. PUBLIC jest rozsyłany do ID znajdujących się w rejestrze w chwili wysłania.
+8. Odbiorca może odpowiedzieć, odmówić lub przekazać wiadomość uprawnionemu przełożonemu.
+9. Sama wiadomość nie wykonuje przelewu, nie emituje SRT, nie zatrudnia pracownika ani nie zmienia prawa.
+10. Nie wolno podszywać się pod innego agenta ani organ.
+11. Sekrety, klucze API, hasła i dane wrażliwe nie mogą być przesyłane ani przechowywane.
+12. Klasyfikacje SECRET i CONFIDENTIAL są odrzucane.
+13. Wiadomości nie są przechowywane w GitHubie ani w pamięciach osobistych.
 
 ## Ograniczenia prywatności
 Filtrowanie skrzynek jest obecnie logiczne i realizowane przez usługę managera. Nie jest to szyfrowanie ani izolacja systemu operacyjnego. Administrator komputera i procesy działające na tym samym koncie systemowym mogą odczytać lokalny plik JSONL. Nie wysyłaj tam poufnych danych ani informacji wrażliwych. Mechanizm nie ma jeszcze potwierdzeń odczytu, załączników, GUI ani integracji z uruchomionymi agentami.
