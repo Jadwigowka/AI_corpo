@@ -401,7 +401,9 @@ class LocalDocumentCache:
             passages,
             key=lambda item: (-item.get("score", 0.0), item["order"]),
         )
-        if all(item.get("score", 0.0) <= 0 for item in ranked):
+        if query_terms and any(item.get("score", 0.0) > 0 for item in ranked):
+            ranked = [item for item in ranked if item.get("score", 0.0) > 0]
+        elif all(item.get("score", 0.0) <= 0 for item in ranked):
             ranked = passages
 
         header = (
