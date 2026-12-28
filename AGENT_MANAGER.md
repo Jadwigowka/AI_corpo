@@ -90,3 +90,16 @@ Dotychczasowe GUI zarządzania kandydatami pozostaje w kodzie, ale głównym ekr
 - Połączenie z internetem
 - Klucz OpenRouter
 - GitHub token tylko wtedy, gdy korzystasz z operacji zarządzania kandydatami
+
+
+## Ręczne rozmowy z pracownikami
+
+Zaznacz dokładnie jednego pracownika na liście i kliknij **Otwórz czat z zaznaczonym**. Możesz prowadzić kilka oddzielnych rozmów z tym samym pracownikiem, wracać do zapisanych sesji i tworzyć nowe rozmowy. Każdy ręczny wątek jest zapisywany osobno w `agent_manager_data/<ID>/chats/<CHAT_ID>.json`.
+
+Ręczne rozmowy nie dopisują wiadomości do historii cykli automatycznych (`history.json`). Oba tryby korzystają jednak z aktualnego `pamiec.md`, `osobowosc.md` i wspólnych dokumentów organizacji. Zmiany pamięci są tylko odczytywane — czat nie zapisuje samodzielnie pliku `pamiec.md`.
+
+## Dodatkowy dostawca
+
+- DeepSeek — `DEEPSEEK_API_KEY`, endpoint `https://api.deepseek.com/chat/completions`, domyślna propozycja modelu `deepseek-chat`. Nazwę modelu można zmienić w panelu zgodnie z aktualną ofertą DeepSeek.
+
+Domyślną propozycję modelu Gemini zmieniono na `gemini-3.5-flash-lite` po błędzie niedostępności identyfikatora `gemini-2.5-flash` zgłoszonym przez API.
