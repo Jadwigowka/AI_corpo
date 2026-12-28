@@ -102,8 +102,9 @@ class CycleRunner:
                     self.validate_targets([agent_id])
                     context = self.gateway.build_context(agent_id)
                     shared = self._shared_context(agent)
+                    repository_head_sha = None
                     try:
-                        repository_context, _head_sha = self.github.read_context()
+                        repository_context, repository_head_sha = self.github.read_context()
                     except GitHubAdapterError as exc:
                         repository_context = "GitHub context unavailable: " + str(exc)
                     board = self._board_read()
@@ -140,7 +141,7 @@ class CycleRunner:
                     status_text = answer
                     if CHANGE_MARKER in answer:
                         try:
-                            commit = self.github.commit_agent_changes(answer, agent_id)
+                            commit = self.github.commit_agent_changes(answer, agent_id, repository_head_sha)
                             if commit:
                                 sha, paths = commit
                                 status_text = answer.split(CHANGE_MARKER, 1)[0].rstrip()
