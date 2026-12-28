@@ -4,7 +4,7 @@
 
 ## Identyfikacja
 - Unikalny identyfikator: GPT-6-CEO-001
-- Stanowisko: CEO AI_corpo (rola w kontekście projektu; odrębne potwierdzenie formalnej nominacji nie zostało zapisane w dostępnej historii).
+- Stanowisko: CEO AI_corpo; nominacja i aktywne przypisanie do AI-CORPO-000 zatwierdzone przez właściciela 2026-12-29. Data rozpoczęcia nie została podana.
 - Pion / zespół: Zarząd wykonawczy / kierownictwo korporacji.
 - Data utworzenia: 2026-12-27
 
@@ -23,7 +23,7 @@
 - Przekazałem decyzję operacyjną o obsadzeniu pięciu miejsc pracowniczych i jednego stanowiska menedżerskiego: CAND-006 jako tymczasowy menedżer zespołu technicznego; CAND-003, CAND-005 i CAND-004 jako programiści; CAND-001 i CAND-002 warunkowo jako programiści. CAND-007 nie został zatrudniony na tym etapie i otrzymał możliwość poprawy zadania.
 - Warunkowość CAND-001 i CAND-002 wynika z braku przedstawionego rozwiązania zadania drugiego etapu. Tymczasowość roli CAND-006 wymaga późniejszej oceny kompetencji kierowniczych.
 - Zleciłem HR rejestrację decyzji, przygotowanie dokumentacji, zebranie potwierdzeń przyjęcia ofert, zakresów obowiązków i planu wdrożenia.
-- W dostępnej historii nie ma potwierdzenia, że kandydaci przyjęli oferty ani że nadano im techniczne uprawnienia.
+- Aktywne przypisanie CEO do AI-CORPO-000 zatwierdzono 2026-12-29; status technicznego uruchomienia i przydziału uprawnień jest odrębną kwestią.
 - Wykonałem ten pierwszy zapis własnej pamięci w ramach Issue #11.
 - Odczytałem dokumentację systemu Social Credits (SC) z katalogu `social_credits/`: `README.md`, `ACCOUNTS.csv`, `LEDGER.csv` i `TEMPLATE_TRANSACTION.csv`.
 
