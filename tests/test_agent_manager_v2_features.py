@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 
 from agent_manager_v2.providers import ModelAssignments, ProviderError, PROVIDERS
-from agent_manager_v2.sessions import ManualChatStore, SessionError
+from agent_manager_v2.sessions import ManualChatStore, ManualChatService, SessionError
 from agent_manager_v2.cycles import CycleRunner, CycleError
 from agent_manager_v2.github_adapter import GitHubAdapter
 from agent_manager_v2.registry import AuditReport
@@ -56,6 +56,34 @@ class ManualChatStoreTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             with self.assertRaises(SessionError):
                 ManualChatStore(Path(tmp)).load("AGENT-001", "../../bad")
+
+    def test_loads_legacy_v1_employee_id_chat(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            store = ManualChatStore(root)
+            chat_id = "f2a0a4e0-8d0d-4c45-8b5a-ef1f6b8d2a9a"
+            path = root / "agent_manager_data/AGENT-001/chats" / f"{chat_id}.json"
+            path.parent.mkdir(parents=True)
+            path.write_text(json.dumps({
+                "employee_id": "AGENT-001",
+                "chat_id": chat_id,
+                "messages": [{"role": "user", "content": "Legacy conversation"}],
+            }), encoding="utf-8")
+            self.assertEqual(store.load("AGENT-001", chat_id)[0]["content"], "Legacy conversation")
+
+    def test_manual_chat_rejects_agent_outside_runtime_allowlist(self):
+        class Gateway:
+            class Report:
+                launchable_agents = []
+            report = Report()
+        class Client:
+            pass
+        class Assignments:
+            pass
+        with tempfile.TemporaryDirectory() as tmp:
+            service = ManualChatService(Gateway(), Client(), Assignments(), ManualChatStore(Path(tmp)))
+            with self.assertRaises(SessionError):
+                service.reply("AGENT-001", "f2a0a4e0-8d0d-4c45-8b5a-ef1f6b8d2a9a", "Hello")
 
 
 class CycleGateTests(unittest.TestCase):
