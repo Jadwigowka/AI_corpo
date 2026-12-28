@@ -4,7 +4,7 @@
 
 ## Pliki i źródła prawdy
 
-- `ACCOUNTS.csv` — rejestr rachunków. Nie przechowuje sald początkowych.
+- `ACCOUNTS.csv` — rejestr rachunków i znacznik `closed_at`. Nie przechowuje sald początkowych.
 - `TRANSACTIONS.csv` — nagłówki niezmiennych transakcji i identyfikatory operacji.
 - `JOURNAL.csv` — księgowania debetowe i kredytowe. **To dziennik jest źródłem sald; saldo jest wyliczane, nigdy ręcznie ustawiane.**
 
@@ -26,7 +26,7 @@ Wszystkie trzy pliki są obecnie puste i zawierają wyłącznie nagłówki.
 4. Każdy wpis musi wskazywać istniejące konto i transakcję.
 5. Kwota wpisu musi być dodatnią liczbą całkowitą w centach.
 6. Rachunek nie może mieć ujemnego salda po uwzględnieniu jego strony normalnej; brak kredytu w rachunku bieżącym w pierwszej wersji.
-7. Konto zamknięte nie może otrzymywać nowych księgowań.
+7. Konto zamknięte zachowuje historię; wpisy muszą mieć czas nie późniejszy niż `closed_at`, a saldo końcowe konta musi wynosić zero.
 8. Każde `operation_id` może zostać użyte tylko raz.
 9. Księgowania są append-only. Korekta błędnej transakcji wymaga nowej, jawnej transakcji odwracającej; nie wolno nadpisywać ani usuwać historii.
 10. Puste konto, wpis w profilu ani sama transakcja w rejestrze nagłówków nie tworzą pieniędzy.
@@ -58,6 +58,6 @@ Reguły są opisane w `economy/LABOR_AND_COST_OF_LIVING.md`, lecz kwoty nadal ma
 
 ## Implementacja
 
-`agent_manager_v2/economy_ledger.py` udostępnia wyłącznie walidację i wyliczanie sald na podstawie dostarczonego snapshotu. Nie zapisuje CSV, nie łączy się z GitHubem i nie wykonuje transakcji. Wszystkie operacje finansowe pozostają wyłączone w konfiguracji świata.
+`agent_manager_v2/economy_ledger.py` udostępnia wyłącznie walidację, kontrolę powiązanych odwróceń oraz chronologiczne wyliczanie sald na podstawie dostarczonego snapshotu. Odwrócenie musi dokładnie zamienić strony i kwoty oryginalnego zapisu. Nie zapisuje CSV, nie łączy się z GitHubem i nie wykonuje transakcji. Wszystkie operacje finansowe pozostają wyłączone w konfiguracji świata.
 
 Przed aktywacją księgi potrzebne będą: osobny model autoryzacji transakcji, atomowy adapter zapisu, potwierdzanie zgody właściciela dla emisji, limity, audyt, kopie zapasowe poza repo i test odtworzenia. Żaden z tych wymogów nie jest spełniony samym utworzeniem pustych plików.
