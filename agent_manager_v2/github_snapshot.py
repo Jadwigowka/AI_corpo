@@ -17,6 +17,9 @@ SNAPSHOT_PATHS = (
     "society/applications/RECRUITMENT_OPENINGS.csv",
     "society/registry/agents.csv",
     "organizations/REGISTRY.csv",
+    "economy/ledger/ACCOUNTS.csv",
+    "economy/ledger/TRANSACTIONS.csv",
+    "economy/ledger/JOURNAL.csv",
     "audit/DOMAIN_OPERATIONS.jsonl",
     "audit/DOMAIN_EVENTS.jsonl",
 )
