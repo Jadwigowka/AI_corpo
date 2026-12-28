@@ -11,7 +11,17 @@ from agent_manager_v2.runtime import AgentRuntimeGateway, RuntimeGateError
 class RegistryLoaderTests(unittest.TestCase):
     def make_root(self, root: Path, runtime_status: str = "not_verified") -> None:
         (root / "society/registry").mkdir(parents=True)
-        (root / "organizations").mkdir()
+        org_dir = root / "organizations/corporations/ORG-001/HR"
+        org_dir.mkdir(parents=True)
+        (org_dir.parent / "profile.md").write_text("# Test organization", encoding="utf-8")
+        (org_dir / "pracownicy.csv").write_text(
+            "employee_id,role,department,manager_id,employment_status,verification_status\\n",
+            encoding="utf-8",
+        )
+        (org_dir / "stanowiska.csv").write_text(
+            "position_id,department,role,quantity,occupancy_status,verification_status\\n",
+            encoding="utf-8",
+        )
         (root / "core").mkdir()
         memory = root / "personal_memory/AGENT-001"
         memory.mkdir(parents=True)
