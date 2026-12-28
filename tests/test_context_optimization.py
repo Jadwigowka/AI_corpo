@@ -40,6 +40,89 @@ class ContextOptimizationTests(unittest.TestCase):
         self.assertIn("one distinct employee", CORE_SYSTEM_PROMPT)
 
 
+
+    def test_retrieval_selects_relevant_passages_instead_of_sending_full_document(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            cache = LocalDocumentCache(Path(tmp))
+            source = (
+                "# Budget policy\n"
+                "Daily DeepSeek spending limit is configured in USD. Set a conservative amount. "
+                "Check projected input and output cost before a model request.\n\n"
+                "# Office facilities\n"
+                "The office has three meeting rooms, a kitchen and a bicycle storage area. "
+                "Employees can book rooms for internal meetings.\n"
+            )
+            result = cache.retrieve_relevant_documents(
+                [("organizations/AI-CORPO-000/Regulations.md", source)],
+                "DeepSeek daily spending budget input output cost",
+                max_chars=500,
+                max_chunks=2,
+                chunk_chars=180,
+            )
+            self.assertIn("DeepSeek", result)
+            self.assertIn("spending", result)
+            self.assertNotIn("bicycle storage", result)
+            self.assertLess(len(result), len(source))
+
+    def test_identical_passages_are_deduplicated_across_documents(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            cache = LocalDocumentCache(Path(tmp))
+            shared = "# Shared rule\nAll external writes require owner approval."
+            result = cache.retrieve_relevant_documents(
+                [("org/Rules.md", shared), ("org/Procedures.md", shared)],
+                "external writes owner approval",
+                max_chars=1000,
+                max_chunks=4,
+                chunk_chars=200,
+            )
+            self.assertEqual(result.count("All external writes require owner approval."), 1)
+
+    def test_document_hash_invalidates_cached_passages(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            cache = LocalDocumentCache(root)
+            first = cache.retrieve_relevant_documents(
+                [("org/Policy.md", "# Finance\nDo not issue currency without approval.")],
+                "finance currency approval",
+                chunk_chars=200,
+            )
+            self.assertIn("Do not issue currency", first)
+            second = cache.retrieve_relevant_documents(
+                [("org/Policy.md", "# Finance\nAll routine expenses require a receipt.")],
+                "finance expenses receipt",
+                chunk_chars=200,
+            )
+            self.assertIn("routine expenses", second)
+            self.assertNotIn("Do not issue currency", second)
+
+    def test_retrieval_query_is_not_persisted_in_shared_document_cache(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            cache = LocalDocumentCache(root)
+            private_query = "unique-private-query-fragment-93841"
+            cache.retrieve_relevant_documents(
+                [("org/Policy.md", "# Policy\nThe organization requires written approval.")],
+                private_query,
+                chunk_chars=200,
+            )
+            cache_text = cache.path.read_text(encoding="utf-8")
+            self.assertNotIn(private_query, cache_text)
+
+    def test_shared_source_loader_never_reads_personal_memory(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            organization = root / "organizations/corporations/AI-CORPO-000"
+            personal = root / "personal_memory/AGENT-001"
+            organization.mkdir(parents=True)
+            personal.mkdir(parents=True)
+            (organization / "Regulations.md").write_text("# Public rule\nShared text.", encoding="utf-8")
+            (personal / "pamiec.md").write_text("PRIVATE AGENT MEMORY", encoding="utf-8")
+            from agent_manager_v2.context_optimizer import load_shared_document_sources
+            loaded = load_shared_document_sources(root, "personal_memory/AGENT-001/pamiec.md")
+            self.assertTrue(any("Shared text" in content for _path, content in loaded))
+            self.assertFalse(any("PRIVATE AGENT MEMORY" in content for _path, content in loaded))
+
+
 class UsageTrackingTests(unittest.TestCase):
     def test_peak_hours_are_utc_weekday_windows(self):
         self.assertTrue(is_peak_utc(datetime(2026, 12, 28, 2, 0, tzinfo=timezone.utc)))
