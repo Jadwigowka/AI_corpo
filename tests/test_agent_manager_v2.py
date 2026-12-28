@@ -94,6 +94,15 @@ class CommunicationTests(unittest.TestCase):
         self.assertEqual(len(service.inbox("AGENT-002")), 1)
         self.assertEqual(len(service.inbox("AGENT-003")), 1)
 
+    def test_reply_uses_original_thread_and_checks_recipient(self):
+        service = CommunicationService(self.root, self.agents, enabled=True)
+        original = service.send("AGENT-001", ["AGENT-002"], "Hello", "First message")
+        reply = service.send("AGENT-002", ["AGENT-001"], "Re: Hello", "Reply", reply_to=original["message_id"])
+        self.assertEqual(reply["thread_id"], original["thread_id"])
+        self.assertEqual(reply["reply_to"], original["message_id"])
+        with self.assertRaises(CommunicationError):
+            service.send("AGENT-003", ["AGENT-001"], "Re: Hello", "Unauthorized reply", reply_to=original["message_id"])
+
     def test_secret_classification_is_rejected(self):
         service = CommunicationService(self.root, self.agents, enabled=True)
         with self.assertRaises(CommunicationError):
