@@ -44,5 +44,5 @@ Po zaakceptowaniu oferty aplikacja może przejść do `ACCEPTED_PENDING_HR`, ale
 - Nowy nabór może powstać jako `DRAFT`; przejście do `OPEN` wymaga daty, osoby zatwierdzającej i referencji decyzji.
 - Nowa aplikacja może powstać jako `DRAFT` albo `SUBMITTED`. Wysłanie wymaga bezrobotnego agenta i istniejącego naboru `OPEN`.
 - Oferta wymaga osoby decyzyjnej, referencji oferty i terminu ważności.
-- `HIRED` jest bezwzględnie blokowane w zwykłej aktualizacji statusu. Wymaga przyszłej transakcji obejmującej jednocześnie HR, Society, aplikację i dziennik audytowy.
+- `HIRED` jest bezwzględnie blokowane w zwykłej aktualizacji statusu. Osobny workflow `HIRE_AGENT` potrafi przygotować i zwalidować atomową zmianę aplikacji, HR, Society i obsady stanowiska; adapter może umieścić te rejestry wraz z ledgerem i audytem w jednym commicie. Wykonanie produkcyjne pozostaje wyłączone.
 - Funkcje budujące propozycje są czyste: zwracają tekst CSV i nie zapisują żadnych danych.
