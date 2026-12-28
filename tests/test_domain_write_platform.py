@@ -125,8 +125,8 @@ class OperationLedgerTests(unittest.TestCase):
 
     def test_rejects_duplicate_ids_when_loading(self):
         record = self.make_record()
-        line = json.dumps({**record.__dict__, "status": record.status.value})
-        with self.assertRaises((OperationLedgerError, AttributeError)):
+        line = json.dumps({**asdict(record), "status": record.status.value})
+        with self.assertRaises(OperationLedgerError):
             OperationLedger.from_jsonl(line + "\n" + line)
 
 
