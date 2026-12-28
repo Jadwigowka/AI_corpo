@@ -1,1 +1,1 @@
-account_id,owner_type,owner_id,currency,account_type,normal_side,status
+account_id,owner_type,owner_id,currency,account_type,normal_side,status,closed_at
