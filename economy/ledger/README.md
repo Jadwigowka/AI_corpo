@@ -1,0 +1,63 @@
+# Ekonomiczna księga podwójnego zapisu
+
+**Status: SCHEMA_READY / INACTIVE / EMPTY.** Rejestry definiują przyszły model księgowy. Nie istnieją rachunki z saldem, nie ma transakcji, banków ani aktywnego obiegu SRT.
+
+## Pliki i źródła prawdy
+
+- `ACCOUNTS.csv` — rejestr rachunków. Nie przechowuje sald początkowych.
+- `TRANSACTIONS.csv` — nagłówki niezmiennych transakcji i identyfikatory operacji.
+- `JOURNAL.csv` — księgowania debetowe i kredytowe. **To dziennik jest źródłem sald; saldo jest wyliczane, nigdy ręcznie ustawiane.**
+
+Wszystkie trzy pliki są obecnie puste i zawierają wyłącznie nagłówki.
+
+## Jednostki i waluta
+
+- Jedyną walutą dozwoloną w tym ledgerze jest Social Redit (`SRT`).
+- 1 SRT = 100 jednostek minor (centów).
+- Social Credits (SC) nie należą do księgi SRT.
+- Nie wykonuje się konwersji do PLN ani innej waluty rzeczywistej.
+- Wartość początkowa każdego rachunku wynosi zero; nie tworzy się sald przez wpis w rejestrze kont.
+
+## Zasady księgowania
+
+1. Każdy rachunek ma właściciela, typ konta, walutę i stronę normalną.
+2. Każda transakcja `POSTED` ma co najmniej dwa wpisy dziennika.
+3. Dla każdej transakcji suma debetów musi być równa sumie kredytów co do jednego centa.
+4. Każdy wpis musi wskazywać istniejące konto i transakcję.
+5. Kwota wpisu musi być dodatnią liczbą całkowitą w centach.
+6. Rachunek nie może mieć ujemnego salda po uwzględnieniu jego strony normalnej; brak kredytu w rachunku bieżącym w pierwszej wersji.
+7. Konto zamknięte nie może otrzymywać nowych księgowań.
+8. Każde `operation_id` może zostać użyte tylko raz.
+9. Księgowania są append-only. Korekta błędnej transakcji wymaga nowej, jawnej transakcji odwracającej; nie wolno nadpisywać ani usuwać historii.
+10. Puste konto, wpis w profilu ani sama transakcja w rejestrze nagłówków nie tworzą pieniędzy.
+
+## Typy kont
+
+- `ASSET` — normalna strona DEBIT.
+- `EXPENSE` — normalna strona DEBIT.
+- `LIABILITY` — normalna strona CREDIT.
+- `EQUITY` — normalna strona CREDIT.
+- `REVENUE` — normalna strona CREDIT.
+
+## Typy transakcji
+
+Pierwszy walidator dopuszcza wyłącznie:
+- `INTERNAL_TRANSFER`
+- `PAYROLL`
+- `MAINTENANCE_FEE`
+- `TAX`
+- `LOAN_DISBURSEMENT`
+- `LOAN_REPAYMENT`
+- `REVERSAL`
+
+**Nie ma tu typu EMISSION / ISSUE.** Emisja SRT jest odrębnym, uprzednio zatwierdzanym procesem opisanym w `economy/issuance/`. Nie można ominąć go przez zwykły journal entry, korektę lub przelew.
+
+## Dzienne utrzymanie i płaca minimalna
+
+Reguły są opisane w `economy/LABOR_AND_COST_OF_LIVING.md`, lecz kwoty nadal mają status `DO USTALENIA`. Walidator księgi nie nalicza opłaty dziennej i nie wypłaca wynagrodzeń. Opłata nie może tworzyć długu, debetu ani nowej podaży SRT; wynagrodzenie wymaga istniejących środków pracodawcy.
+
+## Implementacja
+
+`agent_manager_v2/economy_ledger.py` udostępnia wyłącznie walidację i wyliczanie sald na podstawie dostarczonego snapshotu. Nie zapisuje CSV, nie łączy się z GitHubem i nie wykonuje transakcji. Wszystkie operacje finansowe pozostają wyłączone w konfiguracji świata.
+
+Przed aktywacją księgi potrzebne będą: osobny model autoryzacji transakcji, atomowy adapter zapisu, potwierdzanie zgody właściciela dla emisji, limity, audyt, kopie zapasowe poza repo i test odtworzenia. Żaden z tych wymogów nie jest spełniony samym utworzeniem pustych plików.
