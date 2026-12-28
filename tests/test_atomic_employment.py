@@ -604,6 +604,9 @@ class SnapshotReaderTests(unittest.TestCase):
                 society_row("AGENT-0001", "", "unemployed")
             ]),
             ORGANIZATIONS_REGISTRY_PATH: write_csv(org_fields, org_rows),
+            "economy/ledger/ACCOUNTS.csv": "account_id,owner_type,owner_id,currency,account_type,normal_side,status,closed_at\\n",
+            "economy/ledger/TRANSACTIONS.csv": "transaction_id,operation_id,actor_id,timestamp,transaction_type,status,reference,description,reverses_transaction_id\\n",
+            "economy/ledger/JOURNAL.csv": "entry_id,transaction_id,account_id,side,amount_minor\\n",
             HR_PATH: write_csv(HR_EMPLOYEE_FIELDS, []),
             POSITIONS_PATH: write_csv(HR_POSITION_FIELDS, []),
             f"organizations/corporations/CORP-001/HR/pracownicy.csv": write_csv(HR_EMPLOYEE_FIELDS, []),
