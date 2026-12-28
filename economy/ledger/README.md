@@ -52,6 +52,7 @@ Pierwszy walidator dopuszcza wyłącznie:
 - `TAX`
 - `LOAN_DISBURSEMENT`
 - `LOAN_REPAYMENT`
+- `DEVELOPMENT_REWARD` — wypłata nagrody z istniejącego budżetu rozwoju na rachunek SRT agenta po akceptacji funkcji.
 - `REVERSAL`
 
 **Nie ma tu typu EMISSION / ISSUE.** Emisja SRT jest odrębnym, uprzednio zatwierdzanym procesem opisanym w `economy/issuance/`. Nie można ominąć go przez zwykły journal entry, korektę lub przelew.
