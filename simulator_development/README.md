@@ -29,6 +29,10 @@ Not allowed: Agent Manager, HR/Society registries, personal memories, project po
 - It does not authorize financial transactions, currency issuance or changes to the AI Society world state.
 - It does not grant blanket permission to any agent.
 
+## Compensation for accepted features
+
+See [`REWARD_POLICY.md`](REWARD_POLICY.md). An agent's feature earns the reward amount agreed before work begins only after the owner formally accepts the completed functionality. The payment must come from an existing funded SRT development budget and is recorded as `DEVELOPMENT_REWARD`; no acceptance event can mint currency. The reward system is documented only and is not active while finance remains disabled.
+
 ## Current implementation state
 
 The proposal queue and owner-confirmation workflow are implemented in Agent Manager v2. The GitHub adapter requires `SIMULATOR_DEVELOPMENT_BRANCH`; it intentionally refuses to commit to `main` or to an unspecified branch. The approval audit is appended in the same commit as the approved simulator source changes.
