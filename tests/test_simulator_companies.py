@@ -431,6 +431,128 @@ class CompanySimulatorTests(unittest.TestCase):
                 project_id=project["project_id"],
             )
 
+
+    def _create_physical_product(self):
+        stock = self.company.create_resource(
+            "ACME-001",
+            "Aluminium sheet",
+            "MATERIAL",
+            "sheets",
+            quantity=50,
+            reorder_level=5,
+        )
+        screws = self.company.create_resource(
+            "ACME-001",
+            "Screws",
+            "pcs",
+            "pcs",
+            quantity=500,
+        )
+        product = self.company.create_product(
+            "ACME-001",
+            "Desktop enclosure",
+            "PHYSICAL_PRODUCT",
+            "A compact enclosure for a small desktop computer.",
+        )
+        self.company.change_product_status(product["product_id"], "PLANNING")
+        self.company.change_product_status(product["product_id"], "DEVELOPMENT")
+        self.company.change_product_status(product["product_id"], "PROTOTYPE")
+        recipe = self.company.set_product_recipe(
+            product["product_id"],
+            [
+                {"resource_id": stock["resource_id"], "quantity_per_unit": 2},
+                {"resource_id": screws["resource_id"], "quantity_per_unit": 8},
+            ],
+        )
+        return product, stock, screws, recipe
+
+    def test_production_order_reserves_materials_and_increases_finished_stock(self):
+        product, sheet, screws, recipe = self._create_physical_product()
+        order = self.company.create_production_order(product["product_id"], 3)
+        self.assertEqual(order["status"], "RESERVED")
+        self.assertEqual(order["recipe_version"], recipe["version"])
+        self.assertEqual(len(order["allocations"]), 2)
+
+        self.assertEqual(self.company._get_resource(sheet["resource_id"])["available"], 44)
+        self.assertEqual(self.company._get_resource(screws["resource_id"])["available"], 476)
+        self.company.start_production_order(order["production_order_id"])
+        self.assertEqual(
+            self.company._get_production_order(order["production_order_id"])["status"],
+            "IN_PROGRESS",
+        )
+
+        completed = self.company.complete_production_order(
+            order["production_order_id"],
+            result_note="Batch inspected and accepted by the production supervisor.",
+        )
+        self.assertEqual(completed["status"], "COMPLETED")
+        self.assertEqual(self.company._get_product(product["product_id"])["stock_quantity"], 3)
+        self.assertEqual(self.company._get_resource(sheet["resource_id"])["quantity"], 44)
+        self.assertEqual(self.company._get_resource(sheet["resource_id"])["reserved"], 0)
+        self.assertEqual(self.company._get_resource(screws["resource_id"])["quantity"], 476)
+        self.assertEqual(self.company._get_resource(screws["resource_id"])["reserved"], 0)
+
+        replayed = SimulationEngine(
+            self.root,
+            self.root / "sandbox/company.sqlite3",
+            sandbox=True,
+        )
+        restored = CompanySimulator(replayed)
+        self.assertEqual(restored._get_product(product["product_id"])["stock_quantity"], 3)
+        self.assertEqual(
+            restored._get_production_order(order["production_order_id"])["status"],
+            "COMPLETED",
+        )
+        self.assertEqual(restored._get_resource(sheet["resource_id"])["quantity"], 44)
+        self.assertTrue(replayed.audit()["ok"])
+
+    def test_production_order_is_atomic_when_one_component_is_insufficient(self):
+        product, sheet, screws, _recipe = self._create_physical_product()
+        self.company.adjust_resource_stock(
+            screws["resource_id"],
+            -490,
+            "Reserve existing stock outside this production test.",
+        )
+        before_count = self.engine.store.count()
+        with self.assertRaisesRegex(SimulationError, "Insufficient Screws"):
+            self.company.create_production_order(product["product_id"], 2)
+        self.assertEqual(self.engine.store.count(), before_count)
+        self.assertEqual(self.company._get_resource(sheet["resource_id"])["reserved"], 0)
+        self.assertEqual(self.company._get_resource(screws["resource_id"])["reserved"], 0)
+
+    def test_active_production_prevents_recipe_changes(self):
+        product, sheet, screws, _recipe = self._create_physical_product()
+        order = self.company.create_production_order(product["product_id"], 1)
+        with self.assertRaisesRegex(SimulationError, "production orders are active"):
+            self.company.set_product_recipe(
+                product["product_id"],
+                [{"resource_id": sheet["resource_id"], "quantity_per_unit": 3}],
+            )
+        self.company.cancel_production_order(
+            order["production_order_id"],
+            "Product specification changed before production started.",
+        )
+        updated_recipe = self.company.set_product_recipe(
+            product["product_id"],
+            [{"resource_id": sheet["resource_id"], "quantity_per_unit": 3}],
+        )
+        self.assertEqual(updated_recipe["version"], 2)
+
+    def test_cancelling_production_releases_materials_without_consuming_them(self):
+        product, sheet, screws, _recipe = self._create_physical_product()
+        order = self.company.create_production_order(product["product_id"], 2)
+        self.company.start_production_order(order["production_order_id"])
+        cancelled = self.company.cancel_production_order(
+            order["production_order_id"],
+            "Production cancelled due to a revised design.",
+        )
+        self.assertEqual(cancelled["status"], "CANCELLED")
+        self.assertEqual(self.company._get_resource(sheet["resource_id"])["quantity"], 50)
+        self.assertEqual(self.company._get_resource(sheet["resource_id"])["reserved"], 0)
+        self.assertEqual(self.company._get_resource(screws["resource_id"])["quantity"], 500)
+        self.assertEqual(self.company._get_resource(screws["resource_id"])["reserved"], 0)
+        self.assertEqual(self.company._get_product(product["product_id"])["stock_quantity"], 0)
+
     def test_company_report_summarizes_workforce_and_work_items(self):
         item = self.create_item()
         self.company.assign_work_item(item["work_item_id"], "AGENT-001")
