@@ -62,6 +62,7 @@ Nie rozpoczynać równolegle wielu etapów. Najpierw zakończyć i zweryfikować
 - [x] Akceptacja wyników, prośba o poprawę i ponawianie zadań po błędzie.
 - [x] Katalog produktów i usług z warunkiem wydania.
 - [x] Ewidencja ilościowa zasobów, rezerwacje, zużycie i zwolnienia.
+- [x] Receptury produktów fizycznych, atomowe rezerwacje materiałów i zlecenia produkcyjne z przyjęciem gotowego produktu.
 - [x] Integracja cykli agentów z przypisanymi zadaniami i kontekstem projektu/zasobów; bramka verified pozostaje wymagana.
 - [ ] Osobna, bezpieczna implementacja gospodarki; bez uruchamiania SRT na tym etapie.
 

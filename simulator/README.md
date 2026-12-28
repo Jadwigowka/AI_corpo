@@ -28,7 +28,10 @@ Dostępne funkcje:
 - automatyczne zamknięcie kamienia milowego po zaakceptowaniu wszystkich powiązanych zadań;
 - katalog produktów i usług z cyklem od pomysłu do prototypu i wydania;
 - rejestr zasobów rzeczowych, rezerwacje, częściowe zużycie i zwolnienie;
-- raporty ilości dostępnych i zarezerwowanych zasobów oraz poziomów uzupełnienia;
+- receptury produktów fizycznych z wersjonowaniem;
+- zlecenia produkcyjne rezerwujące wszystkie składniki atomowo;
+- rozpoczęcie, ukończenie i anulowanie produkcji; ukończenie zużywa materiały i zwiększa stan produktu;
+- raporty ilości dostępnych i zarezerwowanych zasobów, poziomów uzupełnienia oraz wielkości produkcji;
 - dzienne cykle firmowe i raporty operacyjne.
 
 ## Połączenie z Agent Managerem
@@ -61,6 +64,7 @@ Podstawowe komendy CLI sandboxa:
     python -m simulator --sandbox-list-work-items
     python -m simulator --sandbox-list-products
     python -m simulator --sandbox-list-resources
+    python -m simulator --sandbox-list-production-orders
     python -m simulator --audit --sandbox
 
 Przykładowe operacje:
@@ -71,6 +75,10 @@ Przykładowe operacje:
     python -m simulator --sandbox-create-work-item AI-CORPO-000 "Build login screen" --department Technical --description "Implement and test the login screen." --project-id PROJECT_ID --milestone-id MILESTONE_ID
     python -m simulator --sandbox-create-resource AI-CORPO-000 "Test server" --resource-category HARDWARE --resource-unit pcs --resource-quantity 3
     python -m simulator --sandbox-reserve-resource RESOURCE_ID 1 --project-id PROJECT_ID
+    python -m simulator --sandbox-set-product-recipe PRODUCT_ID '[{"resource_id":"RESOURCE_ID","quantity_per_unit":2}]'
+    python -m simulator --sandbox-create-production-order PRODUCT_ID 5
+    python -m simulator --sandbox-start-production-order ORDER_ID
+    python -m simulator --sandbox-complete-production-order ORDER_ID
 
 ## Granice sandboxa
 
