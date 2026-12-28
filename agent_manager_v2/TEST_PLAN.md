@@ -18,6 +18,7 @@ Covered by the current test suite:
 - INTERNAL organization-boundary rejection.
 - PUBLIC broadcast to registered agents.
 - Rejection of SECRET classification.
+- OFFICIAL correspondence between agents with current organizations.
 - Identity-bound AgentMailbox sender identity.
 - Reply threading and reply authorization.
 
@@ -42,7 +43,6 @@ Acceptance checks:
 
 ## Messaging tests still required
 
-- [ ] OFFICIAL cross-organization correspondence.
 - [ ] INTERNAL broadcast and explicit recipient list.
 - [ ] PUBLIC broadcast authorization and content limits.
 - [ ] Invalid sender/recipient IDs.
