@@ -94,10 +94,20 @@ def validate_hired_employment_consistency(files: Mapping[str, str]) -> None:
                 raise DomainValidationError(f"{path}: empty or globally duplicated employee_id.")
             all_employees[employee_id] = (organization_id, employee)
 
+    hired_agent_ids: set[str] = set()
     for application in hired:
         application_id = application["application_id"]
         organization_id = application["organization_id"]
         agent_id = application["agent_id"]
+        if agent_id in hired_agent_ids:
+            raise DomainValidationError(
+                f"Agent {agent_id} has more than one current HIRED application; employment history workflow is not implemented."
+            )
+        hired_agent_ids.add(agent_id)
+        if not application["offer_reference"].strip() or not application["expires_at"].strip():
+            raise DomainValidationError(
+                f"HIRED application {application_id}: offer reference and expiry must be retained."
+            )
 
         organization = organization_by_id.get(organization_id)
         if organization is None or organization["type"] != "CORPORATION":
@@ -113,6 +123,15 @@ def validate_hired_employment_consistency(files: Mapping[str, str]) -> None:
         if not hr_employee_id:
             raise DomainValidationError(
                 f"HIRED application {application_id}: Society HR employee link is empty."
+            )
+        linked_agents = [
+            row for row in agents
+            if row["hr_employee_id"].strip() == hr_employee_id
+            and row["employment_status"] != "unemployed"
+        ]
+        if len(linked_agents) != 1 or linked_agents[0]["agent_id"] != agent_id:
+            raise DomainValidationError(
+                f"HIRED application {application_id}: HR employee ID must link to exactly one current Society agent."
             )
         if agent["social_status"] != "resident":
             raise DomainValidationError(
@@ -141,6 +160,10 @@ def validate_hired_employment_consistency(files: Mapping[str, str]) -> None:
             raise DomainValidationError(
                 f"HIRED application {application_id}: HR employment status is not active."
             )
+        if employee["verification_status"] != "employment_confirmed":
+            raise DomainValidationError(
+                f"HIRED application {application_id}: HR employment verification is missing."
+            )
         if (
             employee["role"] != application["position_title_snapshot"]
             or employee["role"] != agent["current_role"]
@@ -168,6 +191,7 @@ def validate_hired_employment_consistency(files: Mapping[str, str]) -> None:
             position["role"] != employee["role"]
             or position["department"] != employee["department"]
             or position["occupancy_status"] != f"occupied:{hr_employee_id}"
+            or position["verification_status"] != "employment_confirmed"
         ):
             raise DomainValidationError(
                 f"HIRED application {application_id}: position occupancy does not match the hired employee."
