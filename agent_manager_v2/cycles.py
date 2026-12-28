@@ -96,6 +96,153 @@ class CycleRunner:
     def stop(self) -> None:
         self.stop_event.set()
 
+
+    def start_candidates(self, agent_ids: list[str]) -> None:
+        """Run one isolated job-search round for explicitly selected unemployed agents."""
+        if self.running:
+            raise CycleError("A cycle runner is already active.")
+        if not self.report.ok:
+            raise CycleError("Registry audit must pass before candidate job search.")
+        world = self._world_config()
+        if world.get("agent_autostart_enabled") is not False:
+            raise CycleError("Autostart must remain explicitly disabled.")
+        if not self.gateway.communication.enabled:
+            raise CycleError("Communication is disabled; candidate applications cannot be delivered.")
+        if not agent_ids:
+            raise CycleError("Select at least one unemployed candidate.")
+        agents = {row.get("agent_id"): row for row in self.report.agents}
+        unknown = sorted(set(agent_ids) - set(agents))
+        if unknown:
+            raise CycleError("Unknown agent IDs: " + ", ".join(unknown))
+        blocked = sorted(
+            agent_id for agent_id in set(agent_ids)
+            if agents[agent_id].get("employment_status", "").strip() != "unemployed"
+        )
+        if blocked:
+            raise CycleError("Only agents with unemployed status can search for work: " + ", ".join(blocked))
+        targets = [agents[agent_id] for agent_id in agent_ids]
+        self.stop_event.clear()
+        self.worker = threading.Thread(target=self._run_candidates, args=(targets,), daemon=True)
+        self.worker.start()
+
+    def _run_candidates(self, targets: list[dict[str, str]]) -> None:
+        applications_path = self.root / "agent_manager_data" / "recruitment" / "applications.jsonl"
+        contacts_by_org: dict[str, list[str]] = {}
+        for agent in self.report.agents:
+            hr = self.report.hr_records.get(agent.get("hr_employee_id", ""), {})
+            role = (hr.get("role") or agent.get("current_role") or "").lower()
+            department = (hr.get("department") or agent.get("current_department") or "").lower()
+            organization_id = (hr.get("_organization_id") or agent.get("current_organization_id") or "").strip()
+            if organization_id and ("hr" in department or "hr manager" in role or role == "ceo"):
+                contacts_by_org.setdefault(organization_id, []).append(agent["agent_id"])
+
+        sent_pairs = set()
+        if applications_path.is_file():
+            try:
+                for line in applications_path.read_text(encoding="utf-8").splitlines():
+                    item = json.loads(line)
+                    sent_pairs.add((item.get("candidate_id"), item.get("organization_id")))
+            except (OSError, json.JSONDecodeError):
+                self.on_event("warning", "", "Recruitment history could not be fully read; no existing records were changed.")
+
+        organizations = []
+        for organization_id, org in self.report.organizations.items():
+            if (org.get("status") or "").strip().upper() == "INACTIVE":
+                continue
+            contacts = sorted(set(contacts_by_org.get(organization_id, [])))
+            if contacts:
+                organizations.append({
+                    "organization_id": organization_id,
+                    "name": org.get("name", organization_id),
+                    "industry": org.get("industry", ""),
+                    "contacts": contacts,
+                })
+
+        self.on_event("cycle", "", f"Candidate recruitment round started for {len(targets)} candidate(s).")
+        for candidate in targets:
+            if self.stop_event.is_set():
+                break
+            candidate_id = candidate["agent_id"]
+            try:
+                if candidate.get("employment_status", "").strip() != "unemployed":
+                    raise CycleError("Candidate is no longer unemployed; skipped.")
+                context = self.gateway.build_candidate_context(candidate_id)
+                interest_department = candidate.get("career_interest_department", "").strip()
+                interest_role = candidate.get("career_interest_role", "").strip()
+                preferred_org = candidate.get("preferred_organization_id", "").strip()
+                eligible = [
+                    org for org in organizations
+                    if (candidate_id, org["organization_id"]) not in sent_pairs
+                    and (not preferred_org or preferred_org == org["organization_id"])
+                ]
+                if not eligible:
+                    self.on_event("agent", candidate_id, "No eligible organization/contact found, or applications were already sent.")
+                    continue
+                assignment = self.client.assignments.resolve(candidate_id, interest_department or None)
+                if assignment["provider"] == "deepseek" and is_peak_utc():
+                    self.on_event("warning", candidate_id, "DeepSeek peak pricing applies to this candidate cycle.")
+                history = self._load_history(candidate_id)
+                org_context = json.dumps(
+                    [{k: v for k, v in org.items() if k != "contacts"} for org in eligible],
+                    ensure_ascii=False,
+                )
+                task_text = (
+                    "Jesteś bezrobotnym kandydatem w symulowanym społeczeństwie AI. Znajdź odpowiednią pracę. "
+                    "Przeanalizuj profil i dostępne organizacje. Napisz zwięzłą, zgodną z prawdą aplikację po polsku. "
+                    "Nie wymyślaj doświadczenia ani kwalifikacji. Nie negocjuj i nie akceptuj zatrudnienia. "
+                    "Zwróć wyłącznie treść aplikacji, bez nagłówków e-mail. Zainteresowanie: "
+                    f"{interest_department or 'nie określono'} / {interest_role or 'nie określono'}. "
+                    f"Dostępne organizacje: {org_context}"
+                )
+                messages = [
+                    {"role": "system", "content": CORE_SYSTEM_PROMPT},
+                    {"role": "system", "content": "Działasz wyłącznie w odizolowanym trybie rekrutacyjnym. Nie możesz zmieniać HR, przyjmować ofert, zmieniać finansów ani aktywować organizacji."},
+                    {"role": "system", "content": "PROFIL KANDYDATA:\n" + bounded_text(json.dumps(context.profile, ensure_ascii=False), 3500, "candidate profile")},
+                    {"role": "system", "content": "OSOBOWOŚĆ:\n" + bounded_text(context.memory["osobowosc.md"], 1800, "personality")},
+                    {"role": "system", "content": "PAMIĘĆ OSOBISTA:\n" + bounded_text(context.memory["pamiec.md"], 2500, "personal memory")},
+                    *compact_history(history, keep_last=4, max_summary_chars=1000),
+                    {"role": "user", "content": task_text},
+                ]
+                answer, model = self.client.complete(
+                    messages, employee_id=candidate_id, department=interest_department or None
+                )
+                if not answer.strip():
+                    raise CycleError("Candidate generated an empty application.")
+                for org in eligible:
+                    if self.stop_event.is_set():
+                        break
+                    recipients = org["contacts"]
+                    message = self.gateway.communication.send(
+                        sender_id=candidate_id,
+                        recipient_ids=recipients,
+                        subject=f"Kandydatura — {candidate_id}",
+                        body=bounded_text(answer.strip(), 10000, "application"),
+                        message_type="DIRECT",
+                        classification="PRIVATE",
+                    )
+                    record = {
+                        "timestamp": datetime.now(timezone.utc).isoformat(),
+                        "candidate_id": candidate_id,
+                        "organization_id": org["organization_id"],
+                        "recipient_ids": recipients,
+                        "message_id": message["message_id"],
+                        "status": "SENT_FOR_REVIEW",
+                    }
+                    applications_path.parent.mkdir(parents=True, exist_ok=True)
+                    with applications_path.open("a", encoding="utf-8") as stream:
+                        stream.write(json.dumps(record, ensure_ascii=False) + "\n")
+                    sent_pairs.add((candidate_id, org["organization_id"]))
+                    self.on_event("agent", candidate_id, f"Application sent to {org['name']} for HR review.")
+                history.extend([
+                    {"role": "user", "content": task_text},
+                    {"role": "assistant", "content": answer},
+                ])
+                self._save_history(candidate_id, history)
+                self._write_report(candidate_id, answer, model)
+            except (CycleError, RuntimeGateError, ProviderError, OSError, ValueError) as exc:
+                self.on_event("error", candidate_id, str(exc))
+        self.on_event("stopped", "", "Candidate recruitment round finished. No HR/employment records were changed.")
+
     def _run(self, targets: list[dict[str, str]], once: bool) -> None:
         cycle = 0
         while not self.stop_event.is_set():
