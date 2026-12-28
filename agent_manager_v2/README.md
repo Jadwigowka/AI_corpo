@@ -10,7 +10,8 @@ This is a new implementation. The legacy root-level \`agent_manager.py\` remains
 - Historical HR IDs retained by unemployed agents are treated as historical metadata, not current employment.
 - CLI modes: \`--audit\`, \`--list\`, \`--dry-run\`.
 - Local append-only messaging service with DIRECT, INTERNAL, OFFICIAL and PUBLIC message types.
-- Inbox and sent-message retrieval, recipient validation, organization-boundary checks and default-off communication.
+- Inbox and sent-message retrieval, recipient validation, organization-boundary checks, reply threading and default-off communication.
+- Identity-bound AgentMailbox facade so an integrated runtime can bind the sender ID outside model-generated text.
 - Unit tests for registry validation and messaging behavior.
 
 ## Run locally
