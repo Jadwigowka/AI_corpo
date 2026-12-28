@@ -16,6 +16,7 @@ from .runtime import AgentRuntimeGateway
 from .sessions import ManualChatService, ManualChatStore, SessionError
 from .domain_validation import validate_application_registries
 from .employment_validation import validate_hired_employment_consistency
+from .economy_ledger import validate_economy_ledger
 from .github_data_adapter import GitHubDataAdapter, UrllibGitHubTransport
 from .github_snapshot import GitHubSnapshotReader
 from .authorization import AuthorizationPolicy
@@ -231,6 +232,9 @@ class AgentManagerWorkspace:
                     ("hr_records", "HR"),
                     ("applications", "Aplikacje"),
                     ("recruitment_openings", "Nabory"),
+                    ("economy_accounts", "Konta SRT"),
+                    ("economy_transactions", "Transakcje"),
+                    ("economy_journal_entries", "Wpisy księgi"),
                 )
             )
         )
@@ -376,6 +380,7 @@ class AgentManagerWorkspace:
             snapshot = reader.read_snapshot()
             validate_application_registries(snapshot.files, allow_hired=True)
             validate_hired_employment_consistency(snapshot.files)
+            economy_ledger = validate_economy_ledger(snapshot.files)
             self._render_employment_snapshot(snapshot.files)
             application_count = sum(1 for _ in csv.DictReader(
                 io.StringIO(snapshot.files["society/applications/APPLICATIONS.csv"])
@@ -391,7 +396,8 @@ class AgentManagerWorkspace:
                 f"Aplikacje: {application_count}\n"
                 f"Nabory: {opening_count}\n"
                 f"HIRED: {sum(1 for row in csv.DictReader(io.StringIO(snapshot.files['society/applications/APPLICATIONS.csv'])) if row.get('status') == 'HIRED')}\n"
-                "Walidacja całych rejestrów: OK\n"
+                f"Konta SRT: {economy_ledger.account_count} | transakcje: {economy_ledger.transaction_count} | wpisy księgi: {economy_ledger.entry_count}\n"
+                "Walidacja rejestrów i księgi: OK\n"
                 "DomainWriteService: skonfigurowany\n"
                 "Granty operacyjne: brak\n"
                 "writes_enabled: False\n"
