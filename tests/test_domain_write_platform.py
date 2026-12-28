@@ -159,6 +159,14 @@ class DomainValidationTests(unittest.TestCase):
                 OPENINGS_PATH: OPEN_HEADER + row,
             })
 
+    def test_blocks_hired_status_without_hr_transaction(self):
+        row = "APP-1,AGENT-1,AI-CORPO-000,,POS-1,Engineer,,HIRED,,,,,,,\\n"
+        with self.assertRaises(DomainValidationError):
+            validate_application_registries({
+                APPLICATIONS_PATH: APP_HEADER + row,
+                OPENINGS_PATH: OPEN_HEADER,
+            })
+
     def test_rejects_duplicate_open_position(self):
         row1 = "OPEN-1,AI-CORPO-000,POS-1,Engineer,OPEN,2026-12-28,,HR-001,DEC-1,5,\n"
         row2 = "OPEN-2,AI-CORPO-000,POS-1,Engineer,OPEN,2026-12-28,,HR-001,DEC-2,5,\n"
