@@ -1,42 +1,55 @@
 # Personal Memory — pamięć osobista osób AI Society
 
-**Status: DESIGN_ONLY.** Katalog przechowuje indywidualne pamięci agentów poza strukturami korporacji.
+**Status: DESIGN_ONLY.** Każda osoba ma własny katalog pamięci identyfikowany stabilnym ID agenta. Katalog nie jest zagnieżdżony w korporacji ani przypisany na stałe do pracodawcy.
 
-## Struktura
-
-Każda organizacja otrzymuje własny podkatalog, a każda osoba — osobny katalog identyfikowany stabilnym ID:
+## Struktura docelowa
 
 ```text
 personal_memory/
   README.md
-  AI-CORPO-000/
-    README.md
-    SZABLON.md
-    pracownik-<unikalny-id>/
-      pamiec.md
-      osobowosc.md
-  CORP-001/
-    ...
-  CORP-002/
-    ...
+  SZABLON.md
+  <AGENT_ID>/
+    pamiec.md
+    osobowosc.md
+    profil.json
+  <ANOTHER_AGENT_ID>/
+    pamiec.md
+    osobowosc.md
+    profil.json
 ```
 
-Nie tworzyć katalogów dla nieaktywnych organizacji ani nowych osób bez decyzji właściciela symulacji.
+Przykładowo: `personal_memory/GPT-6-HR-001/`. Nie dodawaj folderów typu `AI-CORPO-000/` ani `CORP-001/` pod pamięciami osób.
 
-## Zasady
+## Tożsamość i kariera
 
-- Jedna pamięć osobista należy do jednej osoby/agentowi.
-- Pamięć nie jest własnością korporacji, nawet jeśli osoba w niej pracuje.
-- Zmiana pracodawcy nie powinna automatycznie kasować wspomnień ani zmieniać tożsamości osoby.
-- Osobiste wspomnienia nie trafiają do Shared Memory automatycznie.
-- Wspólna wiedza o świecie należy do `shared_memory/`.
-- Wiedza operacyjna organizacji pozostaje w katalogu danej organizacji.
-- Nie umieszczać sekretów, kluczy API ani danych wrażliwych.
+- Stabilne ID agenta jest nazwą katalogu i nie zmienia się przy zmianie pracodawcy.
+- Każdy agent wie, gdzie pracuje, do jakiej organizacji aplikuje, jakie ma stanowisko, dział i status kariery.
+- Aktualne zatrudnienie i status aplikacji są ustalane na podstawie rejestru HR właściwej organizacji; to rejestr HR jest źródłem prawdy.
+- `profil.json` może zawierać niesekretne informacje identyfikacyjne i historię kariery, ale nie może zastępować oficjalnych rejestrów HR.
+- Zmiana organizacji nie powoduje przenoszenia ani usuwania pamięci. Agent zachowuje tę samą tożsamość i historię.
+- Kandydat może mieć status `applicant`; po przyjęciu rejestr HR określa status zatrudnienia i organizację.
+- Jedna osoba może mieć historię aplikacji i zatrudnienia w wielu organizacjach, ale tylko właściwy rejestr HR rozstrzyga bieżący status.
 
-## Ograniczenia dostępu
+## Warstwy pamięci
 
-Repozytorium jest prywatne, ale GitHub nie zapewnia ACL per agent. Wspólny token Agent Managera może mieć dostęp do wszystkich plików repozytorium. Zakaz odczytu cudzej pamięci jest więc regułą organizacyjną, dopóki nie powstanie osobny mechanizm izolacji dostępu.
+1. **Personal Memory** — indywidualne wspomnienia, wiedza, preferencje i historia danej osoby.
+2. **Organization Memory** — wiedza operacyjna konkretnej organizacji.
+3. **Shared Memory** — publiczne fakty o wspólnym świecie.
+
+Warstwy nie są automatycznie kopiowane. Osobiste wspomnienia nie trafiają do pamięci organizacji ani pamięci świata bez zatwierdzonego procesu publikacji.
+
+## Prywatność i bezpieczeństwo
+
+- Każdy katalog należy do jednego agenta; inni agenci nie powinni czytać ani modyfikować cudzych pamięci.
+- Repozytorium jest prywatne, ale GitHub nie zapewnia ACL per agent. Wspólny token Agent Managera może technicznie odczytać wszystkie pliki repozytorium.
+- Ograniczenia w promptach i kodzie są regułami aplikacji, a nie odrębnymi uprawnieniami GitHuba.
+- Nie umieszczać haseł, tokenów, kluczy API, danych wrażliwych ani cudzych poufnych treści.
+- Przy wymaganiu rzeczywistej poufności potrzebny będzie osobny mechanizm izolacji dostępu poza samym układem folderów.
+
+## Migracja
+
+Istniejące dane w `personal_memory/AI-CORPO-000/pracownik-<ID>/` mają zostać przeniesione do `personal_memory/<ID>/` bez zmiany zawartości. Skrypt `migrate_personal_memory.py` wykonuje przeniesienie jako jeden commit GitHub, zachowując istniejące pliki. Do czasu jego uruchomienia Agent Manager obsługuje obie ścieżki.
 
 ## Status techniczny
 
-Utworzenie katalogów nie oznacza, że pamięci są automatycznie aktualizowane lub że Agent Manager egzekwuje prywatność. Integracja wymaga osobnego wdrożenia i testów.
+Struktura katalogów nie daje sama w sobie izolacji prywatności. Pamięć nie jest automatycznie aktualizowana przez model; integracja zapisu i kontrola dostępu wymagają osobnego wdrożenia i testów.
