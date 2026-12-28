@@ -30,8 +30,9 @@ The company simulator does not start LLM agents, write HR or Society registers, 
 
 ## Run the sandbox
 
-From the repository root:
+From the repository root. Agent Manager also has a Symulator firm button that opens the same local sandbox window:
 
+    python -m simulator --gui
     python -m simulator --sandbox-seed-registries
     python -m simulator --sandbox-company-report
     python -m simulator --sandbox-run-days 1

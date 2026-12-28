@@ -24,6 +24,7 @@ def main() -> int:
     modes.add_argument("--sandbox-step-hours", type=float, metavar="HOURS", help="Advance isolated sandbox time")
     modes.add_argument("--sandbox-step-days", type=float, metavar="DAYS", help="Advance isolated sandbox time")
     modes.add_argument("--sandbox-seed-registries", action="store_true", help="Import read-only registry snapshots into the isolated sandbox")
+    modes.add_argument("--gui", action="store_true", help="Open the local company simulation window in an isolated sandbox")
     modes.add_argument("--sandbox-company-report", action="store_true", help="Show company, workforce and work-queue reports")
     modes.add_argument("--sandbox-run-days", type=int, metavar="DAYS", help="Run deterministic company-day cycles in the isolated sandbox")
     modes.add_argument("--sandbox-list-work-items", action="store_true", help="List sandbox work items")
@@ -57,6 +58,10 @@ def main() -> int:
     use_sandbox = args.sandbox or sandbox_mode
 
     try:
+        if args.gui:
+            from .desktop import open_company_simulator
+            open_company_simulator(args.root)
+            return 0
         engine = SimulationEngine(args.root, sandbox=use_sandbox)
         if args.status:
             result = engine.status()

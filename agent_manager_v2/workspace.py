@@ -67,6 +67,12 @@ class AgentManagerWorkspace:
             text="AI SOCIETY — AGENT MANAGER v2",
             font=("TkDefaultFont", 17, "bold"),
         ).pack(side="left")
+        self.simulation_button = ttk.Button(
+            header,
+            text="Symulator firm",
+            command=self._open_company_simulator,
+        )
+        self.simulation_button.pack(side="right", padx=(8, 0))
         self.mail_button = ttk.Button(
             header,
             text="Otwórz pocztę agentów",
@@ -1540,6 +1546,10 @@ class AgentManagerWorkspace:
     def _stop(self):
         self.runner.stop()
         self._log("STOP requested. An in-flight API request may finish.")
+
+    def _open_company_simulator(self):
+        from simulator.desktop import open_company_simulator
+        open_company_simulator(self.root_path, self.root)
 
     def _open_mail(self):
         window = tk.Toplevel(self.root)
