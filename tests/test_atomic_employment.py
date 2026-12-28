@@ -331,7 +331,7 @@ class AtomicEmploymentTests(unittest.TestCase):
         )
         employees = list(csv.DictReader(io.StringIO(proposal[HR_PATH])))
         hired = next(row for row in employees if row["employee_id"] == "AGENT-0001")
-        hired["employment_status"] = "accepted_pending_start"
+        hired["employment_status"] = "active_working_assignment"
         proposal[HR_PATH] = write_csv(HR_EMPLOYEE_FIELDS, employees)
         service = DomainWriteService(
             planner=DomainWritePlanner(),
