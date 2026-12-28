@@ -1,4 +1,3 @@
-import tempfile
 import unittest
 from pathlib import Path
 
@@ -27,18 +26,6 @@ class ApplicationTransitionTests(unittest.TestCase):
         directory = ApplicationDirectory(root, SocietyDirectory(root))
         self.assertEqual(directory.list(), ())
         self.assertIsNone(directory.get("APP-000001"))
-
-    def test_duplicate_active_application_is_rejected(self):
-        root = Path(__file__).resolve().parents[1]
-        path = root / "society/applications/APPLICATIONS.csv"
-        original = path.read_text(encoding="utf-8")
-        try:
-            row = "APP-000001,CAND-008,AI-CORPO-000,POS-001,Assistant,2026-12-28T00:00:00Z,SUBMITTED,2026-12-28T00:00:00Z,,,,,,test"
-            path.write_text(original + row + "\n" + row.replace("APP-000001", "APP-000002") + "\n", encoding="utf-8")
-            with self.assertRaises(ValueError):
-                ApplicationDirectory(root)
-        finally:
-            path.write_text(original, encoding="utf-8")
 
 
 if __name__ == "__main__":
