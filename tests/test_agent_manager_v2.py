@@ -31,10 +31,36 @@ class RegistryLoaderTests(unittest.TestCase):
         )
         (root / "core/WORLD_CONFIG.json").write_text(
             json.dumps({
+                "world_id": "AI-SOCIETY-TEST",
+                "name": "AI Society Test",
+                "schema_version": "0.1.0",
+                "architecture_status": "DESIGN_ONLY",
                 "runtime_status": "STOPPED",
-                "agent_autostart_enabled": False,
+                "timezone": "UTC",
+                "default_currency": "SRT",
+                "currency_status": "INACTIVE",
+                "organizations": {},
+                "government_status": "INACTIVE",
+                "banking_status": "INACTIVE",
+                "society_status": "INACTIVE",
+                "politics_status": "INACTIVE",
+                "communication_status": "LOCAL_FOUNDATION_INACTIVE",
+                "events_status": "DESIGN_ONLY",
+                "audit_status": "DESIGN_ONLY",
                 "financial_operations_enabled": False,
                 "currency_issuance_enabled": False,
+                "owner_approval_required_for_issuance": True,
+                "agent_autostart_enabled": False,
+            }),
+            encoding="utf-8",
+        )
+        (root / "shared").mkdir()
+        (root / "shared/MODULE_REGISTRY.json").write_text(
+            json.dumps({
+                "schema_version": "0.1.0",
+                "modules": [{"id": "CORE", "path": "core/", "status": "DESIGN_ONLY"}],
+                "runtime_status": "STOPPED",
+                "activation_requires_owner_decision": True,
             }),
             encoding="utf-8",
         )
@@ -47,6 +73,27 @@ class RegistryLoaderTests(unittest.TestCase):
             self.assertTrue(report.ok, report.errors)
             self.assertEqual(len(report.agents), 1)
             self.assertEqual(report.launchable_agents, [])
+
+    def test_world_configuration_rejects_enabled_currency_issuance(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self.make_root(root)
+            config_path = root / "core/WORLD_CONFIG.json"
+            config = json.loads(config_path.read_text(encoding="utf-8"))
+            config["currency_issuance_enabled"] = True
+            config_path.write_text(json.dumps(config), encoding="utf-8")
+            report = RegistryLoader(root).load()
+            self.assertFalse(report.ok)
+            self.assertTrue(any("issuance" in error.lower() for error in report.errors))
+
+    def test_module_registry_is_required(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self.make_root(root)
+            (root / "shared/MODULE_REGISTRY.json").unlink()
+            report = RegistryLoader(root).load()
+            self.assertFalse(report.ok)
+            self.assertTrue(any("MODULE_REGISTRY" in error for error in report.errors))
 
     def test_missing_memory_file_is_error(self):
         with tempfile.TemporaryDirectory() as tmp:

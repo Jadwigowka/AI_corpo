@@ -8,6 +8,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from .world import audit_world_configuration
+
 REQUIRED_MEMORY_FILES = ("index.md", "pamiec.md", "osobowosc.md", "profil.json")
 AGENT_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{1,63}$")
 
@@ -21,6 +23,8 @@ class AuditReport:
     warnings: list[str] = field(default_factory=list)
     status_counts: Counter = field(default_factory=Counter)
     launchable_agents: list[str] = field(default_factory=list)
+    world_status: str = "UNKNOWN"
+    module_count: int = 0
 
     @property
     def ok(self) -> bool:
@@ -34,6 +38,8 @@ class AuditReport:
             "hr_count": len(self.hr_records),
             "status_counts": dict(self.status_counts),
             "launchable_count": len(self.launchable_agents),
+            "world_status": self.world_status,
+            "module_count": self.module_count,
             "errors": self.errors,
             "warnings": self.warnings,
         }
@@ -168,19 +174,22 @@ class RegistryLoader:
             ):
                 report.launchable_agents.append(agent_id)
 
-        try:
-            world = self._read_json(self.root / "core/WORLD_CONFIG.json")
-            if world.get("runtime_status") != "RUNNING":
-                report.warnings.append("World runtime is not RUNNING; no agent may be launched.")
-            if world.get("agent_autostart_enabled") is not False:
-                report.warnings.append("Autostart is not explicitly false; review before runtime.")
-            if world.get("financial_operations_enabled") is not False:
-                report.warnings.append("Financial operations are not explicitly disabled.")
-            if world.get("currency_issuance_enabled") is not False:
-                report.warnings.append("Currency issuance is not explicitly disabled.")
-            if world.get("runtime_status") != "RUNNING":
-                report.launchable_agents.clear()
-        except (OSError, ValueError, json.JSONDecodeError) as exc:
-            report.errors.append(f"Invalid WORLD_CONFIG.json: {exc}")
+        world_audit = audit_world_configuration(self.root)
+        report.errors.extend(world_audit.errors)
+        report.warnings.extend(world_audit.warnings)
+        report.module_count = world_audit.module_count
+        world = world_audit.world
+        if world is None:
+            report.launchable_agents.clear()
+            return report
+
+        report.world_status = world.get("runtime_status", "UNKNOWN")
+        if report.world_status != "RUNNING":
+            report.warnings.append("World runtime is not RUNNING; no agent may be launched.")
+            report.launchable_agents.clear()
+        if world.get("agent_autostart_enabled") is not False:
+            report.warnings.append("Autostart is not explicitly false; review before runtime.")
+        if world.get("financial_operations_enabled") is not False:
+            report.warnings.append("Financial operations are enabled; finance runtime is not part of this manager.")
 
         return report

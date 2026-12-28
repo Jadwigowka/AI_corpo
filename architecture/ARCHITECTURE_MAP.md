@@ -51,5 +51,8 @@
 - `ACTIVE` — jawnie aktywowany moduł.
 - `SUSPENDED` — czasowo wstrzymany.
 - `RETIRED` — wycofany.
+- `INACTIVE` — zaprojektowany podmiot lub moduł, który nie został aktywowany.
+- `LOCAL_FOUNDATION_INACTIVE` — istnieje lokalna podstawa techniczna, ale nie jest aktywna jako usługa świata.
+- `EXISTING_ORGANIZATION` — zachowany istniejący podmiot; jego status operacyjny wynika z rejestru organizacji.
 
 Nie wolno podnosić statusu na podstawie samego istnienia dokumentacji.
