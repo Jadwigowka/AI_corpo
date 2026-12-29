@@ -158,6 +158,35 @@ class IntercompanySimulatorTests(unittest.TestCase):
         self.assertEqual(CompanySimulator(replayed)._get_product(self.product_id)["stock_quantity"], 5)
         self.assertEqual(replay_trade.list_returns()[0]["status"], "DELIVERED")
 
+    def test_return_receipt_append_failure_leaves_stock_unchanged(self):
+        order = self.trade.create_order("ACME-001", "BETA-001", self.product_id, 2)
+        self.trade.accept_order(order["order_id"])
+        shipment = self.trade.create_shipment(order["order_id"])
+        self.trade.dispatch_shipment(shipment["shipment_id"])
+        self.trade.deliver_shipment(shipment["shipment_id"])
+        returned = self.trade.create_return(order["order_id"], 1, "One damaged component.")
+        self.trade.decide_return(returned["return_id"], True)
+        return_shipment = self.trade.create_return_shipment(returned["return_id"])
+        self.trade.dispatch_return_shipment(return_shipment["shipment_id"])
+        before_count = self.engine.store.count()
+        original_append = self.engine.store.append
+
+        def fail_append(*args, **kwargs):
+            raise StoreError("simulated return receipt interruption")
+
+        self.engine.store.append = fail_append
+        try:
+            with self.assertRaisesRegex(SimulationError, "simulated return receipt interruption"):
+                self.trade.deliver_return_shipment(return_shipment["shipment_id"])
+        finally:
+            self.engine.store.append = original_append
+
+        self.assertEqual(self.engine.store.count(), before_count)
+        self.assertEqual(self.trade._get_return_shipment(return_shipment["shipment_id"])["status"], "IN_TRANSIT")
+        self.assertEqual(self.trade._get_return(returned["return_id"])["status"], "ACCEPTED")
+        self.assertEqual(self.trade.incoming_inventory("ACME-001")[0]["quantity_received"], 2)
+        self.assertEqual(self.company._get_product(self.product_id)["stock_quantity"], 6)
+
     def test_return_quantity_cannot_exceed_unreturned_delivery(self):
         order = self.trade.create_order("ACME-001", "BETA-001", self.product_id, 3)
         self.trade.accept_order(order["order_id"])
