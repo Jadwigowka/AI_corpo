@@ -97,6 +97,7 @@ def main() -> int:
     modes.add_argument("--sandbox-create-transport-route", nargs=5, metavar=("CARRIER_ID", "ORIGIN", "DESTINATION", "DISTANCE_KM", "HOURS"), help="Create a carrier route")
     modes.add_argument("--sandbox-list-freight-shipments", action="store_true", help="List freight shipments")
     modes.add_argument("--sandbox-create-freight-shipment", nargs=5, metavar=("CARRIER_ID", "VEHICLE_ID", "ROUTE_ID", "CARGO", "QUANTITY"), help="Prepare a freight shipment")
+    modes.add_argument("--sandbox-create-transfer-freight", nargs=4, metavar=("TRANSFER_ID", "CARRIER_ID", "VEHICLE_ID", "ROUTE_ID"), help="Assign a carrier and vehicle to a warehouse transfer")
     modes.add_argument("--sandbox-dispatch-freight-shipment", metavar="SHIPMENT_ID", help="Dispatch a prepared freight shipment")
     modes.add_argument("--sandbox-delay-freight-shipment", nargs=2, metavar=("SHIPMENT_ID", "HOURS"), help="Record a freight delay")
     modes.add_argument("--sandbox-report-freight-incident", nargs=3, metavar=("SHIPMENT_ID", "DAMAGED", "LOST"), help="Report damaged or lost cargo; use --description for the incident note")
@@ -195,6 +196,7 @@ def main() -> int:
         or args.sandbox_create_transport_route is not None
         or args.sandbox_list_freight_shipments
         or args.sandbox_create_freight_shipment is not None
+        or args.sandbox_create_transfer_freight is not None
         or args.sandbox_dispatch_freight_shipment is not None
         or args.sandbox_delay_freight_shipment is not None
         or args.sandbox_report_freight_incident is not None
@@ -416,6 +418,11 @@ def main() -> int:
                 carrier_id, vehicle_id, route_id, cargo, quantity_text = args.sandbox_create_freight_shipment
                 result = transport.create_shipment(
                     carrier_id, vehicle_id, route_id, cargo, int(quantity_text),
+                )
+            elif args.sandbox_create_transfer_freight is not None:
+                transfer_id, carrier_id, vehicle_id, route_id = args.sandbox_create_transfer_freight
+                result = transport.create_warehouse_transfer_shipment(
+                    transfer_id, carrier_id, vehicle_id, route_id,
                 )
             elif args.sandbox_dispatch_freight_shipment is not None:
                 result = transport.dispatch_shipment(args.sandbox_dispatch_freight_shipment, note=args.result)
