@@ -256,13 +256,11 @@ class LogisticsSimulator:
         state = self._state()
         organization_id = order["organization_id"]
         product_id = order["product_id"]
-        warehouses = sorted(
-            (
-                warehouse for warehouse in state["warehouses"].values()
-                if warehouse["organization_id"] == organization_id and warehouse["status"] == "ACTIVE"
-            ),
-            key=lambda item: (item["created_at"], item["warehouse_id"]),
-        )
+        # Dict insertion order follows the warehouse-created event sequence.
+        warehouses = [
+            warehouse for warehouse in state["warehouses"].values()
+            if warehouse["organization_id"] == organization_id and warehouse["status"] == "ACTIVE"
+        ]
         if not warehouses:
             return []
         remaining = order["quantity"]
