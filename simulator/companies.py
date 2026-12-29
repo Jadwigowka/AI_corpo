@@ -84,6 +84,12 @@ class CompanySimulator:
                 if product is not None:
                     product["stock_quantity"] = product.get("stock_quantity", 0) + payload["quantity"]
                     product["updated_at"] = event["occurred_at"]
+            elif event_type == "company.transport.warehouse_transfer_arrived":
+                product = state["products"].get(payload["product_id"])
+                if product is not None:
+                    unavailable = payload.get("damaged_quantity", 0) + payload.get("lost_quantity", 0)
+                    product["stock_quantity"] = max(0, product.get("stock_quantity", 0) - unavailable)
+                    product["updated_at"] = event["occurred_at"]
             elif event_type in {
                 "company.customer_order_accepted",
                 "company.customer_order_delivered",
