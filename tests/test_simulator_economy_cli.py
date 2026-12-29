@@ -27,12 +27,13 @@ class EconomyCliTests(unittest.TestCase):
     def tearDown(self):
         self.temp.cleanup()
 
-    def run_cli(self, *arguments):
+    def run_cli(self, *arguments, owner_passwords=None):
         output = io.StringIO()
+        passwords = iter(owner_passwords or ["test-owner-secret-with-adequate-length"])
         with patch(
             "sys.argv",
             ["simulator", "--root", str(self.root), *arguments],
-        ), redirect_stdout(output):
+        ), patch("simulator.__main__.getpass", side_effect=lambda prompt: next(passwords)), redirect_stdout(output):
             code = main()
         return code, output.getvalue()
 
@@ -79,12 +80,21 @@ class EconomyCliTests(unittest.TestCase):
 
 
     def test_issuance_cli_separates_proposal_approval_and_execution(self):
+        owner_secret = "cli-test-owner-secret-with-enough-length"
+        code, _ = self.run_cli(
+            "--sandbox-configure-owner-auth",
+            owner_passwords=[owner_secret, owner_secret],
+        )
+        self.assertEqual(code, 0)
         code, _ = self.run_cli(
             "--sandbox-economy-open-account",
             "PUBLIC-TREASURY", "GOVERNMENT", "TREASURY", "OWNER",
         )
         self.assertEqual(code, 0)
-        code, _ = self.run_cli("--sandbox-economy-init-circulation-account")
+        code, _ = self.run_cli(
+            "--sandbox-economy-init-circulation-account",
+            owner_passwords=[owner_secret],
+        )
         self.assertEqual(code, 0)
 
         code, proposal_output = self.run_cli(
@@ -114,6 +124,7 @@ class EconomyCliTests(unittest.TestCase):
             "ISSUANCE-CLI-001",
             proposal["owner_approval_phrase"],
             "OWNER-APPROVAL-CLI-001",
+            owner_passwords=[owner_secret],
         )
         approval = json.loads(approval_output)
         self.assertEqual(code, 0)
@@ -134,6 +145,7 @@ class EconomyCliTests(unittest.TestCase):
             "--sandbox-economy-execute-issuance",
             "ISSUANCE-CLI-001",
             execution_phrase,
+            owner_passwords=[owner_secret],
         )
         execution = json.loads(execution_output)
         self.assertEqual(code, 0)
@@ -148,11 +160,19 @@ class EconomyCliTests(unittest.TestCase):
         self.assertEqual(report["issuance_requests"][0]["status"], "EXECUTED")
 
     def test_issuance_execution_cli_rejects_proposal_without_approval(self):
+        owner_secret = "cli-test-owner-secret-with-enough-length"
+        self.run_cli(
+            "--sandbox-configure-owner-auth",
+            owner_passwords=[owner_secret, owner_secret],
+        )
         self.run_cli(
             "--sandbox-economy-open-account",
             "PUBLIC-TREASURY", "GOVERNMENT", "TREASURY", "OWNER",
         )
-        self.run_cli("--sandbox-economy-init-circulation-account")
+        self.run_cli(
+            "--sandbox-economy-init-circulation-account",
+            owner_passwords=[owner_secret],
+        )
         self.run_cli(
             "--sandbox-economy-request-issuance",
             "ISSUANCE-CLI-002",
@@ -167,6 +187,7 @@ class EconomyCliTests(unittest.TestCase):
             "--sandbox-economy-execute-issuance",
             "ISSUANCE-CLI-002",
             "EXECUTE APPROVED SRT ISSUANCE ISSUANCE-CLI-002",
+            owner_passwords=[owner_secret],
         )
         self.assertEqual(code, 2)
         self.assertIn("APPROVED request", output)
