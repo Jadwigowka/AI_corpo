@@ -267,6 +267,7 @@ class CompanySimulationWindow:
         ttk.Button(training_toolbar, text="Rozpocznij", command=self.start_employee_training).pack(side="left", padx=4)
         ttk.Button(training_toolbar, text="Zaliczyć moduł", command=self.complete_employee_training_module).pack(side="left", padx=4)
         ttk.Button(training_toolbar, text="Zgłoś ukończenie", command=self.submit_employee_training).pack(side="left", padx=4)
+        ttk.Button(training_toolbar, text="Raport dowodów", command=self.assess_employee_training).pack(side="left", padx=4)
         ttk.Button(training_toolbar, text="Oceń wynik", command=self.review_employee_training).pack(side="left", padx=4)
         self.training_tree = ttk.Treeview(
             training_tab,
@@ -3869,6 +3870,41 @@ class CompanySimulationWindow:
             self.refresh()
         except SimulationError as exc:
             messagebox.showerror("Nie zgłoszono ukończenia", str(exc), parent=self.window)
+
+    def assess_employee_training(self) -> None:
+        training_id = self._selected_employee_training_id()
+        if not training_id:
+            messagebox.showwarning("Wybór szkolenia", "Najpierw wybierz szkolenie.", parent=self.window)
+            return
+        try:
+            report = self.company.get_employee_training_assessment(training_id)
+            lines = [
+                f'Status: {report["status"]}',
+                f'Gotowość: {report["readiness"]}',
+                (
+                    f'Postęp modułów: {report["completed_module_count"]}/'
+                    f'{report["module_count"]} ({report["module_progress_percent"]}%)'
+                    if report["module_progress_percent"] is not None
+                    else "Brak programu modułowego."
+                ),
+                f'Dowód końcowy: {"jest" if report["final_evidence_present"] else "brak"}',
+                "",
+            ]
+            for module in report["modules"]:
+                lines.append(
+                    f'{module["module_id"]}: '
+                    f'{"ukończony" if module["completed"] else "nieukończony"}; '
+                    f'dowód: {module["evidence_characters"]} znaków; '
+                    f'kryteria: {module["criteria_count"]}'
+                )
+            lines.extend(["", report["assessment_note"]])
+            messagebox.showinfo(
+                "Raport kompletności dowodów",
+                "\n".join(lines),
+                parent=self.window,
+            )
+        except SimulationError as exc:
+            messagebox.showerror("Nie można ocenić szkolenia", str(exc), parent=self.window)
 
     def review_employee_training(self) -> None:
         training_id = self._selected_employee_training_id()
