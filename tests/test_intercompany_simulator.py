@@ -8,6 +8,7 @@ from pathlib import Path
 from simulator.companies import CompanySimulator
 from simulator.engine import SimulationEngine, SimulationError
 from simulator.intercompany import IntercompanySimulator
+from simulator.store import StoreError
 
 
 class IntercompanySimulatorTests(unittest.TestCase):
@@ -102,6 +103,31 @@ class IntercompanySimulatorTests(unittest.TestCase):
         self.assertEqual(self.trade.list_shipments()[0]["status"], "CANCELLED")
         stock = self.company._get_product(self.product_id)
         self.assertEqual((stock["stock_quantity"], stock["stock_reserved"]), (8, 0))
+
+    def test_delivery_append_failure_leaves_all_projections_unchanged(self):
+        order = self.trade.create_order("ACME-001", "BETA-001", self.product_id, 3)
+        self.trade.accept_order(order["order_id"])
+        shipment = self.trade.create_shipment(order["order_id"])
+        self.trade.dispatch_shipment(shipment["shipment_id"])
+        before_count = self.engine.store.count()
+        original_append = self.engine.store.append
+
+        def fail_append(*args, **kwargs):
+            raise StoreError("simulated database interruption")
+
+        self.engine.store.append = fail_append
+        try:
+            with self.assertRaisesRegex(SimulationError, "simulated database interruption"):
+                self.trade.deliver_shipment(shipment["shipment_id"])
+        finally:
+            self.engine.store.append = original_append
+
+        self.assertEqual(self.engine.store.count(), before_count)
+        self.assertEqual(self.trade._get_shipment(shipment["shipment_id"])["status"], "IN_TRANSIT")
+        self.assertEqual(self.trade._get_order(order["order_id"])["status"], "ACCEPTED")
+        self.assertEqual(self.trade.incoming_inventory("ACME-001"), [])
+        stock = self.company._get_product(self.product_id)
+        self.assertEqual((stock["stock_quantity"], stock["stock_reserved"]), (8, 3))
 
     def test_shipment_cannot_be_delivered_twice(self):
         order = self.trade.create_order("ACME-001", "BETA-001", self.product_id, 2)
