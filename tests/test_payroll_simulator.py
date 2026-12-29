@@ -10,6 +10,7 @@ from simulator.economy import EconomyError, EconomySimulator
 from simulator.engine import SimulationEngine, SimulationError
 from simulator.payroll import PayrollSimulator
 from simulator.store import utc_iso
+from simulator.world_report import WorldReportSimulator
 
 
 class PayrollSimulatorTests(unittest.TestCase):
@@ -339,6 +340,10 @@ class PayrollSimulatorTests(unittest.TestCase):
                 payroll_report["payroll_tax_withholding"]["status"],
                 "CONFIGURED",
             )
+            integrated_report = WorldReportSimulator(self.engine).report()
+            self.assertEqual(integrated_report["summary"]["payroll_gross_paid_minor"], 3000)
+            self.assertEqual(integrated_report["summary"]["payroll_net_paid_minor"], 2700)
+            self.assertEqual(integrated_report["summary"]["payroll_withheld_minor"], 300)
             with self.assertRaisesRegex(SimulationError, "already completed"):
                 self.payroll.run(
                     "ACME-001", "2026-01", "ACME-PAYROLL", self.owner_secret,
