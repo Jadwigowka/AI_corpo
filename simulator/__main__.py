@@ -33,6 +33,10 @@ def main() -> int:
     modes.add_argument("--sandbox-economy-report", action="store_true", help="Show SRT accounts and balances in the isolated sandbox")
     modes.add_argument("--sandbox-economy-open-account", nargs=4, metavar=("ACCOUNT_ID", "OWNER_TYPE", "OWNER_ID", "ACTOR_ID"), help="Open a zero-balance SRT account in the isolated sandbox")
     modes.add_argument("--sandbox-economy-transfer", nargs=5, metavar=("SOURCE_ID", "DESTINATION_ID", "AMOUNT_MINOR", "ACTOR_ID", "OPERATION_ID"), help="Transfer existing SRT funds in the isolated sandbox")
+    modes.add_argument("--sandbox-economy-init-circulation-account", action="store_true", help="Create the zero-balance central-bank circulation liability account")
+    modes.add_argument("--sandbox-economy-request-issuance", nargs=7, metavar=("REQUEST_ID", "REQUESTER_ID", "BENEFICIARY_ACCOUNT_ID", "AMOUNT_MINOR", "PURPOSE", "JUSTIFICATION", "REFERENCE"), help="Submit an SRT issuance proposal; does not create money")
+    modes.add_argument("--sandbox-economy-approve-issuance", nargs=3, metavar=("REQUEST_ID", "OWNER_CONFIRMATION", "APPROVAL_REFERENCE"), help="Approve exact SRT issuance terms as the local owner operator")
+    modes.add_argument("--sandbox-economy-execute-issuance", nargs=2, metavar=("REQUEST_ID", "EXECUTION_CONFIRMATION"), help="Execute a previously approved SRT issuance as the local owner operator")
     modes.add_argument("--sandbox-run-days", type=int, metavar="DAYS", help="Run deterministic company-day cycles in the isolated sandbox")
     modes.add_argument("--sandbox-list-work-items", action="store_true", help="List sandbox work items")
     modes.add_argument("--sandbox-suggest-work-item-assignees", metavar="WORK_ITEM_ID", help="Suggest verified employees based on skills, department and workload")
@@ -177,6 +181,10 @@ def main() -> int:
         or args.sandbox_economy_report
         or args.sandbox_economy_open_account is not None
         or args.sandbox_economy_transfer is not None
+        or args.sandbox_economy_init_circulation_account
+        or args.sandbox_economy_request_issuance is not None
+        or args.sandbox_economy_approve_issuance is not None
+        or args.sandbox_economy_execute_issuance is not None
         or args.sandbox_run_days is not None
         or args.sandbox_list_work_items
         or args.sandbox_suggest_work_item_assignees is not None
@@ -323,6 +331,34 @@ def main() -> int:
                 operation_id,
                 args.economy_reference,
                 args.description,
+            )
+        elif args.sandbox_economy_init_circulation_account:
+            result = EconomySimulator(engine).open_circulation_account("OWNER")
+        elif args.sandbox_economy_request_issuance is not None:
+            request_id, requester_id, beneficiary_id, amount_text, purpose, justification, reference = args.sandbox_economy_request_issuance
+            result = EconomySimulator(engine).request_issuance(
+                request_id,
+                requester_id,
+                beneficiary_id,
+                int(amount_text),
+                purpose,
+                justification,
+                reference,
+            )
+        elif args.sandbox_economy_approve_issuance is not None:
+            request_id, confirmation, approval_reference = args.sandbox_economy_approve_issuance
+            result = EconomySimulator(engine).approve_issuance(
+                request_id,
+                "OWNER",
+                confirmation,
+                approval_reference,
+            )
+        elif args.sandbox_economy_execute_issuance is not None:
+            request_id, confirmation = args.sandbox_economy_execute_issuance
+            result = EconomySimulator(engine).execute_issuance(
+                request_id,
+                "OWNER",
+                confirmation,
             )
         else:
             company = CompanySimulator(engine)
