@@ -872,6 +872,64 @@ class CompanySimulatorTests(unittest.TestCase):
         self.assertEqual(replay_employee["average_cycle_hours"], 2.0)
 
 
+
+    def test_assignee_suggestions_rank_department_and_workload_without_writing(self):
+        for employee_id, department in (
+            ("AGENT-003", "HR"),
+            ("AGENT-004", "HR"),
+        ):
+            self.engine.create_entity(f"agent-{employee_id}", "person", {
+                "agent_id": employee_id,
+                "runtime_status": "verified",
+                "display_name": employee_id,
+            }, status="REGISTERED")
+            self.engine.create_entity(f"employment-ACME-001-{employee_id}", "employment", {
+                "employee_id": employee_id,
+                "employment_status": "active_working_assignment",
+                "department": department,
+                "role": "HR Specialist",
+            }, status="active_working_assignment")
+
+        target = self.create_item()
+        workload_item = self.company.create_work_item(
+            "ACME-001",
+            "Review HR documentation",
+            "Review the updated documentation and report any required changes.",
+            "HR",
+            due_at="2026-01-01T01:00:00Z",
+        )
+        self.company.assign_work_item(workload_item["work_item_id"], "AGENT-004")
+        self.engine.advance_time(hours=2)
+
+        sequence_before = self.engine.state["sequence"]
+        suggestions = self.company.suggest_work_item_assignees(target["work_item_id"])
+        self.assertEqual(self.engine.state["sequence"], sequence_before)
+        self.assertEqual(self.company._get_work_item(target["work_item_id"])["status"], "OPEN")
+        self.assertEqual(
+            [item["employee_id"] for item in suggestions],
+            ["AGENT-003", "AGENT-004", "AGENT-001"],
+        )
+        self.assertEqual(suggestions[0]["rank"], 1)
+        self.assertTrue(suggestions[0]["department_match"])
+        self.assertEqual(suggestions[0]["active_workload"], 0)
+        self.assertEqual(suggestions[1]["active_workload"], 1)
+        self.assertEqual(suggestions[1]["overdue_workload"], 1)
+        self.assertFalse(suggestions[2]["department_match"])
+        self.assertNotIn("AGENT-002", [item["employee_id"] for item in suggestions])
+
+    def test_assignee_suggestions_require_enabled_company_and_verified_identity(self):
+        target = self.create_item()
+        self.engine.update_entity("agent-AGENT-001", {
+            "runtime_status": "not_verified",
+        })
+        suggestions = self.company.suggest_work_item_assignees(target["work_item_id"])
+        self.assertEqual(suggestions, [])
+
+        self.engine.update_entity("org-ACME-001", {"agents_enabled": "false"})
+        with self.assertRaisesRegex(SimulationError, "only for open, assigned"):
+            self.company.suggest_work_item_assignees(target["work_item_id"])
+
+
 if __name__ == "__main__":
     unittest.main()
 
