@@ -9,6 +9,7 @@ from .bootstrap import seed_registry_snapshot
 from .companies import CompanySimulator
 from .intercompany import IntercompanySimulator
 from .logistics import LogisticsSimulator
+from .transport import TransportSimulator
 from .engine import SimulationEngine, SimulationError
 from .store import IntegrityError, utc_iso
 
@@ -32,6 +33,7 @@ class CompanySimulationWindow:
         self.company = CompanySimulator(self.engine)
         self.trade = IntercompanySimulator(self.engine)
         self.logistics = LogisticsSimulator(self.engine)
+        self.transport = TransportSimulator(self.engine)
 
         self.summary_var = tk.StringVar()
         self.status_var = tk.StringVar(value="SANDBOX — dane lokalne, bez uruchamiania agentów i finansów")
@@ -68,6 +70,7 @@ class CompanySimulationWindow:
         trade_tab = ttk.Frame(tabs, padding=8)
         returns_tab = ttk.Frame(tabs, padding=8)
         logistics_tab = ttk.Frame(tabs, padding=8)
+        transport_tab = ttk.Frame(tabs, padding=8)
         alerts_tab = ttk.Frame(tabs, padding=8)
         tabs.add(company_tab, text="Firmy i zatrudnienie")
         tabs.add(work_tab, text="Zadania firmowe")
@@ -79,6 +82,7 @@ class CompanySimulationWindow:
         tabs.add(trade_tab, text="Handel międzyfirmowy")
         tabs.add(returns_tab, text="Zwroty międzyfirmowe")
         tabs.add(logistics_tab, text="Magazyny i logistyka")
+        tabs.add(transport_tab, text="Transport")
         tabs.add(alerts_tab, text="Alerty")
 
         self.company_tree = ttk.Treeview(
@@ -506,13 +510,14 @@ class CompanySimulationWindow:
         inventory_frame.pack(side="left", fill="both", expand=True, padx=(4, 0))
         self.warehouse_inventory_tree = ttk.Treeview(
             inventory_frame,
-            columns=("warehouse", "product", "name", "quantity", "reserved", "available"),
+            columns=("warehouse", "product", "name", "quantity", "damaged", "reserved", "available"),
             show="headings", height=7,
         )
         for column, heading, width in (
-            ("warehouse", "Magazyn", 130), ("product", "Produkt ID", 145),
-            ("name", "Produkt", 140), ("quantity", "Stan", 65),
-            ("reserved", "Zarezerw.", 75), ("available", "Dostępne", 75),
+            ("warehouse", "Magazyn", 115), ("product", "Produkt ID", 135),
+            ("name", "Produkt", 125), ("quantity", "Stan", 55),
+            ("damaged", "Kwarantanna", 85), ("reserved", "Zarezerw.", 70),
+            ("available", "Dostępne", 70),
         ):
             self.warehouse_inventory_tree.heading(column, text=heading)
             self.warehouse_inventory_tree.column(column, width=width, minwidth=55, anchor="w")
@@ -538,6 +543,61 @@ class CompanySimulationWindow:
         self.warehouse_transfer_tree.configure(yscrollcommand=transfer_scroll.set)
         self.warehouse_transfer_tree.pack(side="left", fill="both", expand=True)
         transfer_scroll.pack(side="right", fill="y")
+
+        transport_toolbar = ttk.Frame(transport_tab)
+        transport_toolbar.pack(fill="x", pady=(0, 6))
+        for label, command in (
+            ("Nowy przewoźnik", self.create_transport_carrier),
+            ("Dodaj pojazd", self.create_transport_vehicle),
+            ("Dodaj trasę", self.create_transport_route),
+            ("Przypisz przesunięcie", self.assign_transfer_to_transport),
+            ("Wyślij", self.dispatch_freight_shipment),
+            ("Opóźnienie", self.delay_freight_shipment),
+            ("Incydent", self.report_freight_incident),
+            ("Przyjazd", self.arrive_freight_shipment),
+            ("Reklamacja", self.create_transport_claim),
+            ("Decyzja reklamacji", self.decide_transport_claim),
+        ):
+            ttk.Button(transport_toolbar, text=label, command=command).pack(side="left", padx=2)
+
+        freight_frame = ttk.LabelFrame(transport_tab, text="Przesyłki i przewozy", padding=4)
+        freight_frame.pack(fill="both", expand=True, pady=(0, 6))
+        self.transport_shipment_tree = ttk.Treeview(
+            freight_frame,
+            columns=("id", "carrier", "vehicle", "route", "cargo", "quantity", "status", "eta", "damaged", "lost"),
+            show="headings", height=10,
+        )
+        for column, heading, width in (
+            ("id", "ID przesyłki", 165), ("carrier", "Przewoźnik", 135),
+            ("vehicle", "Pojazd", 110), ("route", "Trasa", 150),
+            ("cargo", "Ładunek", 130), ("quantity", "Ilość", 50),
+            ("status", "Status", 125), ("eta", "ETA UTC", 165),
+            ("damaged", "Uszk.", 55), ("lost", "Utrac.", 55),
+        ):
+            self.transport_shipment_tree.heading(column, text=heading)
+            self.transport_shipment_tree.column(column, width=width, minwidth=45, anchor="w")
+        freight_scroll = ttk.Scrollbar(freight_frame, orient="vertical", command=self.transport_shipment_tree.yview)
+        self.transport_shipment_tree.configure(yscrollcommand=freight_scroll.set)
+        self.transport_shipment_tree.pack(side="left", fill="both", expand=True)
+        freight_scroll.pack(side="right", fill="y")
+
+        claims_frame = ttk.LabelFrame(transport_tab, text="Reklamacje transportowe", padding=4)
+        claims_frame.pack(fill="both", expand=True)
+        self.transport_claim_tree = ttk.Treeview(
+            claims_frame, columns=("id", "shipment", "damaged", "lost", "status", "description"),
+            show="headings", height=5,
+        )
+        for column, heading, width in (
+            ("id", "ID reklamacji", 165), ("shipment", "Przesyłka", 165),
+            ("damaged", "Uszkodzone", 80), ("lost", "Utracone", 80),
+            ("status", "Status", 100), ("description", "Opis", 360),
+        ):
+            self.transport_claim_tree.heading(column, text=heading)
+            self.transport_claim_tree.column(column, width=width, minwidth=45, anchor="w")
+        claims_scroll = ttk.Scrollbar(claims_frame, orient="vertical", command=self.transport_claim_tree.yview)
+        self.transport_claim_tree.configure(yscrollcommand=claims_scroll.set)
+        self.transport_claim_tree.pack(side="left", fill="both", expand=True)
+        claims_scroll.pack(side="right", fill="y")
 
         alert_frame = ttk.LabelFrame(alerts_tab, text="Bieżące alerty operacyjne", padding=4)
         alert_frame.pack(fill="both", expand=True)
@@ -754,7 +814,8 @@ class CompanySimulationWindow:
                     "", "end", iid=f'{item["warehouse_id"]}:{item["product_id"]}',
                     values=(
                         item["warehouse_name"], item["product_id"], item["product_name"],
-                        item["quantity"], item["reserved_quantity"], item["available_quantity"],
+                        item["quantity"], item.get("damaged_quantity", 0),
+                        item["reserved_quantity"], item["available_quantity"],
                     ),
                 )
             for item in self.warehouse_transfer_tree.get_children():
@@ -765,6 +826,35 @@ class CompanySimulationWindow:
                     values=(item["transfer_id"], warehouse_names.get(item["source_warehouse_id"], item["source_warehouse_id"]),
                             warehouse_names.get(item["destination_warehouse_id"], item["destination_warehouse_id"]),
                             item["product_name"], item["quantity"], item["status"]),
+                )
+            for item in self.transport_shipment_tree.get_children():
+                self.transport_shipment_tree.delete(item)
+            carriers = {item["carrier_id"]: item["name"] for item in self.transport.list_carriers()}
+            vehicles = {item["vehicle_id"]: item["name"] for item in self.transport.list_vehicles()}
+            routes = {item["route_id"]: item["name"] for item in self.transport.list_routes()}
+            for shipment in self.transport.list_shipments():
+                self.transport_shipment_tree.insert(
+                    "", "end", iid=shipment["shipment_id"],
+                    values=(
+                        shipment["shipment_id"],
+                        carriers.get(shipment["carrier_id"], shipment["carrier_id"]),
+                        vehicles.get(shipment["vehicle_id"], shipment["vehicle_id"]),
+                        routes.get(shipment["route_id"], shipment["route_id"]),
+                        shipment["cargo_name"], shipment["quantity"], shipment["status"],
+                        shipment["estimated_arrival"], shipment["damaged_quantity"],
+                        shipment["lost_quantity"],
+                    ),
+                )
+            for item in self.transport_claim_tree.get_children():
+                self.transport_claim_tree.delete(item)
+            for claim in self.transport.list_claims():
+                self.transport_claim_tree.insert(
+                    "", "end", iid=claim["claim_id"],
+                    values=(
+                        claim["claim_id"], claim["shipment_id"],
+                        claim["damaged_quantity"], claim["lost_quantity"],
+                        claim["status"], claim["description"],
+                    ),
                 )
             for item in self.alert_tree.get_children():
                 self.alert_tree.delete(item)
