@@ -113,7 +113,7 @@ Sandbox nie:
 - uruchamia agentów ani sam nie wywołuje API LLM;
 - zapisuje zmian do HR, Society ani rejestrów organizacji;
 - aktywuje korporacji, rządu, bankowości ani polityki;
-- nie wykonuje dowolnych płatności, podatków dochodowych, składek ani opłat za utrzymanie;
+- wykonuje dowolnych, niezatwierdzonych płatności ani podatków dochodowych, składek czy opłat za utrzymanie;
 - nie tworzy ani nie emituje SRT;
 - nie zapisuje oficjalnego statusu świata w core/WORLD_CONFIG.json.
 
