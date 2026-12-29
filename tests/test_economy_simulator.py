@@ -27,6 +27,8 @@ class EconomySimulatorTests(unittest.TestCase):
             sandbox=True,
         )
         self.economy = EconomySimulator(self.engine)
+        self.owner_secret = "test-only-owner-secret-with-adequate-length"
+        self.economy.configure_owner_auth(self.owner_secret, self.owner_secret)
 
     def tearDown(self):
         self.temp.cleanup()
@@ -133,6 +135,7 @@ class EconomySimulatorTests(unittest.TestCase):
             "OP-TRANSFER-0001",
             "APPROVAL-TEST-001",
             "Sandbox transfer test.",
+            owner_secret=self.owner_secret,
         )
         self.assertTrue(result["created"])
         self.assertEqual(result["amount_srt"], "12.50")
@@ -162,7 +165,7 @@ class EconomySimulatorTests(unittest.TestCase):
         self.economy.open_account("AGENT-001-SRT", "AGENT", "AGENT-001", "OWNER")
         args = (
             "RESERVE-001", "AGENT-001-SRT", 500, "OWNER",
-            "OP-TRANSFER-IDEMPOTENT", "APPROVAL-TEST-002", "One transfer.",
+            "OP-TRANSFER-IDEMPOTENT", "APPROVAL-TEST-002", "One transfer.", self.owner_secret,
         )
         first = self.economy.transfer(*args)
         before = self.engine.store.count()
@@ -178,12 +181,12 @@ class EconomySimulatorTests(unittest.TestCase):
         self.economy.open_account("AGENT-001-SRT", "AGENT", "AGENT-001", "OWNER")
         self.economy.transfer(
             "RESERVE-001", "AGENT-001-SRT", 500, "OWNER",
-            "OP-TRANSFER-REUSE", "APPROVAL-TEST-003", "Original.",
+            "OP-TRANSFER-REUSE", "APPROVAL-TEST-003", "Original.", self.owner_secret,
         )
         with self.assertRaisesRegex(EconomyError, "different transfer"):
             self.economy.transfer(
                 "RESERVE-001", "AGENT-001-SRT", 600, "OWNER",
-                "OP-TRANSFER-REUSE", "APPROVAL-TEST-003", "Original.",
+                "OP-TRANSFER-REUSE", "APPROVAL-TEST-003", "Original.", self.owner_secret,
             )
 
     def test_insufficient_funds_do_not_append_any_event(self):
@@ -193,7 +196,7 @@ class EconomySimulatorTests(unittest.TestCase):
         with self.assertRaisesRegex(EconomyError, "overdraw"):
             self.economy.transfer(
                 "SOURCE-001", "DEST-001", 1, "OWNER",
-                "OP-INSUFFICIENT-001", "APPROVAL-TEST-004",
+                "OP-INSUFFICIENT-001", "APPROVAL-TEST-004", owner_secret=self.owner_secret,
             )
         self.assertEqual(self.engine.store.count(), before)
 
@@ -236,7 +239,7 @@ class EconomySimulatorTests(unittest.TestCase):
         before = self.engine.store.count()
         self.economy.transfer(
             "RESERVE-001", "AGENT-001-SRT", 100, "OWNER",
-            "OP-ATOMIC-001", "APPROVAL-TEST-008",
+            "OP-ATOMIC-001", "APPROVAL-TEST-008", owner_secret=self.owner_secret,
         )
         events = self.engine.store.read_events(after_sequence=before)
         self.assertEqual(len(events), 1)
@@ -249,7 +252,7 @@ class EconomySimulatorTests(unittest.TestCase):
         self.economy.open_account(
             "BENEFICIARY-001", "GOVERNMENT", "TREASURY", "OWNER"
         )
-        self.economy.open_circulation_account("OWNER")
+        self.economy.open_circulation_account("OWNER", self.owner_secret)
         return self.economy.request_issuance(
             "ISSUANCE-REQ-001",
             "FINANCE-AGENT-001",
@@ -277,7 +280,7 @@ class EconomySimulatorTests(unittest.TestCase):
         with self.assertRaisesRegex(EconomyError, "Only OWNER"):
             self.economy.approve_issuance(
                 "ISSUANCE-REQ-001",
-                "FINANCE-AGENT-001",
+                "agent-does-not-have-owner-secret",
                 proposal["owner_approval_phrase"],
                 "OWNER-APPROVAL-001",
             )
@@ -300,7 +303,7 @@ class EconomySimulatorTests(unittest.TestCase):
         proposal = self._prepare_issuance()
         approved = self.economy.approve_issuance(
             "ISSUANCE-REQ-001",
-            "OWNER",
+            self.owner_secret,
             proposal["owner_approval_phrase"],
             "OWNER-APPROVAL-001",
         )
@@ -318,7 +321,7 @@ class EconomySimulatorTests(unittest.TestCase):
         with self.assertRaisesRegex(EconomyError, "APPROVED request"):
             self.economy.execute_issuance(
                 "ISSUANCE-REQ-001",
-                "OWNER",
+                self.owner_secret,
                 "EXECUTE APPROVED SRT ISSUANCE ISSUANCE-REQ-001",
             )
         self.economy.approve_issuance(
@@ -330,7 +333,7 @@ class EconomySimulatorTests(unittest.TestCase):
         with self.assertRaisesRegex(EconomyError, "exactly match"):
             self.economy.execute_issuance(
                 "ISSUANCE-REQ-001",
-                "OWNER",
+                self.owner_secret,
                 "EXECUTE APPROVED SRT ISSUANCE ISSUANCE-REQ-OTHER",
             )
         self.assertEqual(self.economy.report()["transaction_count"], 0)
@@ -346,7 +349,7 @@ class EconomySimulatorTests(unittest.TestCase):
         )
         executed = self.economy.execute_issuance(
             "ISSUANCE-REQ-001",
-            "OWNER",
+            self.owner_secret,
             "EXECUTE APPROVED SRT ISSUANCE ISSUANCE-REQ-001",
         )
         report = self.economy.report()
@@ -369,10 +372,10 @@ class EconomySimulatorTests(unittest.TestCase):
             "OWNER-APPROVAL-001",
         )
         confirmation = "EXECUTE APPROVED SRT ISSUANCE ISSUANCE-REQ-001"
-        self.economy.execute_issuance("ISSUANCE-REQ-001", "OWNER", confirmation)
+        self.economy.execute_issuance("ISSUANCE-REQ-001", self.owner_secret, confirmation)
         before = self.engine.store.count()
         with self.assertRaisesRegex(EconomyError, "already executed"):
-            self.economy.execute_issuance("ISSUANCE-REQ-001", "OWNER", confirmation)
+            self.economy.execute_issuance("ISSUANCE-REQ-001", self.owner_secret, confirmation)
         self.assertEqual(self.engine.store.count(), before)
 
     def test_issuance_requires_central_bank_circulation_account(self):
@@ -395,7 +398,7 @@ class EconomySimulatorTests(unittest.TestCase):
         with self.assertRaisesRegex(EconomyError, "Initialize the canonical"):
             self.economy.execute_issuance(
                 "ISSUANCE-REQ-001",
-                "OWNER",
+                self.owner_secret,
                 "EXECUTE APPROVED SRT ISSUANCE ISSUANCE-REQ-001",
             )
 
