@@ -1,6 +1,6 @@
 # Government
 
-**Status: SANDBOX_CABINET_ENGINE_IMPLEMENTED / NO ACTIVE GOVERNMENT.** Silnik może złożyć gabinet z wybranych posłów i przeprowadzić głosowanie nad wotum zaufania. Nie utworzono aktywnego rządu w repozytorium ani w oficjalnym świecie.
+**Status: SANDBOX_CABINET_AND_DISMISSAL_ENGINE_IMPLEMENTED / NO OFFICIAL GOVERNMENT.** Silnik obsługuje tworzenie gabinetu z wybranych posłów, wotum zaufania, wotum nieufności i propozycję następcy. Wdrożenie mechaniki nie tworzy ani nie obsadza oficjalnego rządu.
 
 Rząd jest wspólną instytucją państwa symulacji. Nie jest częścią żadnej korporacji.
 
@@ -34,7 +34,18 @@ python -m simulator --sandbox-government-report
 
 Każda decyzja administracyjna wymaga lokalnego sekretu właściciela. Głosuje się tokenem członka parlamentu, pobieranym ukrytym promptem. Mandat i lista tokenów pochodzą z certyfikowanego parlamentu. Gabinet uzyskuje status `ACTIVE` dopiero po osobnej certyfikacji większości i kworum; w przeciwnym razie jest `REJECTED`.
 
-**Granice:** jest to wyłącznie rejestr gabinetu sandboxowego. Nie obsadza on agentów na stanowiskach, nie tworzy ministerialnych rejestrów spraw, nie wykonuje decyzji politycznych i nie nadaje ministrom uprawnień finansowych. Wydatki publiczne nadal wymagają osobnej podstawy prawnej, podpisu właściciela i istniejącego budżetu. Nie ma jeszcze procedury wotum nieufności ani zmiany gabinetu w trakcie kadencji.
+Wotum nieufności jest osobnym głosowaniem parlamentarnym. Wymaga tokenu każdego głosującego posła, kworum, większości, zamknięcia po terminie i certyfikacji właściciela. Przyjęty wynik zapisuje status `DISMISSED`; odrzucony pozostawia rząd `ACTIVE`. Po dymisji można złożyć propozycję nowego gabinetu w ramach tej samej kadencji.
+
+```bash
+python -m simulator --sandbox-government-open-no-confidence-vote GOV-001 MOTION-001 2026-01-03T00:00:00Z 2026-01-04T00:00:00Z 5000 5001
+python -m simulator --sandbox-government-cast-no-confidence-vote GOV-001 MOTION-001 FOR
+python -m simulator --sandbox-step-days 1
+python -m simulator --sandbox-government-close-no-confidence-vote GOV-001 MOTION-001
+python -m simulator --sandbox-government-certify-no-confidence-vote GOV-001 MOTION-001
+python -m simulator --sandbox-government GOV-001
+```
+
+**Granice:** jest to wyłącznie rejestr gabinetu sandboxowego. Nie obsadza on agentów na stanowiskach, nie tworzy ministerialnych rejestrów spraw, nie wykonuje decyzji politycznych i nie nadaje ministrom uprawnień finansowych. Wydatki publiczne nadal wymagają osobnej podstawy prawnej, podpisu właściciela i istniejącego budżetu. Nie ma jeszcze procedury formalnego powołania agentów do ministerstw, wykonywania decyzji administracyjnych ani wotum nieufności inicjowanego przez samych parlamentarzystów bez zgody właściciela na utworzenie głosowania.
 ## Ograniczenie
 Żadne stanowisko rządowe nie jest obecnie obsadzone. Nie tworzyć agentów ani nie podejmować działań w imieniu rządu bez osobnej decyzji użytkownika.
 ## Techniczny budżet sandboxowy
