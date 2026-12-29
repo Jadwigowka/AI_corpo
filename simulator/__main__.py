@@ -39,6 +39,13 @@ def main() -> int:
     modes.add_argument("--sandbox-start-employee-training", metavar="TRAINING_ID", help="Start a planned employee training")
     modes.add_argument("--sandbox-submit-employee-training", nargs=3, metavar=("TRAINING_ID", "EMPLOYEE_ID", "EVIDENCE"), help="Submit completed training evidence for review")
     modes.add_argument("--sandbox-review-employee-training", nargs=2, metavar=("TRAINING_ID", "DECISION"), help="Review employee training: ACCEPTED or REJECTED")
+    modes.add_argument("--sandbox-list-promotion-positions", action="store_true", help="List sandbox positions and career-policy status")
+    modes.add_argument("--sandbox-list-position-career-requirements", action="store_true", help="List configured sandbox career requirements")
+    modes.add_argument("--sandbox-set-position-career-requirements", nargs=2, metavar=("POSITION_ENTITY_ID", "REQUIREMENTS_JSON"), help="Configure promotion criteria for a vacant position")
+    modes.add_argument("--sandbox-recommend-promotions", nargs="?", const="ALL", metavar="POSITION_ENTITY_ID", help="Recommend eligible employees for vacant positions")
+    modes.add_argument("--sandbox-list-promotion-proposals", action="store_true", help="List promotion proposals")
+    modes.add_argument("--sandbox-create-promotion-proposal", nargs=2, metavar=("POSITION_ENTITY_ID", "EMPLOYEE_ID"), help="Create a proposal for an eligible employee")
+    modes.add_argument("--sandbox-review-promotion-proposal", nargs=2, metavar=("PROPOSAL_ID", "DECISION"), help="Approve or reject a proposal for HR review")
     modes.add_argument("--sandbox-set-work-item-required-skills", nargs=2, metavar=("WORK_ITEM_ID", "SKILLS_JSON"), help="Set task skill requirements from a JSON array")
     modes.add_argument("--sandbox-create-work-item", nargs=2, metavar=("ORG_ID", "TITLE"), help="Create a work item for an organization")
     modes.add_argument("--sandbox-assign-work-item", nargs=2, metavar=("WORK_ITEM_ID", "AGENT_ID"), help="Assign a work item to an active employee")
@@ -138,6 +145,7 @@ def main() -> int:
     parser.add_argument("--warehouse-id", help="Optional destination warehouse for completed production")
     parser.add_argument("--reason", default="Cancelled in the controlled company sandbox.")
     parser.add_argument("--training-feedback", default="", help="Reviewer feedback for an employee training")
+    parser.add_argument("--promotion-feedback", default="", help="Reviewer feedback for a promotion proposal")
     args = parser.parse_args()
 
     sandbox_mode = (
@@ -153,6 +161,13 @@ def main() -> int:
         or args.sandbox_start_employee_training is not None
         or args.sandbox_submit_employee_training is not None
         or args.sandbox_review_employee_training is not None
+        or args.sandbox_list_promotion_positions
+        or args.sandbox_list_position_career_requirements
+        or args.sandbox_set_position_career_requirements is not None
+        or args.sandbox_recommend_promotions is not None
+        or args.sandbox_list_promotion_proposals
+        or args.sandbox_create_promotion_proposal is not None
+        or args.sandbox_review_promotion_proposal is not None
         or args.sandbox_set_work_item_required_skills is not None
         or args.sandbox_create_work_item is not None
         or args.sandbox_assign_work_item is not None
@@ -288,6 +303,35 @@ def main() -> int:
                 training_id, decision = args.sandbox_review_employee_training
                 result = company.review_employee_training(
                     training_id, decision, reviewer_id="OWNER", feedback=args.training_feedback,
+                )
+            elif args.sandbox_list_promotion_positions:
+                result = {"promotion_positions": company.list_promotion_positions()}
+            elif args.sandbox_list_position_career_requirements:
+                result = {"position_career_requirements": company.list_position_career_requirements()}
+            elif args.sandbox_set_position_career_requirements is not None:
+                position_entity_id, requirements_json = args.sandbox_set_position_career_requirements
+                result = company.set_position_career_requirements(
+                    position_entity_id, json.loads(requirements_json),
+                )
+            elif args.sandbox_recommend_promotions is not None:
+                position_entity_id = args.sandbox_recommend_promotions
+                result = {
+                    "recommendations": company.recommend_promotions(
+                        None if position_entity_id == "ALL" else position_entity_id,
+                    ),
+                    "proposals_created": False,
+                    "hr_changed": False,
+                }
+            elif args.sandbox_list_promotion_proposals:
+                result = {"promotion_proposals": company.list_promotion_proposals()}
+            elif args.sandbox_create_promotion_proposal is not None:
+                position_entity_id, employee_id = args.sandbox_create_promotion_proposal
+                result = company.create_promotion_proposal(position_entity_id, employee_id)
+            elif args.sandbox_review_promotion_proposal is not None:
+                proposal_id, decision = args.sandbox_review_promotion_proposal
+                result = company.review_promotion_proposal(
+                    proposal_id, decision, reviewer_id="OWNER",
+                    feedback=args.promotion_feedback,
                 )
             elif args.sandbox_set_work_item_required_skills is not None:
                 work_item_id, skills_json = args.sandbox_set_work_item_required_skills
