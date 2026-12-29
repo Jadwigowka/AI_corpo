@@ -1247,7 +1247,7 @@ class CompanySimulatorTests(unittest.TestCase):
 
 
     def _create_promotion_test_position(self):
-        return self.engine.create_entity(
+        self.engine.create_entity(
             "position-ACME-001-TECH-LEAD",
             "position",
             {
@@ -1260,6 +1260,7 @@ class CompanySimulatorTests(unittest.TestCase):
             },
             status="vacant",
         )
+        return "position-ACME-001-TECH-LEAD"
 
     def _complete_accepted_employee_task(self):
         item = self.company.create_work_item(
@@ -1292,7 +1293,7 @@ class CompanySimulatorTests(unittest.TestCase):
         )
         self._complete_accepted_employee_task()
         policy = self.company.set_position_career_requirements(
-            position["entity_id"],
+            position,
             {
                 "min_tenure_days": 30,
                 "min_accepted_tasks": 1,
