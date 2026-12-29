@@ -307,14 +307,14 @@ Cykl oceny:
 Ocena nie modyfikuje HR, stanowiska, zatrudnienia, wynagrodzeń, statusu runtime, kompetencji ani propozycji awansów. Wynik może być później wykorzystany jako materiał dla osobnej, jawnie zatwierdzanej procedury kadrowej.
 
 CLI:
-\`\`\`bash
+```bash
 python -m simulator --sandbox-get-performance-evidence ORG_ID EMPLOYEE_ID 2026-01-01 2026-01-31
 python -m simulator --sandbox-create-performance-review ORG_ID EMPLOYEE_ID 2026-01-01 2026-01-31
 python -m simulator --sandbox-list-performance-reviews
 python -m simulator --sandbox-submit-performance-review REVIEW_ID '{"quality":4,"timeliness":5,"collaboration":3,"competency_development":4}' '{"quality":"Evidence note for quality.","timeliness":"Evidence note for timeliness.","collaboration":"Evidence note for collaboration.","competency_development":"Evidence note for skill growth."}' HR
 python -m simulator --sandbox-finalize-performance-review REVIEW_ID ACCEPTED
 python -m simulator --sandbox-finalize-performance-review REVIEW_ID REJECTED
-\`\`\`
+```
 
 W GUI zakładka **Wydajność** udostępnia listę ocen, tworzenie szkiców, podgląd migawki, wprowadzanie ocen i zatwierdzanie. Wszystkie zapisy są ograniczone do lokalnej bazy sandboxa.
 
