@@ -5,6 +5,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from simulator.companies import CompanySimulator
 from simulator.economy import EconomyError, EconomySimulator
 from simulator.engine import SimulationEngine, SimulationError
 
@@ -89,6 +90,71 @@ class EconomySimulatorTests(unittest.TestCase):
             {"transaction": transaction, "entries": entries},
         )
         self.economy = EconomySimulator(self.engine)
+
+
+    def _prepare_reward_work_item(self, reward_amount=2000, budget_amount=3000):
+        self._seed_test_capital(10000)
+        self.economy.open_account(
+            "DEV-BUDGET", "ORGANIZATION", "ACME-001", "OWNER"
+        )
+        self.economy.open_account(
+            "AGENT-001-SRT", "AGENT", "AGENT-001", "OWNER"
+        )
+        self.economy.transfer(
+            "RESERVE-001",
+            "DEV-BUDGET",
+            budget_amount,
+            "OWNER",
+            "OP-FUND-DEV-BUDGET-001",
+            "TEST-FUND-DEV-BUDGET",
+            owner_secret=self.owner_secret,
+        )
+        self.engine.create_entity("org-ACME-001", "organization", {
+            "organization_id": "ACME-001",
+            "name": "Acme",
+            "type": "CORPORATION",
+            "status": "EXISTING",
+            "agents_enabled": "true",
+            "financial_operations_enabled": "false",
+        }, status="EXISTING")
+        self.engine.create_entity("agent-AGENT-001", "person", {
+            "agent_id": "AGENT-001",
+            "runtime_status": "verified",
+        }, status="REGISTERED")
+        self.engine.create_entity("employment-ACME-001-AGENT-001", "employment", {
+            "employee_id": "AGENT-001",
+            "employment_status": "active_working_assignment",
+            "department": "Technical",
+            "role": "Programmer",
+        }, status="active_working_assignment")
+        company = CompanySimulator(self.engine)
+        item = company.create_work_item(
+            "ACME-001",
+            "Build tested feature",
+            "Implement and test the agreed development feature.",
+            "Technical",
+            created_by="OWNER",
+        )
+        company.assign_work_item(item["work_item_id"], "AGENT-001")
+        contract = self.economy.create_development_reward_contract(
+            item["work_item_id"],
+            "AGENT-001",
+            "AGENT-001-SRT",
+            "DEV-BUDGET",
+            reward_amount,
+            "Owner verifies the feature and its tests against the agreed criteria.",
+            "OWNER-REWARD-APPROVAL-001",
+            self.owner_secret,
+        )
+        return company, item["work_item_id"], contract
+
+    def _complete_reward_task(self, company, work_item_id):
+        company.start_work_item(work_item_id, actor_id="AGENT-001")
+        company.submit_work_item(
+            work_item_id,
+            "AGENT-001",
+            "The feature was implemented and the test suite passed.",
+        )
 
     def test_account_creation_is_sandbox_only_and_starts_at_zero(self):
         created = self.economy.open_account(
@@ -472,6 +538,263 @@ class EconomySimulatorTests(unittest.TestCase):
                 "EXECUTE APPROVED SRT ISSUANCE ISSUANCE-REQ-001",
             )
         self.assertEqual(self.economy.report()["issuance_requests"][0]["status"], "APPROVED")
+
+
+    def test_reward_contract_requires_assigned_agent_and_must_precede_start(self):
+        company, work_item_id, contract = self._prepare_reward_work_item()
+        self.assertEqual(contract["status"], "CONTRACT_APPROVED")
+        self.assertTrue(contract["funds_reserved"])
+        self.assertEqual(contract["agent_id"], "AGENT-001")
+        with self.assertRaisesRegex(EconomyError, "already exists"):
+            self.economy.create_development_reward_contract(
+                work_item_id,
+                "AGENT-001",
+                "AGENT-001-SRT",
+                "DEV-BUDGET",
+                1000,
+                "Owner verifies the feature and its tests against the agreed criteria.",
+                "OWNER-REWARD-APPROVAL-002",
+                self.owner_secret,
+            )
+
+    def test_reward_contract_requires_owner_secret(self):
+        company, work_item_id, contract = self._prepare_reward_work_item()
+        item = company.create_work_item(
+            "ACME-001",
+            "Prepare second feature",
+            "Prepare a second task to verify owner authentication.",
+            "Technical",
+            created_by="OWNER",
+        )
+        company.assign_work_item(item["work_item_id"], "AGENT-001")
+        with self.assertRaisesRegex(EconomyError, "Owner authorization failed"):
+            self.economy.create_development_reward_contract(
+                item["work_item_id"],
+                "AGENT-001",
+                "AGENT-001-SRT",
+                "DEV-BUDGET",
+                100,
+                "Owner verifies the feature and its tests against the agreed criteria.",
+                "OWNER-REWARD-APPROVAL-003",
+                "not-the-owner-secret-at-all",
+            )
+
+    def test_reward_contract_cannot_be_created_after_work_starts(self):
+        company, work_item_id, contract = self._prepare_reward_work_item()
+        company.start_work_item(work_item_id, actor_id="AGENT-001")
+        another = company.create_work_item(
+            "ACME-001",
+            "Prepare uncontracted feature",
+            "Prepare another feature without a reward contract.",
+            "Technical",
+            created_by="OWNER",
+        )
+        company.assign_work_item(another["work_item_id"], "AGENT-001")
+        company.start_work_item(another["work_item_id"], actor_id="AGENT-001")
+        with self.assertRaisesRegex(EconomyError, "before work starts"):
+            self.economy.create_development_reward_contract(
+                another["work_item_id"],
+                "AGENT-001",
+                "AGENT-001-SRT",
+                "DEV-BUDGET",
+                100,
+                "Owner verifies the feature and its tests against the agreed criteria.",
+                "OWNER-REWARD-APPROVAL-004",
+                self.owner_secret,
+            )
+
+    def test_reward_contract_rejects_mismatched_agent_and_unfunded_budget(self):
+        company, work_item_id, contract = self._prepare_reward_work_item()
+        another = company.create_work_item(
+            "ACME-001",
+            "Prepare another feature",
+            "Prepare another task for a different assigned worker.",
+            "Technical",
+            created_by="OWNER",
+        )
+        company.assign_work_item(another["work_item_id"], "AGENT-001")
+        with self.assertRaisesRegex(EconomyError, "match the assigned agent"):
+            self.economy.create_development_reward_contract(
+                another["work_item_id"],
+                "AGENT-002",
+                "AGENT-001-SRT",
+                "DEV-BUDGET",
+                100,
+                "Owner verifies the feature and its tests against the agreed criteria.",
+                "OWNER-REWARD-APPROVAL-005",
+                self.owner_secret,
+            )
+        with self.assertRaisesRegex(EconomyError, "Insufficient unreserved"):
+            self.economy.create_development_reward_contract(
+                another["work_item_id"],
+                "AGENT-001",
+                "AGENT-001-SRT",
+                "DEV-BUDGET",
+                999999,
+                "Owner verifies the feature and its tests against the agreed criteria.",
+                "OWNER-REWARD-APPROVAL-006",
+                self.owner_secret,
+            )
+
+    def test_reward_reservation_prevents_budget_from_being_spent_twice(self):
+        company, work_item_id, contract = self._prepare_reward_work_item(
+            reward_amount=2500,
+            budget_amount=3000,
+        )
+        report = self.economy.report()
+        reserved = report["reserved_funds_by_budget"][0]
+        self.assertEqual(reserved["budget_account_id"], "DEV-BUDGET")
+        self.assertEqual(reserved["reserved_minor"], 2500)
+        self.assertEqual(reserved["available_minor"], 500)
+        with self.assertRaisesRegex(EconomyError, "unreserved budget funds"):
+            self.economy.transfer(
+                "DEV-BUDGET",
+                "RESERVE-001",
+                501,
+                "OWNER",
+                "OP-SPEND-RESERVED-001",
+                "TEST-SPEND-RESERVED",
+                owner_secret=self.owner_secret,
+            )
+
+    def test_accepted_contracted_work_item_is_paid_once_from_funded_budget(self):
+        company, work_item_id, contract = self._prepare_reward_work_item(
+            reward_amount=2000,
+            budget_amount=3000,
+        )
+        self._complete_reward_task(company, work_item_id)
+        with self.assertRaisesRegex(EconomyError, "Owner authorization secret is required"):
+            company.review_work_item(work_item_id, "ACCEPTED")
+        reviewed = company.review_work_item(
+            work_item_id,
+            "ACCEPTED",
+            reviewer_id="OWNER",
+            owner_secret=self.owner_secret,
+        )
+        self.assertEqual(reviewed["status"], "ACCEPTED")
+        self.assertTrue(reviewed["development_reward"]["paid"])
+        self.assertEqual(reviewed["development_reward"]["status"], "PAID")
+        report = self.economy.report()
+        balances = {item["account_id"]: item["balance_minor"] for item in report["accounts"]}
+        self.assertEqual(balances["AGENT-001-SRT"], 2000)
+        self.assertEqual(balances["DEV-BUDGET"], 1000)
+        self.assertEqual(report["development_reward_contracts"][0]["status"], "PAID")
+        self.assertEqual(report["transactions"][-1]["transaction_type"], "DEVELOPMENT_REWARD")
+        self.assertEqual(report["transactions"][-1]["reference"], work_item_id)
+
+        repeated = self.economy.pay_development_reward(work_item_id, self.owner_secret)
+        self.assertTrue(repeated["paid"])
+        self.assertTrue(repeated["idempotent_replay"])
+        report_after = self.economy.report()
+        balances_after = {item["account_id"]: item["balance_minor"] for item in report_after["accounts"]}
+        self.assertEqual(balances_after, balances)
+        self.assertTrue(self.engine.audit()["ok"])
+
+    def test_reward_cannot_be_paid_before_owner_acceptance(self):
+        company, work_item_id, contract = self._prepare_reward_work_item()
+        with self.assertRaisesRegex(EconomyError, "only after the work item is accepted"):
+            self.economy.pay_development_reward(work_item_id, self.owner_secret)
+        self.assertEqual(self.economy.report()["development_reward_contracts"][0]["status"], "CONTRACT_APPROVED")
+
+    def test_only_owner_can_accept_contracted_work_item(self):
+        company, work_item_id, contract = self._prepare_reward_work_item()
+        self._complete_reward_task(company, work_item_id)
+        with self.assertRaisesRegex(SimulationError, "Only OWNER may accept"):
+            company.review_work_item(
+                work_item_id,
+                "ACCEPTED",
+                reviewer_id="AGENT-001",
+                owner_secret=self.owner_secret,
+            )
+        self.assertEqual(company._get_work_item(work_item_id)["status"], "SUBMITTED_FOR_REVIEW")
+
+    def test_reward_payment_replays_with_balances_and_contract_status(self):
+        company, work_item_id, contract = self._prepare_reward_work_item(777, 2000)
+        self._complete_reward_task(company, work_item_id)
+        company.review_work_item(
+            work_item_id,
+            "ACCEPTED",
+            reviewer_id="OWNER",
+            owner_secret=self.owner_secret,
+        )
+        replayed = SimulationEngine(self.root, self.database, sandbox=True)
+        reward_report = EconomySimulator(replayed).report()
+        balances = {item["account_id"]: item["balance_minor"] for item in reward_report["accounts"]}
+        self.assertEqual(balances["AGENT-001-SRT"], 777)
+        self.assertEqual(balances["DEV-BUDGET"], 1223)
+        self.assertEqual(reward_report["development_reward_contracts"][0]["status"], "PAID")
+        self.assertTrue(replayed.audit()["ok"])
+
+    def test_accepted_reward_waits_for_funds_then_can_be_retried(self):
+        company, work_item_id, contract = self._prepare_reward_work_item(
+            reward_amount=2000,
+            budget_amount=3000,
+        )
+        self.economy.open_account(
+            "OTHER-ORG-ASSET", "ORGANIZATION", "ACME-001", "OWNER"
+        )
+        external_tx = {
+            "transaction_id": "TXN-00000003",
+            "operation_id": "OP-EXTERNAL-OVERRIDE-001",
+            "actor_id": "OWNER",
+            "timestamp": "2026-01-01T00:00:00.000000Z",
+            "transaction_type": "INTERNAL_TRANSFER",
+            "status": "POSTED",
+            "reference": "TEST-EXTERNAL-OVERRIDE",
+            "description": "Test fixture simulating an out-of-band budget debit.",
+            "reverses_transaction_id": "",
+        }
+        external_entries = [
+            {
+                "entry_id": "ENT-00000005",
+                "transaction_id": external_tx["transaction_id"],
+                "account_id": "DEV-BUDGET",
+                "side": "CREDIT",
+                "amount_minor": "2500",
+            },
+            {
+                "entry_id": "ENT-00000006",
+                "transaction_id": external_tx["transaction_id"],
+                "account_id": "OTHER-ORG-ASSET",
+                "side": "DEBIT",
+                "amount_minor": "2500",
+            },
+        ]
+        self.engine.record_domain_event(
+            "economy.transaction_posted",
+            {"transaction": external_tx, "entries": external_entries},
+        )
+        self._complete_reward_task(company, work_item_id)
+        reviewed = company.review_work_item(
+            work_item_id,
+            "ACCEPTED",
+            reviewer_id="OWNER",
+            owner_secret=self.owner_secret,
+        )
+        self.assertEqual(
+            reviewed["development_reward"]["status"],
+            "ACCEPTED_AWAITING_FUNDS",
+        )
+        report = self.economy.report()
+        self.assertEqual(report["development_reward_contracts"][0]["status"], "ACCEPTED_AWAITING_FUNDS")
+        budget_row = next(item for item in report["accounts"] if item["account_id"] == "DEV-BUDGET")
+        self.assertEqual(budget_row["balance_minor"], 500)
+
+        self.economy.transfer(
+            "RESERVE-001",
+            "DEV-BUDGET",
+            1500,
+            "OWNER",
+            "OP-RESTORE-DEV-BUDGET-001",
+            "TEST-RESTORE-DEV-BUDGET",
+            owner_secret=self.owner_secret,
+        )
+        paid = self.economy.pay_development_reward(work_item_id, self.owner_secret)
+        self.assertTrue(paid["paid"])
+        final_report = self.economy.report()
+        self.assertEqual(final_report["development_reward_contracts"][0]["status"], "PAID")
+        balances = {item["account_id"]: item["balance_minor"] for item in final_report["accounts"]}
+        self.assertEqual(balances["AGENT-001-SRT"], 2000)
 
 if __name__ == "__main__":
     unittest.main()
