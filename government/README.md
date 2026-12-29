@@ -1,6 +1,6 @@
 # Government
 
-**Status: projekt instytucjonalny — nieuruchomiony.**
+**Status: SANDBOX_CABINET_ENGINE_IMPLEMENTED / NO ACTIVE GOVERNMENT.** Silnik może złożyć gabinet z wybranych posłów i przeprowadzić głosowanie nad wotum zaufania. Nie utworzono aktywnego rządu w repozytorium ani w oficjalnym świecie.
 
 Rząd jest wspólną instytucją państwa symulacji. Nie jest częścią żadnej korporacji.
 
@@ -17,6 +17,24 @@ Działa także techniczny rejestr aktów prawnych: tylko projekt z certyfikowany
 
 **Granica:** wszystkie te funkcje działają wyłącznie w izolowanym sandboxie. Konstytucja i pliki ustaw w `government/LAWS/` pozostają projektami, rząd i ministerstwa nie są obsadzone, a rejestr praw nie stosuje automatycznie skutków ustaw do podatków, budżetu, firm ani agentów. Żaden akt nie uzyskuje mocy poza sandboxem.
 
+## Rząd i wotum zaufania — działający silnik sandboxa
+
+Po utworzeniu parlamentu i wydaniu jednorazowych tokenów poselskich właściciel może zaproponować gabinet. Premier i ministrowie muszą być wybranymi członkami tego parlamentu; portfolio nie może się powtarzać, a jedna osoba nie może zajmować dwóch stanowisk. Skład partii koalicyjnych jest wyliczany z mandatów członków gabinetu.
+
+```bash
+python -m simulator --sandbox-government-propose GOV-001 PARLIAMENT-001 MEMBER-PM '[{"portfolio":"FINANCE","member_id":"MEMBER-2"},{"portfolio":"JUSTICE","member_id":"MEMBER-3"}]' CABINET-APPROVAL-001
+python -m simulator --sandbox-government-open-confidence-vote GOV-001 2026-01-02T00:00:00Z 2026-01-03T00:00:00Z 5000 5001
+python -m simulator --sandbox-government-cast-confidence-vote GOV-001 FOR
+python -m simulator --sandbox-step-days 1
+python -m simulator --sandbox-government-close-confidence-vote GOV-001
+python -m simulator --sandbox-government-certify-confidence-vote GOV-001
+python -m simulator --sandbox-government GOV-001
+python -m simulator --sandbox-government-report
+```
+
+Każda decyzja administracyjna wymaga lokalnego sekretu właściciela. Głosuje się tokenem członka parlamentu, pobieranym ukrytym promptem. Mandat i lista tokenów pochodzą z certyfikowanego parlamentu. Gabinet uzyskuje status `ACTIVE` dopiero po osobnej certyfikacji większości i kworum; w przeciwnym razie jest `REJECTED`.
+
+**Granice:** jest to wyłącznie rejestr gabinetu sandboxowego. Nie obsadza on agentów na stanowiskach, nie tworzy ministerialnych rejestrów spraw, nie wykonuje decyzji politycznych i nie nadaje ministrom uprawnień finansowych. Wydatki publiczne nadal wymagają osobnej podstawy prawnej, podpisu właściciela i istniejącego budżetu. Nie ma jeszcze procedury wotum nieufności ani zmiany gabinetu w trakcie kadencji.
 ## Ograniczenie
 Żadne stanowisko rządowe nie jest obecnie obsadzone. Nie tworzyć agentów ani nie podejmować działań w imieniu rządu bez osobnej decyzji użytkownika.
 ## Techniczny budżet sandboxowy
