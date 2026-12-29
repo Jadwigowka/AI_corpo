@@ -281,8 +281,8 @@ class TransportSimulatorTests(unittest.TestCase):
         )
 
         logistics = LogisticsSimulator(self.engine)
-        supplier_warehouse = logistics.create_warehouse("LOG-001", "Supplier stock", "Warsaw")
-        buyer_warehouse = logistics.create_warehouse("BUY-001", "Buyer stock", "Gdansk")
+        supplier_warehouse = logistics.create_warehouse("LOG-001", "Supplier stock", "Warsaw", capacity_units=10)
+        buyer_warehouse = logistics.create_warehouse("BUY-001", "Buyer stock", "Gdansk", capacity_units=4)
         logistics.initialize_stock(supplier_warehouse["warehouse_id"], product["product_id"], 8)
         trade = IntercompanySimulator(self.engine)
 
@@ -338,15 +338,20 @@ class TransportSimulatorTests(unittest.TestCase):
         buyer_after_dispatch = logistics.warehouse_inventory(buyer_warehouse["warehouse_id"])["items"][0]
         self.assertEqual(buyer_after_dispatch["quantity"], 1)
         self.engine.advance_time(hours=2)
+        self.transport.report_incident(
+            return_freight["shipment_id"], damaged_quantity=1,
+            note="One returned valve arrived damaged.",
+        )
         arrived_return = self.transport.arrive_shipment(return_freight["shipment_id"])
-        self.assertEqual(arrived_return["status"], "DELIVERED")
+        self.assertEqual(arrived_return["status"], "DELIVERED_WITH_ISSUE")
         self.assertEqual(trade._get_return(returned["return_id"])["status"], "DELIVERED")
         self.assertEqual(trade.incoming_inventory("BUY-001")[0]["quantity_received"], 2)
+        supplier_after_return = logistics.warehouse_inventory(supplier_warehouse["warehouse_id"])["items"][0]
         self.assertEqual(
-            logistics.warehouse_inventory(supplier_warehouse["warehouse_id"])["items"][0]["quantity"],
-            5,
+            (supplier_after_return["quantity"], supplier_after_return["damaged_quantity"], supplier_after_return["total_quantity"]),
+            (4, 1, 5),
         )
-        self.assertEqual(company._get_product(product["product_id"])["stock_quantity"], 5)
+        self.assertEqual(company._get_product(product["product_id"])["stock_quantity"], 4)
         self.engine.store.verify()
 
         replay = SimulationEngine(
@@ -359,7 +364,9 @@ class TransportSimulatorTests(unittest.TestCase):
         self.assertEqual(replay_trade._get_order(order["order_id"])["status"], "DELIVERED")
         self.assertEqual(replay_trade._get_return(returned["return_id"])["status"], "DELIVERED")
         self.assertEqual(replay_trade.incoming_inventory("BUY-001")[0]["quantity_received"], 2)
-        self.assertEqual(replay_company._get_product(product["product_id"])["stock_quantity"], 5)
-        self.assertEqual(replay_transport._shipment(return_freight["shipment_id"])["status"], "DELIVERED")
+        self.assertEqual(replay_company._get_product(product["product_id"])["stock_quantity"], 4)
+        self.assertEqual(replay_transport._shipment(return_freight["shipment_id"])["status"], "DELIVERED_WITH_ISSUE")
+        replay_supplier_item = replay_logistics.warehouse_inventory(supplier_warehouse["warehouse_id"])["items"][0]
+        self.assertEqual((replay_supplier_item["quantity"], replay_supplier_item["damaged_quantity"]), (4, 1))
         replay_buyer_item = replay_logistics.warehouse_inventory(buyer_warehouse["warehouse_id"])["items"][0]
         self.assertEqual((replay_buyer_item["quantity"], replay_buyer_item["damaged_quantity"]), (1, 1))
