@@ -1370,6 +1370,52 @@ class EconomySimulator:
                     raise EconomyError("Stored transaction event has an invalid payload.")
                 if transaction.get("transaction_type") not in {"INTERNAL_TRANSFER", "PAYROLL"}:
                     raise EconomyError("Unsupported transaction type for a normal economy posting.")
+                if (
+                    transaction.get("status") != "POSTED"
+                    or transaction.get("actor_id") != "OWNER"
+                    or transaction.get("timestamp") != event["occurred_at"]
+                    or transaction.get("reverses_transaction_id")
+                ):
+                    raise EconomyError("Stored economy transaction metadata is invalid.")
+                if transaction.get("transaction_type") == "PAYROLL":
+                    if len(posted_entries) != 2:
+                        raise EconomyError("A payroll payment must contain exactly two journal entries.")
+                    payroll_rows = []
+                    for entry in posted_entries:
+                        if not isinstance(entry, dict):
+                            raise EconomyError("Stored payroll journal entry is invalid.")
+                        account_id = str(entry.get("account_id", ""))
+                        account = next(
+                            (item for item in accounts if item["account_id"] == account_id),
+                            None,
+                        )
+                        try:
+                            amount = int(entry.get("amount_minor"))
+                        except (TypeError, ValueError):
+                            amount = 0
+                        if account is None or (
+                            account.get("status") != "ACTIVE"
+                            or account.get("currency") != "SRT"
+                            or account.get("account_type") != "ASSET"
+                        ) or amount <= 0:
+                            raise EconomyError("Payroll journal entries require active SRT asset accounts and positive amounts.")
+                        payroll_rows.append((
+                            account.get("owner_type"),
+                            str(entry.get("side", "")),
+                            amount,
+                        ))
+                    credits = [item for item in payroll_rows if item[1] == "CREDIT"]
+                    debits = [item for item in payroll_rows if item[1] == "DEBIT"]
+                    if (
+                        len(credits) != 1
+                        or len(debits) != 1
+                        or credits[0][0] != "ORGANIZATION"
+                        or debits[0][0] != "AGENT"
+                        or credits[0][2] != debits[0][2]
+                    ):
+                        raise EconomyError(
+                            "PAYROLL must credit one organization asset account and debit one agent asset account for the same amount."
+                        )
                 transactions.append({
                     field: str(transaction.get(field, ""))
                     for field in TRANSACTION_FIELDS
