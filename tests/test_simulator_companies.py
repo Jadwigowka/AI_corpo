@@ -770,6 +770,40 @@ class CompanySimulatorTests(unittest.TestCase):
         self.assertTrue(verification["requires_operator_approval"])
 
 
+    def test_training_evidence_assessment_is_read_only_and_does_not_claim_semantic_validation(self):
+        training = self.company.create_employee_training(
+            "ACME-001", "AGENT-001", "Python", 2, "Python evidence assessment",
+        )
+        initial_sequence = self.engine.state["sequence"]
+        initial = self.company.get_employee_training_assessment(training["training_id"])
+        self.assertEqual(initial["readiness"], "MODULES_INCOMPLETE")
+        self.assertEqual(initial["module_progress_percent"], 0)
+        self.assertFalse(initial["semantic_quality_assessed"])
+        self.assertTrue(initial["review_required"])
+        self.assertEqual(self.engine.state["sequence"], initial_sequence)
+
+        self.company.start_employee_training(training["training_id"])
+        for module_id in ("python-basics", "python-tests"):
+            self.company.complete_employee_training_module(
+                training["training_id"], "AGENT-001", module_id,
+                f"Detailed evidence for the practical work in {module_id}.",
+            )
+        progress = self.company.get_employee_training_assessment(training["training_id"])
+        self.assertEqual(progress["module_progress_percent"], 100)
+        self.assertEqual(progress["readiness"], "FINAL_SUBMISSION_REQUIRED")
+        self.assertFalse(progress["final_evidence_present"])
+
+        self.company.submit_employee_training(
+            training["training_id"], "AGENT-001",
+            "Summary of completed work with references to both exercises.",
+        )
+        submitted = self.company.get_employee_training_assessment(training["training_id"])
+        self.assertEqual(submitted["readiness"], "READY_FOR_HUMAN_REVIEW")
+        self.assertTrue(submitted["final_evidence_present"])
+        self.assertTrue(all(item["evidence_present"] for item in submitted["modules"]))
+        self.assertFalse(submitted["semantic_quality_assessed"])
+        self.assertTrue(submitted["assessment_note"])
+        
     def test_training_program_catalog_is_read_only_and_returns_curriculum(self):
         sequence_before = self.engine.state["sequence"]
         catalogue = self.company.get_training_program_catalog()
