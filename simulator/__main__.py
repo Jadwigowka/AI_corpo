@@ -113,7 +113,7 @@ def main() -> int:
     modes.add_argument("--sandbox-deliver-customer-order", metavar="ORDER_ID", help="Deliver accepted order and deduct finished stock")
     modes.add_argument("--sandbox-cancel-customer-order", metavar="ORDER_ID", help="Cancel a requested or accepted customer order")
     modes.add_argument("--sandbox-list-intercompany-orders", action="store_true", help="List sandbox inter-company orders")
-    modes.add_argument("--sandbox-create-intercompany-order", nargs=4, metavar=("BUYER_ORG", "SUPPLIER_ORG", "PRODUCT_ID", "QUANTITY"), help="Create a non-financial inter-company order")
+    modes.add_argument("--sandbox-create-intercompany-order", nargs=4, metavar=("BUYER_ORG", "SUPPLIER_ORG", "PRODUCT_ID", "QUANTITY"), help="Create an inter-company order, optionally with frozen SRT payment terms")
     modes.add_argument("--sandbox-accept-intercompany-order", metavar="ORDER_ID", help="Accept an inter-company order and reserve supplier stock")
     modes.add_argument("--sandbox-reject-intercompany-order", metavar="ORDER_ID", help="Reject an inter-company order")
     modes.add_argument("--sandbox-cancel-intercompany-order", metavar="ORDER_ID", help="Cancel an inter-company order before dispatch")
@@ -171,6 +171,7 @@ def main() -> int:
     parser.add_argument("--release-note", default="")
     parser.add_argument("--description", default="Task created for the company sandbox.")
     parser.add_argument("--economy-reference", default="MANUAL-SANDBOX-TRANSFER", help="Approval or audit reference for a sandbox SRT transfer")
+    parser.add_argument("--buyer-account-id", default=None, help="Optional buyer organization SRT account for a priced inter-company order")
     parser.add_argument("--priority", choices=("LOW", "NORMAL", "HIGH", "URGENT"), default="NORMAL")
     parser.add_argument("--due-hours", type=float, help="Optional due interval from current simulation time")
     parser.add_argument("--result", default="Completed in the controlled company sandbox.")
@@ -710,7 +711,13 @@ def main() -> int:
                 result = {"intercompany_orders": trade.list_orders()}
             elif args.sandbox_create_intercompany_order is not None:
                 buyer_org, supplier_org, product_id, quantity_text = args.sandbox_create_intercompany_order
-                result = trade.create_order(buyer_org, supplier_org, product_id, int(quantity_text))
+                result = trade.create_order(
+                    buyer_org,
+                    supplier_org,
+                    product_id,
+                    int(quantity_text),
+                    buyer_account_id=args.buyer_account_id,
+                )
             elif args.sandbox_accept_intercompany_order is not None:
                 result = trade.accept_order(args.sandbox_accept_intercompany_order)
             elif args.sandbox_reject_intercompany_order is not None:
@@ -724,7 +731,16 @@ def main() -> int:
             elif args.sandbox_dispatch_intercompany_shipment is not None:
                 result = trade.dispatch_shipment(args.sandbox_dispatch_intercompany_shipment, note=args.result)
             elif args.sandbox_deliver_intercompany_shipment is not None:
-                result = trade.deliver_shipment(args.sandbox_deliver_intercompany_shipment, note=args.result)
+                shipment = trade._get_shipment(args.sandbox_deliver_intercompany_shipment)
+                order = trade._get_order(shipment["order_id"])
+                owner_secret = None
+                if order.get("buyer_account_id"):
+                    owner_secret = getpass("Owner authorization secret to settle inter-company SRT delivery: ")
+                result = trade.deliver_shipment(
+                    args.sandbox_deliver_intercompany_shipment,
+                    note=args.result,
+                    owner_secret=owner_secret,
+                )
             elif args.sandbox_list_intercompany_returns:
                 result = {"returns": trade.list_returns()}
             elif args.sandbox_create_intercompany_return is not None:
