@@ -1630,14 +1630,13 @@ class EconomySimulatorTests(unittest.TestCase):
         return company, order, delivered, sale
 
     def test_sales_tax_is_assessed_and_collected_from_seller_to_public_treasury(self):
-        self._prepare_priced_market(1000)
         policy = self._create_sales_tax_policy(500)
         self.assertTrue(policy["owner_approved"])
         self.assertEqual(policy["rate_bps"], 500)
         self.assertEqual(policy["rate_percent"], 5.0)
 
         # The sale is created only after the policy event.
-        company, order, delivered, sale = self._complete_priced_sale(0)
+        company, order, delivered, sale = self._complete_priced_sale(1000)
         report = self.economy.report()
         assessment = next(
             item for item in report["sales_tax_assessments"]
@@ -1703,9 +1702,8 @@ class EconomySimulatorTests(unittest.TestCase):
         self.assertEqual(report["sales_tax_collected_minor"], 0)
 
     def test_sales_tax_collection_cannot_overdraw_seller_account(self):
-        self._prepare_priced_market(1000)
         self._create_sales_tax_policy(500)
-        company, order, delivered, sale = self._complete_priced_sale(0)
+        company, order, delivered, sale = self._complete_priced_sale(1000)
         self.economy.open_account(
             "TAX-DRAIN-ACCOUNT",
             "SYSTEM",
