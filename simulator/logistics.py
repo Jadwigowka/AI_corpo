@@ -214,10 +214,14 @@ class LogisticsSimulator:
         entries = []
         for product_id, quantity in sorted(state["stock"].get(warehouse_id, {}).items()):
             product = self.companies._get_product(product_id)
-            reserved = self._reserved_customer_quantity(state, warehouse_id, product_id)
+            customer_reserved = self._reserved_customer_quantity(state, warehouse_id, product_id)
+            transfer_reserved = self._reserved_transfer_quantity(state, warehouse_id, product_id)
+            reserved = customer_reserved + transfer_reserved
             entries.append({
                 "product_id": product_id, "product_name": product["name"],
                 "quantity": quantity, "reserved_quantity": reserved,
+                "customer_reserved_quantity": customer_reserved,
+                "transfer_reserved_quantity": transfer_reserved,
                 "available_quantity": quantity - reserved,
             })
         return {"warehouse": deepcopy(warehouse), "items": entries}
@@ -231,12 +235,16 @@ class LogisticsSimulator:
                 continue
             for product_id, quantity in quantities.items():
                 product = self.companies._get_product(product_id)
-                reserved = self._reserved_customer_quantity(state, warehouse_id, product_id)
+                customer_reserved = self._reserved_customer_quantity(state, warehouse_id, product_id)
+                transfer_reserved = self._reserved_transfer_quantity(state, warehouse_id, product_id)
+                reserved = customer_reserved + transfer_reserved
                 rows.append({
                     "warehouse_id": warehouse_id, "warehouse_name": warehouse["name"],
                     "organization_id": warehouse["organization_id"],
                     "product_id": product_id, "product_name": product["name"],
                     "quantity": quantity, "reserved_quantity": reserved,
+                    "customer_reserved_quantity": customer_reserved,
+                    "transfer_reserved_quantity": transfer_reserved,
                     "available_quantity": quantity - reserved,
                 })
         return sorted(rows, key=lambda row: (row["organization_id"], row["warehouse_name"], row["product_name"]))
@@ -249,6 +257,14 @@ class LogisticsSimulator:
             if reservation["status"] == "RESERVED"
             for allocation in reservation["allocations"]
             if allocation["warehouse_id"] == warehouse_id and allocation["product_id"] == product_id
+        )
+
+    @staticmethod
+    def _reserved_transfer_quantity(state: dict[str, Any], warehouse_id: str, product_id: str) -> int:
+        return sum(
+            item["quantity"] for item in state["transfers"].values()
+            if item["source_warehouse_id"] == warehouse_id
+            and item["product_id"] == product_id and item["status"] == "PREPARING"
         )
 
     def allocate_customer_order(self, order: dict[str, Any]) -> list[dict[str, Any]]:
@@ -267,13 +283,9 @@ class LogisticsSimulator:
         allocations: list[dict[str, Any]] = []
         for warehouse in warehouses:
             on_hand = state["stock"].get(warehouse["warehouse_id"], {}).get(product_id, 0)
-            reserved = self._reserved_customer_quantity(state, warehouse["warehouse_id"], product_id)
-            transfer_reserved = sum(
-                item["quantity"] for item in state["transfers"].values()
-                if item["source_warehouse_id"] == warehouse["warehouse_id"]
-                and item["product_id"] == product_id and item["status"] == "PREPARING"
-            )
-            available = on_hand - reserved - transfer_reserved
+            customer_reserved = self._reserved_customer_quantity(state, warehouse["warehouse_id"], product_id)
+            transfer_reserved = self._reserved_transfer_quantity(state, warehouse["warehouse_id"], product_id)
+            available = on_hand - customer_reserved - transfer_reserved
             if available <= 0:
                 continue
             amount = min(available, remaining)
@@ -315,11 +327,7 @@ class LogisticsSimulator:
         destination_capacity = destination.get("capacity_units")
         if destination_capacity is not None and self._warehouse_occupancy(state, destination_warehouse_id) + quantity > destination_capacity:
             raise SimulationError("Destination warehouse capacity would be exceeded.")
-        transfer_reserved = sum(
-            item["quantity"] for item in state["transfers"].values()
-            if item["source_warehouse_id"] == source_warehouse_id
-            and item["product_id"] == product_id and item["status"] == "PREPARING"
-        )
+        transfer_reserved = self._reserved_transfer_quantity(state, source_warehouse_id, product_id)
         customer_reserved = self._reserved_customer_quantity(state, source_warehouse_id, product_id)
         reserved = transfer_reserved + customer_reserved
         if quantity > available - reserved:
