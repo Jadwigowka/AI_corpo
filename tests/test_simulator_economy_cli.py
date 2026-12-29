@@ -1120,5 +1120,152 @@ class EconomyCliTests(unittest.TestCase):
         self.assertEqual(balances["CUSTOMER-CASH"], 750)
         self.assertEqual(balances["CUSTOMER-DEPOSIT"], 250)
 
+
+    def test_cli_bank_capital_contribution_updates_bank_equity_and_investor_asset(self):
+        owner_secret = "cli-bank-capital-owner-secret-long"
+        code, configure_output = self.run_cli(
+            "--sandbox-configure-owner-auth",
+            owner_passwords=[owner_secret, owner_secret],
+        )
+        self.assertEqual(code, 0, configure_output)
+
+        engine = SimulationEngine(
+            self.root,
+            self.root / "agent_manager_data/simulator/sandbox.sqlite3",
+            sandbox=True,
+        )
+        economy = EconomySimulator(engine)
+        account_specs = (
+            ("PUBLIC-RESERVE-CAPITAL", "SYSTEM", "TREASURY", "ASSET", "DEBIT"),
+            ("BANK-CASH-CAPITAL", "BANK", "BANK-CAPITAL-CLI", "ASSET", "DEBIT"),
+            ("BANK-EQUITY-CAPITAL", "BANK", "BANK-CAPITAL-CLI", "EQUITY", "CREDIT"),
+            ("INVESTOR-CASH-CAPITAL", "ORGANIZATION", "INVESTOR-CAPITAL-ORG", "ASSET", "DEBIT"),
+            ("INVESTOR-BANK-ASSET", "ORGANIZATION", "INVESTOR-CAPITAL-ORG", "ASSET", "DEBIT"),
+            ("CAPITAL-TEST-EQUITY", "SYSTEM", "TREASURY-EQUITY", "EQUITY", "CREDIT"),
+        )
+        for account_id, owner_type, owner_id, account_type, normal_side in account_specs:
+            if account_type == "ASSET":
+                economy.open_account(account_id, owner_type, owner_id, "OWNER")
+            else:
+                engine.record_domain_event(
+                    "economy.account_opened",
+                    {
+                        "account": {
+                            "account_id": account_id,
+                            "owner_type": owner_type,
+                            "owner_id": owner_id,
+                            "currency": "SRT",
+                            "account_type": account_type,
+                            "normal_side": normal_side,
+                            "status": "ACTIVE",
+                            "closed_at": "",
+                        },
+                        "actor_id": "OWNER",
+                    },
+                )
+
+        opening_transaction = {
+            "transaction_id": "TXN-CAPITAL-OPENING-001",
+            "operation_id": "OP-CAPITAL-OPENING-001",
+            "actor_id": "OWNER",
+            "timestamp": "2026-01-01T00:00:00.000000Z",
+            "transaction_type": "INTERNAL_TRANSFER",
+            "status": "POSTED",
+            "reference": "BANK-CAPITAL-CLI-OPENING",
+            "description": "Test-only investor capital funding.",
+            "reverses_transaction_id": "",
+        }
+        opening_entries = [
+            {
+                "entry_id": "ENT-CAPITAL-OPENING-001",
+                "transaction_id": opening_transaction["transaction_id"],
+                "account_id": "PUBLIC-RESERVE-CAPITAL",
+                "side": "DEBIT",
+                "amount_minor": "5000",
+            },
+            {
+                "entry_id": "ENT-CAPITAL-OPENING-002",
+                "transaction_id": opening_transaction["transaction_id"],
+                "account_id": "CAPITAL-TEST-EQUITY",
+                "side": "CREDIT",
+                "amount_minor": "5000",
+            },
+        ]
+        opening_payload = {
+            "transaction": opening_transaction,
+            "entries": opening_entries,
+        }
+        opening_payload["owner_signature"] = economy._sign_owner_payload(
+            "economy.transaction_posted",
+            opening_payload,
+            owner_secret,
+        )
+        engine.record_domain_event(
+            "economy.transaction_posted",
+            opening_payload,
+        )
+        economy = EconomySimulator(engine)
+        economy.transfer(
+            "PUBLIC-RESERVE-CAPITAL",
+            "INVESTOR-CASH-CAPITAL",
+            3000,
+            "OWNER",
+            "OP-FUND-INVESTOR-CAPITAL-CLI-001",
+            "TEST-FUND-INVESTOR-CAPITAL-CLI",
+            owner_secret=owner_secret,
+        )
+
+        code, relation_output = self.run_cli(
+            "--sandbox-economy-open-bank-capital-account",
+            "BANK-CAPITAL-LINK-CLI-001",
+            "BANK-CAPITAL-CLI",
+            "BANK-CASH-CAPITAL",
+            "BANK-EQUITY-CAPITAL",
+            "ORGANIZATION",
+            "INVESTOR-CAPITAL-ORG",
+            "INVESTOR-CASH-CAPITAL",
+            "INVESTOR-BANK-ASSET",
+            "BANK-CAPITAL-CLI-APPROVAL-001",
+            owner_passwords=[owner_secret],
+        )
+        self.assertEqual(code, 0, relation_output)
+        self.assertTrue(json.loads(relation_output)["created"])
+
+        code, contribution_output = self.run_cli(
+            "--sandbox-economy-contribute-bank-capital",
+            "BANK-CAPITAL-LINK-CLI-001",
+            "2000",
+            "CAPITAL-CONTRIBUTION-CLI-001",
+            owner_passwords=[owner_secret],
+        )
+        self.assertEqual(code, 0, contribution_output)
+        contribution = json.loads(contribution_output)
+        self.assertTrue(contribution["paid"])
+        self.assertEqual(contribution["capital_contributed_minor"], 2000)
+
+        code, report_output = self.run_cli("--sandbox-banking-report")
+        self.assertEqual(code, 0, report_output)
+        bank_report = json.loads(report_output)
+        self.assertEqual(bank_report["bank_count"], 1)
+        bank = bank_report["banks"][0]
+        self.assertEqual(bank["bank_id"], "BANK-CAPITAL-CLI")
+        self.assertEqual(bank["equity_minor"], 2000)
+        self.assertEqual(bank["capital_contributed_minor"], 2000)
+        self.assertEqual(bank["investor_capital_assets_minor"], 2000)
+        self.assertEqual(bank["capital_account_count"], 1)
+        self.assertFalse(bank_report["official_world_modified"])
+
+        code, economy_report_output = self.run_cli("--sandbox-economy-report")
+        self.assertEqual(code, 0, economy_report_output)
+        economy_report = json.loads(economy_report_output)
+        balances = {
+            item["account_id"]: item["balance_minor"]
+            for item in economy_report["accounts"]
+        }
+        self.assertEqual(balances["BANK-CASH-CAPITAL"], 2000)
+        self.assertEqual(balances["BANK-EQUITY-CAPITAL"], 2000)
+        self.assertEqual(balances["INVESTOR-CASH-CAPITAL"], 1000)
+        self.assertEqual(balances["INVESTOR-BANK-ASSET"], 2000)
+
 if __name__ == "__main__":
     unittest.main()
