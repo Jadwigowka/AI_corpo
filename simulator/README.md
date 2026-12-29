@@ -287,6 +287,37 @@ python -m simulator --sandbox-list-production-orders
 
 W GUI zakładka **Produkcja** pokazuje rekomendacje i pozwala ustawić progi dla produktu wybranego w zakładce **Produkty i usługi** oraz utworzyć sugerowane zlecenie. Utworzone zlecenie pozostaje w statusie `RESERVED`; rozpoczęcie i ukończenie wymagają osobnych operacji operatora. System nie kupuje materiałów, nie uruchamia produkcji samodzielnie i nie wykonuje płatności.
 
+## Oceny okresowe pracowników — sandbox
+
+Ocena okresowa tworzy migawkę danych pracownika za wskazany, zamknięty okres (`YYYY-MM-DD` – `YYYY-MM-DD`). Migawka jest liczona z dziennika zdarzeń i obejmuje:
+- przydzielone, przesłane, zaakceptowane, zwrócone do poprawy i nieudane zadania;
+- terminowość zaakceptowanych zadań, dla których zapisano termin;
+- zaakceptowane szkolenia i przyrost poziomów zweryfikowanych kompetencji;
+- jawny komunikat o braku automatycznych danych współpracy.
+
+Współpraca jest oceniana przez człowieka i wymaga notatki dowodowej, ponieważ symulator nie zapisuje obecnie zdarzeń współpracy między pracownikami. Każda z czterech ocen — jakość, terminowość, współpraca i rozwój kompetencji — ma skalę 1–5 oraz osobną notatkę o długości 8–1500 znaków. Średnia arytmetyczna jest informacją pomocniczą, nie automatyczną decyzją kadrową.
+
+Cykl oceny:
+1. Operator tworzy szkic dla aktywnego pracownika i dat początkowej/końcowej. Okres nie może wykraczać poza zegar symulacji.
+2. System zapisuje migawkę mierzalnych danych.
+3. Oceniający uzupełnia cztery oceny i dowody.
+4. Właściciel zatwierdza albo odrzuca ocenę. Oceniający nie może zatwierdzić własnej oceny, a decyzje końcowe są ograniczone do `OWNER`.
+5. Odrzuconą ocenę można zastąpić nowym szkicem dla tego samego okresu; jednocześnie może istnieć tylko jedna nieodrzucona ocena danego pracownika za dany okres.
+
+Ocena nie modyfikuje HR, stanowiska, zatrudnienia, wynagrodzeń, statusu runtime, kompetencji ani propozycji awansów. Wynik może być później wykorzystany jako materiał dla osobnej, jawnie zatwierdzanej procedury kadrowej.
+
+CLI:
+\`\`\`bash
+python -m simulator --sandbox-get-performance-evidence ORG_ID EMPLOYEE_ID 2026-01-01 2026-01-31
+python -m simulator --sandbox-create-performance-review ORG_ID EMPLOYEE_ID 2026-01-01 2026-01-31
+python -m simulator --sandbox-list-performance-reviews
+python -m simulator --sandbox-submit-performance-review REVIEW_ID '{"quality":4,"timeliness":5,"collaboration":3,"competency_development":4}' '{"quality":"Evidence note for quality.","timeliness":"Evidence note for timeliness.","collaboration":"Evidence note for collaboration.","competency_development":"Evidence note for skill growth."}' HR
+python -m simulator --sandbox-finalize-performance-review REVIEW_ID ACCEPTED
+python -m simulator --sandbox-finalize-performance-review REVIEW_ID REJECTED
+\`\`\`
+
+W GUI zakładka **Wydajność** udostępnia listę ocen, tworzenie szkiców, podgląd migawki, wprowadzanie ocen i zatwierdzanie. Wszystkie zapisy są ograniczone do lokalnej bazy sandboxa.
+
 ## Wydajność pracy i działów — sandbox
 
 Raport firmy wylicza wskaźniki operacyjne z historii zadań:
