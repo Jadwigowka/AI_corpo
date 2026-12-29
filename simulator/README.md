@@ -520,6 +520,23 @@ Stawka jest w punktach bazowych: 500 = 5%. Rachunek `PUBLIC-TAX` musi być aktyw
 
 To mechanizm sandboxowy, nie obowiązujący system podatkowy państwa symulacji. Oficjalny świat pozostaje wyłączony.
 
+### Wydatki publiczne i budżet ministerstw
+
+W sandboxie można otworzyć rachunek ministerstwa, zasilić go z istniejących środków publicznych, zatwierdzić kontrakt wydatku i wypłacić go po przyjęciu rezultatu:
+
+```bash
+python -m simulator --sandbox-economy-open-account MINISTRY-EDUCATION GOVERNMENT MINISTRY-EDUCATION OWNER
+python -m simulator --sandbox-economy-transfer PUBLIC-TREASURY MINISTRY-EDUCATION 100000 OWNER OP-FUND-EDUCATION-001
+python -m simulator --sandbox-economy-open-account SCHOOL-SUPPLIER ORGANIZATION SCHOOL-SUPPLIER-ORG OWNER
+python -m simulator --sandbox-economy-create-public-expenditure PUB-EXP-001 MINISTRY-EDUCATION SCHOOL-SUPPLIER 25000 EDUCATION 'Classroom equipment' 'Deliver and install the approved equipment at the school.' APPROVAL-EDU-001
+python -m simulator --sandbox-economy-report
+python -m simulator --sandbox-economy-pay-public-expenditure PUB-EXP-001 ACCEPTANCE-EDU-RECEIPT-001
+```
+
+Kontrakt rezerwuje środki, ale ich nie wypłaca. Wypłata wymaga lokalnego sekretu właściciela i referencji odbioru. Anulowanie przed wypłatą zwalnia rezerwację przez `--sandbox-economy-cancel-public-expenditure CONTRACT_ID REASON`. Wydatki używają transakcji `PUBLIC_EXPENDITURE`; beneficjentem może być aktywna organizacja lub agent, a źródłem wyłącznie aktywny rachunek SRT `GOVERNMENT`.
+
+Wszystkie operacje pozostają wyłącznie w `sandbox.sqlite3`; nie tworzą urzędników, nie uruchamiają administracji i nie zmieniają oficjalnego budżetu ani świata.
+
 ### Handel międzyfirmowy za SRT
 
 ```bash
