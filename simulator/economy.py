@@ -1475,6 +1475,8 @@ class EconomySimulator:
                 )
                 if (
                     transaction.get("actor_id") != "OWNER"
+                    or transaction.get("operation_id")
+                    != f"PAYROLL-WITHHOLDING-REVERSAL-{original_transaction_id}"
                     or transaction.get("transaction_type") != "REVERSAL"
                     or transaction.get("status") != "POSTED"
                     or transaction.get("timestamp") != event["occurred_at"]
