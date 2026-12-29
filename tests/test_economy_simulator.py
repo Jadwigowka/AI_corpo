@@ -459,6 +459,19 @@ class EconomySimulatorTests(unittest.TestCase):
                 "OWNER-APPROVAL-001",
             )
         self.assertEqual(self.economy.report()["issuance_requests"][0]["status"], "PROPOSED")
+        self.economy.approve_issuance(
+            "ISSUANCE-REQ-001",
+            self.owner_secret,
+            proposal["owner_approval_phrase"],
+            "OWNER-APPROVAL-001",
+        )
+        with self.assertRaisesRegex(EconomyError, "Owner authorization failed"):
+            self.economy.execute_issuance(
+                "ISSUANCE-REQ-001",
+                "incorrect-owner-secret-value",
+                "EXECUTE APPROVED SRT ISSUANCE ISSUANCE-REQ-001",
+            )
+        self.assertEqual(self.economy.report()["issuance_requests"][0]["status"], "APPROVED")
 
 if __name__ == "__main__":
     unittest.main()
