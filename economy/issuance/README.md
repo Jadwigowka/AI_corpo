@@ -2,15 +2,14 @@
 
 **Status: SANDBOX_WORKFLOW_IMPLEMENTED / OFFICIAL_WORLD_INACTIVE.** Workflow wniosków, lokalnego zatwierdzania i osobnego wykonania działa wyłącznie w sandboxie. Nie ma zatwierdzonych wniosków w repozytorium ani wykonanej emisji w oficjalnym świecie.
 
-Każdy wniosek ma osobny plik i unikalny identyfikator. Wniosek nie tworzy pieniędzy.
+Każdy wniosek ma unikalny identyfikator. Operacyjny sandbox zapisuje wnioski, autoryzacje i wykonania jako append-only zdarzenia w `agent_manager_data/simulator/sandbox.sqlite3`; nie tworzy automatycznie osobnych plików w repozytorium. Wniosek nie tworzy pieniędzy.
 
-Dozwolone statusy:
+Zaimplementowane statusy:
 - PROPOSED — przygotowany, oczekuje na decyzję właściciela;
-- APPROVED — właściciel wyraził zgodę na dokładnie opisane warunki;
-- REJECTED — właściciel odrzucił wniosek;
-- CANCELLED — wniosek wycofany;
-- EXECUTED — emisja została faktycznie wykonana i potwierdzona w księdze;
-- FAILED — wykonanie nie powiodło się.
+- APPROVED — właściciel zatwierdził dokładne warunki;
+- EXECUTED — emisja została faktycznie wykonana i potwierdzona w księdze.
+
+Statusy `REJECTED`, `CANCELLED` i `FAILED` są zaplanowane, ale nie mają jeszcze obsługi w silniku.
 
 **Warunek:** status APPROVED może zostać nadany wyłącznie na podstawie jednoznacznej zgody właściciela symulacji udzielonej dla konkretnego wniosku. Agenci nie mogą zatwierdzać emisji.
 
