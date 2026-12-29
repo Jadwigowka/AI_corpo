@@ -289,6 +289,14 @@ class TransportSimulatorTests(unittest.TestCase):
         order = trade.create_order("BUY-001", "LOG-001", product["product_id"], 5)
         trade.accept_order(order["order_id"])
         trade_shipment = trade.create_shipment(order["order_id"])
+        wrong_route = self.transport.create_route(
+            self.carrier["carrier_id"], "Lodz", "Wroclaw", 220, 2,
+        )
+        with self.assertRaisesRegex(SimulationError, "Route origin must match"):
+            self.transport.create_intercompany_freight_shipment(
+                trade_shipment["shipment_id"], self.carrier["carrier_id"],
+                self.vehicle["vehicle_id"], wrong_route["route_id"],
+            )
         freight = self.transport.create_intercompany_freight_shipment(
             trade_shipment["shipment_id"], self.carrier["carrier_id"],
             self.vehicle["vehicle_id"], self.route["route_id"],
@@ -328,6 +336,14 @@ class TransportSimulatorTests(unittest.TestCase):
         return_route = self.transport.create_route(
             self.carrier["carrier_id"], "Gdansk", "Warsaw", 340, 2,
         )
+        wrong_return_route = self.transport.create_route(
+            self.carrier["carrier_id"], "Warsaw", "Gdansk", 340, 2,
+        )
+        with self.assertRaisesRegex(SimulationError, "Route origin must match"):
+            self.transport.create_intercompany_return_freight_shipment(
+                return_shipment["shipment_id"], self.carrier["carrier_id"],
+                self.vehicle["vehicle_id"], wrong_return_route["route_id"],
+            )
         return_freight = self.transport.create_intercompany_return_freight_shipment(
             return_shipment["shipment_id"], self.carrier["carrier_id"],
             self.vehicle["vehicle_id"], return_route["route_id"],
