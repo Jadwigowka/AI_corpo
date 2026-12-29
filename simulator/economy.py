@@ -2894,7 +2894,7 @@ class EconomySimulator:
             "idempotent_replay": False,
             "transaction_id": reversal_id,
             "original_transaction_id": transaction_id,
-            "amount_minor": sum(item["amount_minor"] for item in original_entries),
+            "amount_minor": sum(int(item["amount_minor"]) for item in original_entries),
             "timestamp": timestamp,
             "official_world_modified": False,
         }
