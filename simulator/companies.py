@@ -1894,6 +1894,8 @@ class CompanySimulator:
                 )
                 recommendations.append({
                     **target,
+                    "target_role": target["role"],
+                    "target_department": target["department"],
                     "employee_id": employee_id,
                     "display_name": (
                         person.get("attributes", {}).get("display_name")
