@@ -3859,7 +3859,11 @@ class CompanySimulator:
         from .economy import EconomySimulator
 
         reward_contract = EconomySimulator(self.engine).get_development_reward_contract(work_item_id)
-        if reward_contract is not None and assignee_id != reward_contract["agent_id"]:
+        if (
+            reward_contract is not None
+            and reward_contract["status"] != "CANCELLED"
+            and assignee_id != reward_contract["agent_id"]
+        ):
             raise SimulationError("A reward-contracted work item cannot be reassigned to another agent.")
         organization_id = item["organization_id"]
         employment = self.engine.state["entities"].get(
@@ -3985,7 +3989,7 @@ class CompanySimulator:
 
             economy = EconomySimulator(self.engine)
             reward_contract = economy.get_development_reward_contract(work_item_id)
-            if reward_contract is not None:
+            if reward_contract is not None and reward_contract["status"] != "CANCELLED":
                 if reviewer_id != "OWNER":
                     raise SimulationError("Only OWNER may accept a work item with a development reward contract.")
                 try:
