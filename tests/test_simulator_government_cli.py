@@ -10,6 +10,8 @@ from unittest.mock import patch
 
 from simulator.__main__ import main
 from simulator.engine import SimulationEngine
+from simulator.government import GovernmentSimulator
+from simulator.legislation import LegislationSimulator
 from simulator.parliament import ParliamentSimulator
 from simulator.politics import PoliticsSimulator
 
@@ -283,6 +285,147 @@ class GovernmentCliTests(unittest.TestCase):
         for token in tokens.values():
             self.assertNotIn(token, final_report_output)
         self.assertNotIn(owner_secret, final_report_output)
+
+
+
+    def test_cli_minister_proposes_law_based_directive_and_owner_approves_it(self):
+        owner_secret = "cli-government-ministry-owner-secret-long-enough"
+        code, configure = self.run_cli(
+            "--sandbox-configure-owner-auth",
+            passwords=[owner_secret, owner_secret],
+        )
+        self.assertEqual(code, 0, configure)
+        tokens = self._prepare_parliament(owner_secret)
+
+        engine = SimulationEngine(self.root, self.database, sandbox=True)
+        parliament = ParliamentSimulator(engine)
+        parliament.introduce_bill(
+            "PARLIAMENT-CLI-GOV",
+            "BILL-MINISTRY-ADMIN",
+            "Public administration mandate act",
+            "This act establishes lawful responsibilities for ministerial administration, "
+            "transparent directives, documented service targets, public reporting and review.",
+            "PUBLIC_ADMINISTRATION",
+            tokens["C-A1"],
+        )
+        opening = engine.simulation_time
+        closing = opening + __import__("datetime").timedelta(hours=1)
+        parliament.open_bill_vote(
+            "BILL-MINISTRY-ADMIN",
+            opening.isoformat(),
+            closing.isoformat(),
+            10000,
+            5000,
+            owner_secret,
+        )
+        for member_id in tokens:
+            parliament.cast_bill_vote(
+                "BILL-MINISTRY-ADMIN",
+                tokens[member_id],
+                "FOR",
+            )
+        engine.advance_time(hours=2)
+        parliament.close_bill_vote("BILL-MINISTRY-ADMIN", owner_secret)
+        parliament.certify_bill_vote("BILL-MINISTRY-ADMIN", owner_secret)
+        law = LegislationSimulator(engine).promulgate_bill(
+            "BILL-MINISTRY-ADMIN",
+            "LAW-MINISTRY-ADMIN",
+            "PUBLIC_ADMINISTRATION",
+            "GAZETTE-MINISTRY-ADMIN",
+            engine.simulation_time.isoformat(),
+            owner_secret,
+        )
+        self.assertEqual(law["status"], "ACTIVE")
+
+        government = GovernmentSimulator(engine)
+        government.propose_government(
+            "GOV-CLI-MINISTRY",
+            "PARLIAMENT-CLI-GOV",
+            "C-A1",
+            [
+                {"portfolio": "FINANCE", "member_id": "C-A2"},
+                {"portfolio": "JUSTICE", "member_id": "C-B1"},
+            ],
+            "GOV-CLI-MINISTRY-APPROVAL",
+            owner_secret,
+        )
+        vote_open = engine.simulation_time
+        vote_close = vote_open + __import__("datetime").timedelta(days=1)
+        government.open_confidence_vote(
+            "GOV-CLI-MINISTRY",
+            vote_open.isoformat(),
+            vote_close.isoformat(),
+            5000,
+            5001,
+            owner_secret,
+        )
+        for member_id, choice in (
+            ("C-A1", "FOR"),
+            ("C-A2", "FOR"),
+            ("C-B1", "AGAINST"),
+            ("C-B2", "ABSTAIN"),
+        ):
+            government.cast_confidence_vote(
+                "GOV-CLI-MINISTRY",
+                tokens[member_id],
+                choice,
+            )
+        engine.advance_time(days=1)
+        government.close_confidence_vote("GOV-CLI-MINISTRY", owner_secret)
+        government.certify_confidence_vote("GOV-CLI-MINISTRY", owner_secret)
+
+        code, ministries_output = self.run_cli(
+            "--sandbox-government-ministries",
+            "GOV-CLI-MINISTRY",
+        )
+        self.assertEqual(code, 0, ministries_output)
+        ministries = json.loads(ministries_output)
+        finance = next(
+            item for item in ministries["ministries"]
+            if item["portfolio"] == "FINANCE"
+        )
+        self.assertEqual(finance["minister_id"], "C-A2")
+
+        code, proposal_output = self.run_cli(
+            "--sandbox-government-propose-ministry-directive",
+            "GOV-CLI-MINISTRY",
+            "FINANCE",
+            "DIRECTIVE-CLI-FINANCE-001",
+            "Quarterly public budget review",
+            "Prepare a quarterly report of approved budgets and explain variances against the enacted legal and budget framework.",
+            "Government treasury",
+            "LAW-MINISTRY-ADMIN",
+            "FINANCE-REQUEST-CLI-001",
+            passwords=[tokens["C-A2"]],
+        )
+        self.assertEqual(code, 0, proposal_output)
+        proposal = json.loads(proposal_output)
+        self.assertEqual(proposal["status"], "PROPOSED")
+        self.assertTrue(proposal["owner_approval_required"])
+        self.assertFalse(proposal["agent_assignment_created"])
+
+        code, approval_output = self.run_cli(
+            "--sandbox-government-approve-ministry-directive",
+            "DIRECTIVE-CLI-FINANCE-001",
+            "OWNER-FINANCE-DIRECTIVE-001",
+            passwords=[owner_secret],
+        )
+        self.assertEqual(code, 0, approval_output)
+        approved = json.loads(approval_output)
+        self.assertEqual(approved["status"], "APPROVED_AWAITING_AGENT_ASSIGNMENT")
+        self.assertFalse(approved["agent_assignment_created"])
+        self.assertFalse(approved["financial_operation_created"])
+
+        code, read_output = self.run_cli(
+            "--sandbox-government-ministry-directive",
+            "DIRECTIVE-CLI-FINANCE-001",
+        )
+        self.assertEqual(code, 0, read_output)
+        directive = json.loads(read_output)
+        self.assertEqual(directive["legal_basis_law_id"], "LAW-MINISTRY-ADMIN")
+        self.assertEqual(directive["status"], "APPROVED_AWAITING_AGENT_ASSIGNMENT")
+        self.assertNotIn(owner_secret, read_output)
+        self.assertNotIn(tokens["C-A2"], read_output)
 
 
 if __name__ == "__main__":
