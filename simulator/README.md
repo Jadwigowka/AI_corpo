@@ -506,6 +506,20 @@ python -m simulator --sandbox-economy-execute-issuance REQ-001 'EXECUTE APPROVED
 
 Wniosek i zatwierdzenie nie zmieniają salda. Emisja następuje dopiero po osobnym wykonaniu. Polecenia zatwierdzenia, inicjalizacji rachunku obiegu i wykonania pytają interaktywnie o sekret właściciela.
 
+### Podatek od sprzedaży
+
+Ustawienie stawki i pobór podatku:
+
+```bash
+python -m simulator --sandbox-economy-set-sales-tax-policy SALES-TAX-001 500 PUBLIC-TAX ACCOUNTING-APPROVAL-001
+python -m simulator --sandbox-economy-report
+python -m simulator --sandbox-economy-collect-sales-tax SALE_EVENT_ID
+```
+
+Stawka jest w punktach bazowych: 500 = 5%. Rachunek `PUBLIC-TAX` musi być aktywnym rachunkiem `GOVERNMENT` w SRT. Polityka zaczyna działać od kolejnych sprzedaży; nie opodatkowuje transakcji historycznych. Podatek jest liczony od wartości brutto sprzedaży, zaokrąglany w dół do najmniejszego nominału SRT i widoczny jako `DUE`. Pobór wymaga hasła właściciela i zapisuje osobny wpis `TAX`.
+
+To mechanizm sandboxowy, nie obowiązujący system podatkowy państwa symulacji. Oficjalny świat pozostaje wyłączony.
+
 ### Handel międzyfirmowy za SRT
 
 ```bash
