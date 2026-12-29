@@ -2891,7 +2891,7 @@ class EconomySimulator:
                 "acceptance_reference": contract["acceptance_reference"],
             }
         if contract["status"] != "APPROVED":
-            raise EconomyError("Only an approved public expenditure contract can be paid.")
+            raise EconomyError("Only an approved unpaid public expenditure contract can be paid.")
 
         account_index = {item["account_id"]: item for item in accounts}
         budget = account_index.get(contract["budget_account_id"])
