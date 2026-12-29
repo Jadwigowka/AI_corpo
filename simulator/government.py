@@ -161,8 +161,25 @@ class GovernmentSimulator:
     def _load_state(self) -> dict[str, Any]:
         parliaments = self.parliament._load_state()["parliaments"]
         state: dict[str, Any] = {"governments": {}}
+        formed_parliaments: set[str] = set()
+        issued_tokens: dict[str, dict[str, str]] = {}
         for event in self.engine.state["domain_events"]:
             kind, payload = event["event_type"], event["payload"]
+            if kind == "politics.parliament_created":
+                source = payload.get("parliament")
+                if isinstance(source, dict) and isinstance(source.get("parliament_id"), str):
+                    formed_parliaments.add(source["parliament_id"])
+                    issued_tokens.setdefault(source["parliament_id"], {})
+            elif kind == "politics.parliament_member_token_issued":
+                parliament_id = payload.get("parliament_id")
+                token_hash = payload.get("member_token_hash")
+                member_id = payload.get("member_id")
+                if (
+                    parliament_id in issued_tokens
+                    and isinstance(token_hash, str)
+                    and isinstance(member_id, str)
+                ):
+                    issued_tokens[parliament_id][token_hash] = member_id
             if kind in _OWNER_EVENTS:
                 self._verify_event(kind, payload)
 
@@ -175,8 +192,10 @@ class GovernmentSimulator:
                     raise GovernmentError(f"Government already exists: {government_id}.")
                 parliament_id = _identifier(source.get("parliament_id"), "parliament_id")
                 parliament = parliaments.get(parliament_id)
-                if parliament is None:
-                    raise GovernmentError("Government references an unknown parliament.")
+                if parliament is None or parliament_id not in formed_parliaments:
+                    raise GovernmentError("Government references a parliament that had not yet been formed.")
+                if parse_datetime(parliament["created_at"]) > parse_datetime(event["occurred_at"]):
+                    raise GovernmentError("Government cannot be proposed before parliament formation.")
                 self._active_term(parliament, event["occurred_at"])
                 for current in state["governments"].values():
                     if current["parliament_id"] != parliament_id:
@@ -249,7 +268,7 @@ class GovernmentSimulator:
                 parliament = parliaments[government["parliament_id"]]
                 vote = government["confidence_vote"]
                 token_hash = payload.get("member_token_hash")
-                member_id = parliament["member_token_hashes"].get(token_hash)
+                member_id = issued_tokens.get(government["parliament_id"], {}).get(token_hash)
                 if member_id is None or member_id != payload.get("member_id") or member_id not in vote["member_snapshot"]:
                     raise GovernmentError("Confidence ballot does not contain a valid elected-member credential.")
                 if member_id in vote["votes"]:
