@@ -1,0 +1,286 @@
+from __future__ import annotations
+
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+from simulator.economy import EconomyError, EconomySimulator
+from simulator.engine import SimulationEngine, SimulationError
+from simulator.payroll import PayrollSimulator
+from simulator.store import utc_iso
+
+
+class PayrollSimulatorTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.root = Path(self.temp.name)
+        (self.root / "core").mkdir()
+        (self.root / "core/WORLD_CONFIG.json").write_text(json.dumps({
+            "world_id": "AI-SOCIETY-PAYROLL-TEST",
+            "name": "Payroll Test World",
+            "runtime_status": "STOPPED",
+            "simulation_time": "2026-01-15T12:00:00Z",
+        }), encoding="utf-8")
+        self.engine = SimulationEngine(
+            self.root, self.root / "sandbox/payroll.sqlite3", sandbox=True,
+        )
+        self.economy = EconomySimulator(self.engine)
+        self.owner_secret = "payroll-tests-owner-secret-long-enough"
+        self.economy.configure_owner_auth(self.owner_secret, self.owner_secret)
+        self.engine.create_entity("org-ACME-001", "organization", {
+            "organization_id": "ACME-001",
+            "name": "Acme",
+            "type": "CORPORATION",
+            "status": "EXISTING",
+        }, status="EXISTING")
+        self._employee("AGENT-001", "Programmer", "Technical")
+        self._employee("AGENT-002", "HR Manager", "HR")
+        self.economy.open_account(
+            "ACME-PAYROLL", "ORGANIZATION", "ACME-001", "OWNER",
+        )
+        self.economy.open_account(
+            "OPENING-EQUITY", "SYSTEM", "OPENING-EQUITY", "OWNER", "EQUITY",
+        )
+        self._fund_employer(5000)
+        self.payroll = PayrollSimulator(self.engine)
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def _employee(self, employee_id, role, department, status="active_working_assignment"):
+        self.engine.create_entity(
+            f"employment-ACME-001-{employee_id}",
+            "employment",
+            {
+                "employee_id": employee_id,
+                "role": role,
+                "department": department,
+                "employment_status": status,
+            },
+            status=status,
+        )
+
+    def _fund_employer(self, amount_minor):
+        transaction = {
+            "transaction_id": "TXN-OPENING-0001",
+            "operation_id": "OP-OPENING-PAYROLL-0001",
+            "actor_id": "OWNER",
+            "timestamp": "2026-01-15T12:00:00.000000Z",
+            "transaction_type": "INTERNAL_TRANSFER",
+            "status": "POSTED",
+            "reference": "TEST-OPENING-CAPITAL",
+            "description": "Test-only payroll opening balance.",
+            "reverses_transaction_id": "",
+        }
+        entries = [
+            {
+                "entry_id": "ENT-OPENING-0001",
+                "transaction_id": transaction["transaction_id"],
+                "account_id": "ACME-PAYROLL",
+                "side": "DEBIT",
+                "amount_minor": str(amount_minor),
+            },
+            {
+                "entry_id": "ENT-OPENING-0002",
+                "transaction_id": transaction["transaction_id"],
+                "account_id": "OPENING-EQUITY",
+                "side": "CREDIT",
+                "amount_minor": str(amount_minor),
+            },
+        ]
+        payload = {"transaction": transaction, "entries": entries}
+        payload["owner_signature"] = self.economy._sign_owner_payload(
+            "economy.transaction_posted", payload, self.owner_secret,
+        )
+        self.engine.record_domain_event("economy.transaction_posted", payload)
+
+    def _set_standard_salaries(self):
+        self.payroll.set_salary(
+            "ACME-001", "AGENT-001", 1250, "2026-01",
+            "OWNER-APPROVAL-SALARY-001", self.owner_secret,
+        )
+        self.payroll.set_salary(
+            "ACME-001", "AGENT-002", 1750, "2026-01",
+            "OWNER-APPROVAL-SALARY-002", self.owner_secret,
+        )
+
+    def test_preview_is_read_only_and_reports_missing_salary(self):
+        before = self.engine.store.count()
+        preview = self.payroll.preview("ACME-001", "2026-01", "ACME-PAYROLL")
+        self.assertTrue(preview["read_only"])
+        self.assertFalse(preview["ready"])
+        self.assertEqual(preview["employees_missing_salary"], ["AGENT-001", "AGENT-002"])
+        self.assertEqual(preview["total_due_minor"], 0)
+        self.assertEqual(self.engine.store.count(), before)
+
+    def test_owner_approved_salary_policy_and_successful_idempotent_batch(self):
+        self._set_standard_salaries()
+        preview = self.payroll.preview("ACME-001", "2026-01", "ACME-PAYROLL")
+        self.assertTrue(preview["ready"])
+        self.assertEqual(preview["total_due_minor"], 3000)
+        self.assertEqual(preview["remaining_payable_minor"], 3000)
+
+        result = self.payroll.run(
+            "ACME-001", "2026-01", "ACME-PAYROLL", self.owner_secret,
+        )
+        self.assertTrue(result["paid"])
+        self.assertEqual(result["employee_count"], 2)
+        self.assertEqual(result["total_paid_minor"], 3000)
+        payroll_transactions = [
+            item for item in self.economy._load_snapshot()[1]
+            if item["transaction_type"] == "PAYROLL"
+        ]
+        self.assertEqual(len(payroll_transactions), 2)
+        self.assertEqual(
+            sum(item["balance_minor"] for item in self.economy.report()["accounts"]
+                if item["owner_type"] == "AGENT"),
+            3000,
+        )
+        report = self.payroll.report()
+        self.assertEqual(report["completed_batch_count"], 1)
+        self.assertEqual(report["total_payroll_paid_minor"], 3000)
+        self.assertEqual(
+            self.payroll.preview("ACME-001", "2026-01", "ACME-PAYROLL")["already_paid_minor"],
+            3000,
+        )
+        with self.assertRaisesRegex(SimulationError, "already completed"):
+            self.payroll.run(
+                "ACME-001", "2026-01", "ACME-PAYROLL", self.owner_secret,
+            )
+
+    def test_insufficient_funds_block_the_entire_batch_before_any_payout(self):
+        self.payroll.set_salary(
+            "ACME-001", "AGENT-001", 3500, "2026-01",
+            "OWNER-APPROVAL-INSUFFICIENT-001", self.owner_secret,
+        )
+        self.payroll.set_salary(
+            "ACME-001", "AGENT-002", 3000, "2026-01",
+            "OWNER-APPROVAL-INSUFFICIENT-002", self.owner_secret,
+        )
+        preview = self.payroll.preview("ACME-001", "2026-01", "ACME-PAYROLL")
+        self.assertFalse(preview["ready"])
+        self.assertFalse(preview["funds_sufficient"])
+        with self.assertRaisesRegex(SimulationError, "Insufficient available funds"):
+            self.payroll.run(
+                "ACME-001", "2026-01", "ACME-PAYROLL", self.owner_secret,
+            )
+        report = self.economy.report()
+        self.assertFalse(any(item["owner_type"] == "AGENT" for item in report["accounts"]))
+        self.assertEqual(report["transaction_count"], 1)
+
+    def test_salary_effective_month_and_authorization_are_enforced(self):
+        self._employee("AGENT-003", "Analyst", "Finance", status="accepted_pending_start")
+        with self.assertRaisesRegex(SimulationError, "not an active employee"):
+            self.payroll.set_salary(
+                "ACME-001", "AGENT-003", 1000, "2026-01",
+                "OWNER-APPROVAL-SALARY-003", self.owner_secret,
+            )
+        with self.assertRaisesRegex(EconomyError, "Owner authorization failed"):
+            self.payroll.set_salary(
+                "ACME-001", "AGENT-001", 1000, "2026-01",
+                "OWNER-APPROVAL-SALARY-001", "wrong-owner-secret",
+            )
+        self.payroll.set_salary(
+            "ACME-001", "AGENT-001", 1000, "2026-02",
+            "OWNER-APPROVAL-SALARY-004", self.owner_secret,
+        )
+        january = self.payroll.preview("ACME-001", "2026-01", "ACME-PAYROLL")
+        february = self.payroll.preview("ACME-001", "2026-02", "ACME-PAYROLL")
+        self.assertIn("AGENT-001", january["employees_missing_salary"])
+        self.assertNotIn("AGENT-001", february["employees_missing_salary"])
+        with self.assertRaisesRegex(SimulationError, "already exists"):
+            self.payroll.set_salary(
+                "ACME-001", "AGENT-001", 1200, "2026-02",
+                "OWNER-APPROVAL-SALARY-DUPLICATE", self.owner_secret,
+            )
+
+    def test_partial_batch_can_be_resumed_without_double_payment(self):
+        self._set_standard_salaries()
+        original_transfer = self.payroll.economy.transfer
+        calls = {"count": 0}
+
+        def fail_second_transfer(*args, **kwargs):
+            calls["count"] += 1
+            if calls["count"] == 2:
+                raise SimulationError("simulated interruption after first salary")
+            return original_transfer(*args, **kwargs)
+
+        self.payroll.economy.transfer = fail_second_transfer
+        with self.assertRaisesRegex(SimulationError, "simulated interruption"):
+            self.payroll.run(
+                "ACME-001", "2026-01", "ACME-PAYROLL", self.owner_secret,
+            )
+
+        partial = self.payroll.preview("ACME-001", "2026-01", "ACME-PAYROLL")
+        self.assertEqual(partial["already_paid_minor"], 1250)
+        self.assertEqual(partial["remaining_payable_minor"], 1750)
+        self.assertFalse(partial["batch_already_completed"])
+
+        self.payroll.economy.transfer = original_transfer
+        resumed = self.payroll.run(
+            "ACME-001", "2026-01", "ACME-PAYROLL", self.owner_secret,
+        )
+        self.assertEqual(resumed["total_paid_minor"], 3000)
+        self.assertTrue(resumed["payments"][0]["idempotent_replay"])
+        self.assertFalse(resumed["payments"][1]["idempotent_replay"])
+        self.assertEqual(self.economy.report()["transaction_count"], 3)
+        self.assertEqual(self.payroll.report()["completed_batch_count"], 1)
+
+        replay = SimulationEngine(
+            self.root, self.root / "sandbox/payroll.sqlite3", sandbox=True,
+        )
+        replay_report = PayrollSimulator(replay).report()
+        self.assertEqual(replay_report["completed_batch_count"], 1)
+        self.assertEqual(replay_report["total_payroll_paid_minor"], 3000)
+
+    def test_ledger_replay_rejects_payroll_from_non_organization_asset(self):
+        self.economy.open_account(
+            "BAD-PAYROLL-DEST", "AGENT", "AGENT-001", "OWNER",
+        )
+        timestamp = utc_iso(self.engine.simulation_time)
+        transaction = {
+            "transaction_id": "TXN-BAD-PAYROLL-001",
+            "operation_id": "PAYROLL-BAD-OPERATION-001",
+            "actor_id": "OWNER",
+            "timestamp": timestamp,
+            "transaction_type": "PAYROLL",
+            "status": "POSTED",
+            "reference": "PAYROLL-ACME-001-2026-01",
+            "description": "Malformed payroll payment.",
+            "reverses_transaction_id": "",
+        }
+        entries = [
+            {
+                "entry_id": "ENT-BAD-PAYROLL-001",
+                "transaction_id": transaction["transaction_id"],
+                "account_id": "OPENING-EQUITY",
+                "side": "CREDIT",
+                "amount_minor": "100",
+            },
+            {
+                "entry_id": "ENT-BAD-PAYROLL-002",
+                "transaction_id": transaction["transaction_id"],
+                "account_id": "BAD-PAYROLL-DEST",
+                "side": "DEBIT",
+                "amount_minor": "100",
+            },
+        ]
+        payload = {"transaction": transaction, "entries": entries}
+        payload["owner_signature"] = self.economy._sign_owner_payload(
+            "economy.transaction_posted", payload, self.owner_secret,
+        )
+        self.engine.record_domain_event(
+            "economy.transaction_posted", payload, occurred_at=timestamp,
+        )
+        with self.assertRaisesRegex(EconomyError, "active SRT asset accounts"):
+            self.economy._load_snapshot()
+
+    def test_payroll_is_not_available_on_the_official_world_engine(self):
+        official = SimulationEngine(self.root, self.root / "official.sqlite3", sandbox=False)
+        with self.assertRaisesRegex(SimulationError, "isolated sandbox"):
+            PayrollSimulator(official)
+
+
+if __name__ == "__main__":
+    unittest.main()

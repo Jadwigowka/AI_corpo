@@ -39,9 +39,11 @@ class IntegratedWorldReportCliTests(unittest.TestCase):
         self.assertEqual(report["mode"], "SANDBOX")
         self.assertEqual(
             set(report["domains"]),
-            {"companies", "economy", "politics", "parliament", "government", "legislation"},
+            {"companies", "economy", "politics", "parliament", "government", "legislation", "payroll"},
         )
         self.assertFalse(report["official_world_modified"])
+        self.assertEqual(report["domains"]["payroll"]["salary_policy_count"], 0)
+        self.assertEqual(report["domains"]["payroll"]["completed_batch_count"], 0)
         self.assertTrue(
             (self.root / "agent_manager_data/simulator/sandbox.sqlite3").is_file()
         )
