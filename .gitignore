@@ -5,3 +5,6 @@
 agent_manager_data/
 __pycache__/
 *.py[cod]
+
+# Runtime-generated shared-memory proposals (unapproved)
+agent_manager_data/
