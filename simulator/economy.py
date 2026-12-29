@@ -1593,6 +1593,28 @@ class EconomySimulator:
                 raise EconomyError("A customer deposit asset account cannot back more than one bank deposit account.")
             linked_customer_deposit_accounts.add(deposit["customer_deposit_asset_account_id"])
 
+        linked_deposit_assets = {
+            deposit["customer_deposit_asset_account_id"]
+            for deposit in bank_deposit_accounts.values()
+        }
+        linked_deposit_liabilities = {
+            deposit["bank_deposit_liability_account_id"]
+            for deposit in bank_deposit_accounts.values()
+        }
+        transaction_types = {
+            transaction["transaction_id"]: transaction["transaction_type"]
+            for transaction in transactions
+        }
+        for entry in entries:
+            if (
+                entry["account_id"] in linked_deposit_assets | linked_deposit_liabilities
+                and transaction_types.get(entry["transaction_id"])
+                not in {"BANK_DEPOSIT", "BANK_WITHDRAWAL"}
+            ):
+                raise EconomyError(
+                    "Linked bank deposit asset and liability accounts can be changed only by signed bank deposit/withdrawal events."
+                )
+
         for policy_id, policy in sales_tax_policies.items():
             tax_account = account_index.get(policy["government_account_id"])
             if tax_account is None or (
