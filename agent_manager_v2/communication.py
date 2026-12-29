@@ -451,6 +451,17 @@ class CommunicationService:
         status_index = self._status_index()
         return [self._with_status(item, status_index) for item in messages]
 
+    def admin_inbox(self, agent_id: str) -> list[dict[str, Any]]:
+        """Read a mailbox for the privileged GUI without impersonating delivery."""
+        if not isinstance(agent_id, str) or agent_id not in self.agents:
+            raise CommunicationError("Unknown recipient ID.")
+        status_index = self._status_index()
+        return [
+            self._with_status(item, status_index)
+            for item in self._messages().values()
+            if agent_id in item["recipient_ids"]
+        ]
+
     def sent(self, agent_id: str) -> list[dict[str, Any]]:
         if not isinstance(agent_id, str) or agent_id not in self.agents:
             raise CommunicationError("Unknown sender ID.")
