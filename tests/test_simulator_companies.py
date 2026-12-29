@@ -1360,6 +1360,10 @@ class CompanySimulatorTests(unittest.TestCase):
             self.company.review_promotion_proposal(
                 proposal["proposal_id"], "APPROVED", reviewer_id="AGENT-001",
             )
+        with self.assertRaisesRegex(SimulationError, "Only OWNER"):
+            self.company.review_promotion_proposal(
+                proposal["proposal_id"], "APPROVED", reviewer_id="AGENT-002",
+            )
         reviewed = self.company.review_promotion_proposal(
             proposal["proposal_id"], "APPROVED", reviewer_id="OWNER",
             feedback="Career criteria and performance evidence reviewed.",
