@@ -219,6 +219,16 @@ class CompanySimulationWindow:
         ttk.Button(toolbar, text="Akceptuj wynik", command=self.accept_work_item).pack(side="left", padx=4)
         ttk.Button(toolbar, text="Poproś o poprawę", command=self.request_work_item_changes).pack(side="left", padx=4)
         ttk.Button(toolbar, text="Anuluj", command=self.cancel_work_item).pack(side="left", padx=4)
+        collaboration_toolbar = ttk.Frame(work_tab)
+        collaboration_toolbar.pack(fill="x", pady=(0, 6))
+        ttk.Button(
+            collaboration_toolbar, text="Zapisz współpracę",
+            command=self.record_work_item_collaboration,
+        ).pack(side="left", padx=(0, 4))
+        ttk.Button(
+            collaboration_toolbar, text="Historia współpracy",
+            command=self.show_work_item_collaboration,
+        ).pack(side="left", padx=4)
 
         self.work_tree = ttk.Treeview(
             work_tab,
@@ -2901,6 +2911,82 @@ class CompanySimulationWindow:
         except SimulationError as exc:
             messagebox.showerror("Nie wygenerowano rekomendacji", str(exc), parent=self.window)
 
+    def record_work_item_collaboration(self) -> None:
+        work_item_id = self._selected_work_item_id()
+        if not work_item_id:
+            messagebox.showwarning(
+                "Wybór zadania", "Najpierw wybierz zadanie firmowe.",
+                parent=self.window,
+            )
+            return
+        event_type = simpledialog.askstring(
+            "Rodzaj współpracy",
+            "Typ: HANDOFF, HELP_REQUEST, HELP_RESPONSE, PEER_REVIEW lub JOINT_CONTRIBUTION:",
+            parent=self.window,
+        )
+        if not event_type:
+            return
+        actor_id = simpledialog.askstring(
+            "Współpraca", "ID pracownika wykonującego działanie:", parent=self.window,
+        )
+        if not actor_id:
+            return
+        other_id = simpledialog.askstring(
+            "Współpraca", "ID drugiego aktywnego pracownika tej samej firmy:",
+            parent=self.window,
+        )
+        if not other_id:
+            return
+        evidence = simpledialog.askstring(
+            "Dowód współpracy", "Opis zdarzenia (8–1500 znaków):",
+            parent=self.window,
+        )
+        if evidence is None:
+            return
+        try:
+            event = self.company.record_employee_collaboration_event(
+                work_item_id, event_type, actor_id, other_id, evidence,
+            )
+            self.refresh()
+            messagebox.showinfo(
+                "Zdarzenie zapisane",
+                f'{event["event_type"]}: {event["actor_employee_id"]} ↔ '
+                f'{event["other_employee_id"]}. Zapis dokumentuje współpracę; '
+                "nie zmienia przydziału ani statusu zadania.",
+                parent=self.window,
+            )
+        except SimulationError as exc:
+            messagebox.showerror("Nie zapisano współpracy", str(exc), parent=self.window)
+
+    def show_work_item_collaboration(self) -> None:
+        work_item_id = self._selected_work_item_id()
+        if not work_item_id:
+            messagebox.showwarning(
+                "Wybór zadania", "Najpierw wybierz zadanie firmowe.",
+                parent=self.window,
+            )
+            return
+        events = self.company.list_employee_collaboration_events(
+            work_item_id=work_item_id,
+        )
+        if not events:
+            messagebox.showinfo(
+                "Historia współpracy", "Brak udokumentowanych zdarzeń dla tego zadania.",
+                parent=self.window,
+            )
+            return
+        lines = [
+            f'{event["created_at"]} | {event["event_type"]} | '
+            f'{event["actor_employee_id"]} -> {event["other_employee_id"]} | '
+            f'{event["evidence"]}'
+            for event in events
+        ]
+        messagebox.showinfo(
+            "Historia współpracy",
+            "\n\n".join(lines),
+            parent=self.window,
+        )
+
     def _selected_performance_review_id(self) -> str | None:
         selection = self.performance_review_tree.selection()
         return selection[0] if selection else None
@@ -2934,8 +3020,8 @@ class CompanySimulationWindow:
             self.refresh()
             messagebox.showinfo(
                 "Ocena utworzona",
-                f'Zapisano szkic {review["review_id"]}. Dane zadań i kompetencji zostały '
-                "zapisane jako migawka; współpraca wymaga udokumentowanej oceny człowieka.",
+                f'Zapisano szkic {review["review_id"]}. Migawka obejmuje zadania, kompetencje '
+                "oraz zarejestrowane zdarzenia współpracy; ocena kategorii nadal wymaga człowieka.",
                 parent=self.window,
             )
         except SimulationError as exc:
