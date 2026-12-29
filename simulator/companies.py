@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import uuid
+from datetime import date
 from collections import Counter, defaultdict
 from copy import deepcopy
 from typing import Any
@@ -40,6 +41,8 @@ class CompanySimulator:
             "work_items": {},
             "employee_skill_profiles": {},
             "employee_trainings": {},
+            "position_career_requirements": {},
+            "promotion_proposals": {},
             "daily_cycles": [],
         }
         for event in self.engine.state["domain_events"]:
@@ -342,6 +345,25 @@ class CompanySimulator:
                         "status": training["status"],
                         "at": event["occurred_at"],
                         "actor_id": payload.get("actor_id", payload.get("reviewer_id", "SYSTEM")),
+                    })
+            elif event_type == "company.position_career_requirements_set":
+                policy = deepcopy(payload["policy"])
+                state["position_career_requirements"][policy["position_entity_id"]] = policy
+            elif event_type == "company.promotion_proposal_created":
+                proposal = deepcopy(payload["proposal"])
+                state["promotion_proposals"][proposal["proposal_id"]] = proposal
+            elif event_type == "company.promotion_proposal_reviewed":
+                proposal = state["promotion_proposals"].get(payload["proposal_id"])
+                if proposal is not None:
+                    proposal["status"] = payload["status"]
+                    proposal["reviewer_id"] = payload["reviewer_id"]
+                    proposal["review_feedback"] = payload.get("feedback", "")
+                    proposal["reviewed_at"] = event["occurred_at"]
+                    proposal["updated_at"] = event["occurred_at"]
+                    proposal.setdefault("history", []).append({
+                        "status": payload["status"],
+                        "at": event["occurred_at"],
+                        "actor_id": payload["reviewer_id"],
                     })
             elif event_type == "company.work_item_required_skills_set":
                 item = state["work_items"].get(payload["work_item_id"])
@@ -1540,6 +1562,509 @@ class CompanySimulator:
         return sorted(
             results, key=lambda profile: (profile["organization_id"], profile["employee_id"]),
         )
+
+    def _position_entity_and_organization(
+        self, position_entity_id: str,
+    ) -> tuple[dict[str, Any], str]:
+        entities = self.engine.state["entities"]
+        entity = entities.get(position_entity_id)
+        if entity is None:
+            matches = [
+                candidate for candidate in entities.values()
+                if candidate.get("entity_type") == "position"
+                and candidate.get("attributes", {}).get("position_id") == position_entity_id
+            ]
+            if len(matches) > 1:
+                raise SimulationError(
+                    f"Position ID {position_entity_id} is ambiguous; use its full sandbox entity ID."
+                )
+            entity = matches[0] if matches else None
+        if entity is None or entity.get("entity_type") != "position":
+            raise SimulationError(f"Unknown position: {position_entity_id}")
+
+        organization_id = None
+        for organization in entities.values():
+            if organization.get("entity_type") != "organization":
+                continue
+            candidate_id = organization.get("attributes", {}).get("organization_id")
+            if candidate_id and entity["entity_id"].startswith(f"position-{candidate_id}-"):
+                organization_id = candidate_id
+                break
+        if organization_id is None:
+            raise SimulationError("The position is not linked to a registered organization.")
+        return entity, organization_id
+
+    @classmethod
+    def _normalize_career_requirements(
+        cls, requirements: dict[str, Any],
+    ) -> dict[str, Any]:
+        if not isinstance(requirements, dict):
+            raise SimulationError("Career requirements must be a JSON object.")
+
+        min_tenure = requirements.get("min_tenure_days", 0)
+        min_accepted = requirements.get("min_accepted_tasks", 0)
+        max_failed = requirements.get("max_failed_attempts")
+        if type(min_tenure) is not int or not 0 <= min_tenure <= 36500:
+            raise SimulationError("min_tenure_days must be an integer from 0 to 36500.")
+        if type(min_accepted) is not int or not 0 <= min_accepted <= 100000:
+            raise SimulationError("min_accepted_tasks must be an integer from 0 to 100000.")
+        if max_failed is not None and (
+            type(max_failed) is not int or not 0 <= max_failed <= 100000
+        ):
+            raise SimulationError("max_failed_attempts must be null or an integer from 0 to 100000.")
+
+        required_skills = cls._normalize_skill_requirements(
+            requirements.get("required_skills", []),
+        )
+        normalized_departments = []
+        normalized_roles = []
+        for field, destination in (
+            ("eligible_source_departments", normalized_departments),
+            ("eligible_source_roles", normalized_roles),
+        ):
+            values = requirements.get(field, [])
+            if not isinstance(values, list) or len(values) > 30:
+                raise SimulationError(f"{field} must be a list of at most 30 values.")
+            seen: set[str] = set()
+            for value in values:
+                if not isinstance(value, str) or not 2 <= len(value.strip()) <= 80:
+                    raise SimulationError(f"Each {field} entry must contain 2–80 characters.")
+                key = " ".join(value.casefold().split())
+                if key in seen:
+                    raise SimulationError(f"Duplicate value in {field}: {value.strip()}")
+                seen.add(key)
+                destination.append(value.strip())
+
+        return {
+            "min_tenure_days": min_tenure,
+            "min_accepted_tasks": min_accepted,
+            "max_failed_attempts": max_failed,
+            "required_skills": required_skills,
+            "eligible_source_departments": normalized_departments,
+            "eligible_source_roles": normalized_roles,
+        }
+
+    def list_promotion_positions(
+        self,
+        organization_id: str | None = None,
+        *,
+        vacant_only: bool = True,
+    ) -> list[dict[str, Any]]:
+        policies = self._project_work_state()["position_career_requirements"]
+        positions = []
+        for entity in self.engine.state["entities"].values():
+            if entity.get("entity_type") != "position":
+                continue
+            try:
+                position, org_id = self._position_entity_and_organization(entity["entity_id"])
+            except SimulationError:
+                continue
+            if organization_id is not None and org_id != organization_id:
+                continue
+            attrs = position.get("attributes", {})
+            occupancy = str(attrs.get("occupancy_status") or position.get("status", "")).strip()
+            is_vacant = occupancy.casefold() == "vacant"
+            if vacant_only and not is_vacant:
+                continue
+            policy = policies.get(position["entity_id"])
+            positions.append({
+                "position_entity_id": position["entity_id"],
+                "position_id": attrs.get("position_id", position["entity_id"]),
+                "organization_id": org_id,
+                "department": attrs.get("department", ""),
+                "role": attrs.get("role", ""),
+                "quantity": attrs.get("quantity", "1"),
+                "occupancy_status": occupancy,
+                "is_vacant": is_vacant,
+                "career_policy_configured": policy is not None,
+                "career_policy": deepcopy(policy) if policy is not None else None,
+            })
+        return sorted(
+            positions,
+            key=lambda item: (
+                item["organization_id"], item["department"], item["role"],
+                item["position_id"],
+            ),
+        )
+
+    def set_position_career_requirements(
+        self,
+        position_entity_id: str,
+        requirements: dict[str, Any],
+        *,
+        actor_id: str = "OWNER",
+    ) -> dict[str, Any]:
+        position, organization_id = self._position_entity_and_organization(position_entity_id)
+        attrs = position.get("attributes", {})
+        if str(attrs.get("occupancy_status") or position.get("status", "")).casefold() != "vacant":
+            raise SimulationError("Career requirements can be configured only for a vacant position.")
+        if not isinstance(actor_id, str) or not actor_id.strip():
+            raise SimulationError("actor_id must be a non-empty actor ID.")
+        normalized = self._normalize_career_requirements(requirements)
+        now = utc_iso(self.engine.simulation_time)
+        policy = {
+            "position_entity_id": position["entity_id"],
+            "position_id": attrs.get("position_id", position["entity_id"]),
+            "organization_id": organization_id,
+            "target_role": attrs.get("role", ""),
+            "target_department": attrs.get("department", ""),
+            **normalized,
+            "updated_at": now,
+            "updated_by": actor_id.strip(),
+        }
+        self.engine.record_domain_event(
+            "company.position_career_requirements_set", {"policy": policy},
+        )
+        return deepcopy(self._project_work_state()["position_career_requirements"][
+            position["entity_id"]
+        ])
+
+    def get_position_career_requirements(
+        self, position_entity_id: str,
+    ) -> dict[str, Any] | None:
+        position, _ = self._position_entity_and_organization(position_entity_id)
+        policy = self._project_work_state()["position_career_requirements"].get(
+            position["entity_id"],
+        )
+        return deepcopy(policy) if policy is not None else None
+
+    def list_position_career_requirements(
+        self, organization_id: str | None = None,
+    ) -> list[dict[str, Any]]:
+        policies = self._project_work_state()["position_career_requirements"].values()
+        results = [
+            deepcopy(policy) for policy in policies
+            if organization_id is None or policy["organization_id"] == organization_id
+        ]
+        return sorted(
+            results, key=lambda policy: (
+                policy["organization_id"], policy["target_department"],
+                policy["target_role"], policy["position_entity_id"],
+            ),
+        )
+
+    def recommend_promotions(
+        self,
+        position_entity_id: str | None = None,
+        organization_id: str | None = None,
+    ) -> list[dict[str, Any]]:
+        state = self._project_work_state()
+        policies = state["position_career_requirements"]
+        work_items = list(state["work_items"].values())
+        positions = self.list_promotion_positions(organization_id, vacant_only=True)
+        if position_entity_id is not None:
+            position, position_org = self._position_entity_and_organization(position_entity_id)
+            if organization_id is not None and organization_id != position_org:
+                raise SimulationError("The selected position belongs to another organization.")
+            positions = [
+                row for row in positions
+                if row["position_entity_id"] == position["entity_id"]
+            ]
+        recommendations = []
+        for target in positions:
+            policy = policies.get(target["position_entity_id"])
+            if policy is None:
+                continue
+            current_position_role = target["role"]
+            current_position_department = target["department"]
+            if (
+                policy["target_role"] != current_position_role
+                or policy["target_department"] != current_position_department
+            ):
+                continue
+            allowed_departments = {
+                value.casefold() for value in policy["eligible_source_departments"]
+            }
+            allowed_roles = {
+                value.casefold() for value in policy["eligible_source_roles"]
+            }
+            required_skills = policy["required_skills"]
+            for employment in self.engine.state["entities"].values():
+                if employment.get("entity_type") != "employment":
+                    continue
+                attrs = employment.get("attributes", {})
+                employee_id = attrs.get("employee_id")
+                if not employee_id or not employment["entity_id"].startswith(
+                    f'employment-{target["organization_id"]}-'
+                ):
+                    continue
+                if attrs.get("employment_status") != "active_working_assignment":
+                    continue
+                person = self.engine.state["entities"].get(f"agent-{employee_id}")
+                if person is None or person.get("entity_type") != "person":
+                    continue
+
+                current_department = str(attrs.get("department") or "Unassigned")
+                current_role = str(attrs.get("role") or "Unassigned")
+                employee_items = [
+                    item for item in work_items
+                    if item["organization_id"] == target["organization_id"]
+                    and item.get("assignee_id") == employee_id
+                ]
+                accepted_tasks = sum(item["status"] == "ACCEPTED" for item in employee_items)
+                failed_attempts = sum(
+                    1 for item in work_items
+                    if item["organization_id"] == target["organization_id"]
+                    for entry in item.get("history", [])
+                    if entry.get("status") == "FAILED"
+                    and entry.get("actor_id") == employee_id
+                )
+                start_date_value = str(attrs.get("start_date") or "").strip()
+                tenure_days = None
+                if start_date_value:
+                    try:
+                        start_date = date.fromisoformat(start_date_value[:10])
+                        tenure_days = (self.engine.simulation_time.date() - start_date).days
+                    except ValueError:
+                        tenure_days = None
+                tenure_ok = (
+                    policy["min_tenure_days"] == 0
+                    or (tenure_days is not None and tenure_days >= policy["min_tenure_days"])
+                )
+                accepted_ok = accepted_tasks >= policy["min_accepted_tasks"]
+                failed_ok = (
+                    policy["max_failed_attempts"] is None
+                    or failed_attempts <= policy["max_failed_attempts"]
+                )
+                department_ok = (
+                    not allowed_departments or current_department.casefold() in allowed_departments
+                )
+                role_ok = not allowed_roles or current_role.casefold() in allowed_roles
+
+                profile = state["employee_skill_profiles"].get(
+                    f'{target["organization_id"]}:{employee_id}', {},
+                )
+                profile_skills = {
+                    skill["key"]: skill for skill in profile.get("skills", [])
+                }
+                matched_skills = []
+                missing_skills = []
+                unverified_skills = []
+                insufficient_skills = []
+                for required in required_skills:
+                    skill = profile_skills.get(required["key"])
+                    if skill is None:
+                        missing_skills.append(required["name"])
+                    elif not skill["verified"]:
+                        unverified_skills.append(required["name"])
+                    elif skill["level"] < required["min_level"]:
+                        insufficient_skills.append({
+                            "name": required["name"],
+                            "required_level": required["min_level"],
+                            "employee_level": skill["level"],
+                        })
+                    else:
+                        matched_skills.append(required["name"])
+                skill_coverage = (
+                    len(matched_skills) / len(required_skills) if required_skills else 1.0
+                )
+                skills_ok = len(matched_skills) == len(required_skills)
+
+                reasons = []
+                if not tenure_ok:
+                    reasons.append(
+                        "brak wymaganego stażu"
+                        if tenure_days is None
+                        else f"staż {tenure_days}/{policy['min_tenure_days']} dni"
+                    )
+                if not accepted_ok:
+                    reasons.append(
+                        f"zaakceptowane zadania {accepted_tasks}/{policy['min_accepted_tasks']}"
+                    )
+                if not failed_ok:
+                    reasons.append(
+                        f"błędy {failed_attempts}/{policy['max_failed_attempts']} (limit)"
+                    )
+                if not department_ok:
+                    reasons.append("niedozwolony dział źródłowy")
+                if not role_ok:
+                    reasons.append("niedozwolona rola źródłowa")
+                if missing_skills:
+                    reasons.append("brak kompetencji: " + ", ".join(missing_skills))
+                if unverified_skills:
+                    reasons.append("niezweryfikowane kompetencje: " + ", ".join(unverified_skills))
+                if insufficient_skills:
+                    reasons.append("za niski poziom: " + ", ".join(
+                        f'{entry["name"]} ({entry["employee_level"]}/{entry["required_level"]})'
+                        for entry in insufficient_skills
+                    ))
+                eligible = (
+                    tenure_ok and accepted_ok and failed_ok and department_ok
+                    and role_ok and skills_ok
+                )
+                recommendations.append({
+                    **target,
+                    "employee_id": employee_id,
+                    "display_name": (
+                        person.get("attributes", {}).get("display_name")
+                        or person.get("attributes", {}).get("name")
+                        or employee_id
+                    ),
+                    "current_role": current_role,
+                    "current_department": current_department,
+                    "runtime_status": person.get("attributes", {}).get("runtime_status", "not_verified"),
+                    "tenure_days": tenure_days,
+                    "accepted_tasks": accepted_tasks,
+                    "failed_attempts": failed_attempts,
+                    "matched_skill_count": len(matched_skills),
+                    "required_skill_count": len(required_skills),
+                    "skill_coverage": round(skill_coverage, 3),
+                    "matched_skills": matched_skills,
+                    "missing_skills": missing_skills,
+                    "unverified_skills": unverified_skills,
+                    "insufficient_skills": insufficient_skills,
+                    "tenure_ok": tenure_ok,
+                    "accepted_tasks_ok": accepted_ok,
+                    "failed_attempts_ok": failed_ok,
+                    "source_department_ok": department_ok,
+                    "source_role_ok": role_ok,
+                    "skills_ok": skills_ok,
+                    "eligible": eligible,
+                    "reasons": reasons,
+                })
+        return sorted(
+            recommendations,
+            key=lambda row: (
+                not row["eligible"],
+                -row["skill_coverage"],
+                -row["accepted_tasks"],
+                row["failed_attempts"],
+                -(row["tenure_days"] if row["tenure_days"] is not None else -1),
+                row["current_department"].casefold() != row["target_department"].casefold(),
+                row["position_entity_id"],
+                row["employee_id"],
+            ),
+        )
+
+    def list_promotion_proposals(
+        self,
+        organization_id: str | None = None,
+        status: str | None = None,
+    ) -> list[dict[str, Any]]:
+        proposals = self._project_work_state()["promotion_proposals"].values()
+        results = [
+            deepcopy(proposal) for proposal in proposals
+            if (organization_id is None or proposal["organization_id"] == organization_id)
+            and (status is None or proposal["status"] == status.upper())
+        ]
+        return sorted(
+            results, key=lambda proposal: (proposal["created_at"], proposal["proposal_id"]),
+        )
+
+    def create_promotion_proposal(
+        self,
+        position_entity_id: str,
+        employee_id: str,
+        *,
+        actor_id: str = "OWNER",
+    ) -> dict[str, Any]:
+        position, organization_id = self._position_entity_and_organization(position_entity_id)
+        if not isinstance(actor_id, str) or not actor_id.strip():
+            raise SimulationError("actor_id must be a non-empty actor ID.")
+        active_proposals = [
+            proposal for proposal in self.list_promotion_proposals(organization_id)
+            if proposal["position_entity_id"] == position["entity_id"]
+            and proposal["status"] in {"PROPOSED", "APPROVED_FOR_HR_REVIEW"}
+        ]
+        if active_proposals:
+            raise SimulationError("This position already has an active promotion proposal.")
+        recommendation = next((
+            row for row in self.recommend_promotions(position["entity_id"])
+            if row["employee_id"] == employee_id
+        ), None)
+        if recommendation is None:
+            raise SimulationError("The employee is not an eligible candidate for this position.")
+        if not recommendation["eligible"]:
+            raise SimulationError(
+                "The employee does not meet the career requirements: "
+                + "; ".join(recommendation["reasons"])
+            )
+
+        now = utc_iso(self.engine.simulation_time)
+        proposal_id = f"promotion-{uuid.uuid4().hex[:16]}"
+        proposal = {
+            "proposal_id": proposal_id,
+            "organization_id": organization_id,
+            "position_entity_id": position["entity_id"],
+            "position_id": position.get("attributes", {}).get("position_id", position["entity_id"]),
+            "employee_id": employee_id,
+            "display_name": recommendation["display_name"],
+            "source_role": recommendation["current_role"],
+            "source_department": recommendation["current_department"],
+            "target_role": recommendation["target_role"],
+            "target_department": recommendation["target_department"],
+            "eligibility_snapshot": {
+                "tenure_days": recommendation["tenure_days"],
+                "accepted_tasks": recommendation["accepted_tasks"],
+                "failed_attempts": recommendation["failed_attempts"],
+                "matched_skills": deepcopy(recommendation["matched_skills"]),
+                "required_skill_count": recommendation["required_skill_count"],
+            },
+            "status": "PROPOSED",
+            "created_by": actor_id.strip(),
+            "created_at": now,
+            "updated_at": now,
+            "history": [{"status": "PROPOSED", "at": now, "actor_id": actor_id.strip()}],
+        }
+        self.engine.record_domain_event(
+            "company.promotion_proposal_created", {"proposal": proposal},
+        )
+        return deepcopy(self._project_work_state()["promotion_proposals"][proposal_id])
+
+    def review_promotion_proposal(
+        self,
+        proposal_id: str,
+        decision: str,
+        *,
+        reviewer_id: str = "OWNER",
+        feedback: str = "",
+    ) -> dict[str, Any]:
+        proposal = self._project_work_state()["promotion_proposals"].get(proposal_id)
+        if proposal is None:
+            raise SimulationError(f"Unknown promotion proposal: {proposal_id}")
+        if proposal["status"] != "PROPOSED":
+            raise SimulationError("Only pending promotion proposals can be reviewed.")
+        decision = str(decision).upper()
+        if decision not in {"APPROVED", "REJECTED"}:
+            raise SimulationError("Promotion decision must be APPROVED or REJECTED.")
+        if not isinstance(reviewer_id, str) or not reviewer_id.strip():
+            raise SimulationError("A reviewer ID is required.")
+        if reviewer_id.strip() == proposal["employee_id"]:
+            raise SimulationError("An employee cannot approve their own promotion proposal.")
+        if not isinstance(feedback, str) or len(feedback.strip()) > 1000:
+            raise SimulationError("Promotion review feedback must be text of at most 1000 characters.")
+
+        status = "REJECTED"
+        if decision == "APPROVED":
+            active_other = [
+                item for item in self.list_promotion_proposals(proposal["organization_id"])
+                if item["proposal_id"] != proposal_id
+                and item["position_entity_id"] == proposal["position_entity_id"]
+                and item["status"] == "APPROVED_FOR_HR_REVIEW"
+            ]
+            if active_other:
+                raise SimulationError("Another promotion proposal for this position was already approved.")
+            current = next((
+                row for row in self.recommend_promotions(proposal["position_entity_id"])
+                if row["employee_id"] == proposal["employee_id"]
+            ), None)
+            if current is None or not current["eligible"]:
+                reasons = "; ".join(current["reasons"]) if current else "position is no longer available"
+                raise SimulationError(
+                    "Promotion candidate no longer meets the career requirements: " + reasons
+                )
+            status = "APPROVED_FOR_HR_REVIEW"
+
+        self.engine.record_domain_event(
+            "company.promotion_proposal_reviewed",
+            {
+                "proposal_id": proposal_id,
+                "status": status,
+                "reviewer_id": reviewer_id.strip(),
+                "feedback": feedback.strip(),
+            },
+        )
+        return deepcopy(self._project_work_state()["promotion_proposals"][proposal_id])
 
     def _get_employee_training(self, training_id: str) -> dict[str, Any]:
         training = self._project_work_state()["employee_trainings"].get(training_id)
