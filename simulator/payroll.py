@@ -1098,6 +1098,7 @@ class PayrollSimulator:
         )
         total_gross = sum(item["total_paid_minor"] for item in batches)
         total_withheld = sum(item.get("total_withheld_minor", 0) for item in batches)
+        withholding_receipts = self.withholding_receipts()
         withholding_report = (
             {"status": "NOT_CONFIGURED", "policies": []}
             if not tax_policies
@@ -1106,6 +1107,13 @@ class PayrollSimulator:
                 "policies": tax_policies,
             }
         )
+        withholding_report.update({
+            "receipt_count": withholding_receipts["receipt_count"],
+            "reversal_count": withholding_receipts["reversal_count"],
+            "total_collected_minor": withholding_receipts["total_collected_minor"],
+            "total_reversed_minor": withholding_receipts["total_reversed_minor"],
+            "total_net_collected_minor": withholding_receipts["total_net_collected_minor"],
+        })
         return {
             "mode": "SANDBOX",
             "salary_policy_count": len(policies),
@@ -1118,6 +1126,10 @@ class PayrollSimulator:
             "total_payroll_paid_srt": _format_srt(total_gross),
             "total_payroll_withheld_minor": total_withheld,
             "total_payroll_withheld_srt": _format_srt(total_withheld),
+            "total_payroll_withholding_gross_minor": withholding_receipts["total_collected_minor"],
+            "total_payroll_withholding_reversed_minor": withholding_receipts["total_reversed_minor"],
+            "total_payroll_withholding_net_collected_minor": withholding_receipts["total_net_collected_minor"],
             "payroll_tax_withholding": withholding_report,
+            "payroll_tax_receipts": withholding_receipts["receipts"],
             "official_world_modified": False,
         }
