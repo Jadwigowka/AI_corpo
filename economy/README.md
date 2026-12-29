@@ -64,7 +64,7 @@ Przed pierwszą decyzją właściciel musi skonfigurować lokalny sekret:
 python -m simulator --sandbox-configure-owner-auth
 ```
 
-Sekret ma minimum 20 znaków. Repozytorium przechowuje wyłącznie hash scrypt i sól w ignorowanym przez Git pliku `agent_manager_data/security/owner_auth.json`. Utrata sekretu wymaga zatrzymania sandboxa i ręcznego usunięcia tego pliku przed ponowną konfiguracją.
+Sekret ma minimum 20 znaków. Repozytorium przechowuje wyłącznie sól i pochodny klucz scrypt w ignorowanym przez Git pliku `agent_manager_data/security/owner_auth.json` z uprawnieniami `0600`; jawne hasło nie trafia do bazy ani do zdarzeń. Podpisy HMAC-SHA256 obejmują identyfikator świata, typ zdarzenia i pełną treść zdarzenia. Weryfikacja obejmuje przelewy, emisję, kontrakty i wypłaty oraz akceptację płatnego zadania. Brak lub zmiana podpisu blokuje odtworzenie księgi. Utrata sekretu wymaga zatrzymania sandboxa i ręcznego usunięcia tego pliku przed ponowną konfiguracją.
 
 Pełny workflow znajduje się w `issuance/README.md`. Te operacje nie ustawiają `currency_issuance_enabled` w `WORLD_CONFIG.json` i nie uruchamiają oficjalnego świata.
 ## Tryb początkowy
