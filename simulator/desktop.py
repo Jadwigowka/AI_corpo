@@ -252,7 +252,7 @@ class CompanySimulationWindow:
         product_frame.pack(fill="both", expand=True)
         self.product_tree = ttk.Treeview(
             product_frame,
-            columns=("id", "organization", "name", "type", "status", "project", "version", "stock", "recipe"),
+            columns=("id", "organization", "name", "type", "status", "project", "version", "stock", "reserved", "available", "recipe"),
             show="headings",
             height=16,
         )
@@ -264,7 +264,9 @@ class CompanySimulationWindow:
             "status": ("Status", 120),
             "project": ("Projekt", 160),
             "version": ("Wersja", 80),
-            "stock": ("Stan", 70),
+            "stock": ("Stan całkowity", 95),
+            "reserved": ("Zarezerwowany", 95),
+            "available": ("Dostępny", 85),
             "recipe": ("Receptura", 85),
         }
         for column, (heading, width) in product_columns.items():
@@ -525,6 +527,8 @@ class CompanySimulationWindow:
                         product.get("project_id") or "—",
                         product["version"],
                         product.get("stock_quantity", 0),
+                        product.get("stock_reserved", 0),
+                        product.get("stock_quantity", 0) - product.get("stock_reserved", 0),
                         product.get("recipe_version", 0),
                     ),
                 )
@@ -551,7 +555,9 @@ class CompanySimulationWindow:
                 f"| Pracownicy: {totals['employees']} | Aktywni: {totals['active_employees']} "
                 f"| Runtime gotowy: {totals['runtime_ready_employees']} "
                 f"| Wakaty: {totals['vacancies']} | Projekty: {totals['projects']} "
-                f"| Zadania: {totals['work_items']}"
+                f"| Zadania: {totals['work_items']} "
+                f"| Zamówienia: {totals.get('customer_orders', 0)} "
+                f"| Dostępny stan produktów: {totals.get('finished_stock_available', 0)}"
             )
             self.status_var.set(
                 "SANDBOX — dane lokalne | księgowanie wyłączone | uruchamianie agentów: tylko po weryfikacji"
