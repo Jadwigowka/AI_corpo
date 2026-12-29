@@ -595,6 +595,8 @@ class CompanySimulator:
 
             if recommended_quantity <= 0:
                 status = "STOCK_SUFFICIENT"
+            elif product["status"] not in {"PROTOTYPE", "AVAILABLE"}:
+                status = "PRODUCT_NOT_PRODUCIBLE"
             elif not recipe:
                 status = "NO_RECIPE"
             elif max_producible == 0:
@@ -604,7 +606,10 @@ class CompanySimulator:
             else:
                 status = "READY"
 
-            actionable_quantity = min(recommended_quantity, max_producible or 0)
+            actionable_quantity = (
+                min(recommended_quantity, max_producible or 0)
+                if status in {"PARTIAL_MATERIALS", "READY"} else 0
+            )
             results.append({
                 "product_id": product["product_id"],
                 "organization_id": product["organization_id"],
