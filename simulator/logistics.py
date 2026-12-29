@@ -157,7 +157,7 @@ class LogisticsSimulator:
                     return_reservations[payload["return"]["return_id"]] = {
                         "status": "RESERVED", "allocations": allocations,
                     }
-            elif kind == "company.intercompany.return_shipment_dispatched":
+            elif kind in {"company.intercompany.return_shipment_dispatched", "company.transport.intercompany_return_dispatched"}:
                 reservation = return_reservations.get(payload.get("return_id"))
                 if reservation and reservation["status"] == "RESERVED":
                     for allocation in reservation["allocations"]:
@@ -171,24 +171,45 @@ class LogisticsSimulator:
                             "movement_id": event["event_id"], "movement_type": "INTERCOMPANY_RETURN_DISPATCHED",
                             "warehouse_id": warehouse_id, "product_id": product_id,
                             "quantity": -quantity, "at": event["occurred_at"],
-                            "reference_id": payload.get("shipment_id", ""),
+                            "reference_id": payload.get("trade_return_shipment_id", payload.get("shipment_id", "")),
                         })
                     reservation["status"] = "DISPATCHED"
-            elif kind == "company.intercompany.return_delivered":
+            elif kind in {"company.intercompany.return_delivered", "company.transport.intercompany_return_arrived"}:
                 warehouse_id = payload.get("destination_warehouse_id")
                 product_id = payload.get("product_id")
                 quantity = payload.get("quantity", 0)
+                saleable = payload.get("saleable_quantity", quantity)
+                damaged = payload.get("damaged_quantity", 0)
+                lost = payload.get("lost_quantity", 0)
                 if warehouse_id and product_id and quantity > 0:
-                    stock.setdefault(warehouse_id, {})[product_id] = (
-                        stock.setdefault(warehouse_id, {}).get(product_id, 0) + quantity
-                    )
-                    movements.append({
-                        "movement_id": event["event_id"], "movement_type": "INTERCOMPANY_RETURN_RECEIVED",
-                        "warehouse_id": warehouse_id, "product_id": product_id,
-                        "quantity": quantity, "at": event["occurred_at"],
-                        "reference_id": payload.get("return_id", ""),
-                    })
-            elif kind == "company.intercompany.shipment_dispatched":
+                    if saleable:
+                        stock.setdefault(warehouse_id, {})[product_id] = (
+                            stock.setdefault(warehouse_id, {}).get(product_id, 0) + saleable
+                        )
+                        movements.append({
+                            "movement_id": event["event_id"], "movement_type": "INTERCOMPANY_RETURN_RECEIVED",
+                            "warehouse_id": warehouse_id, "product_id": product_id,
+                            "quantity": saleable, "at": event["occurred_at"],
+                            "reference_id": payload.get("return_id", ""),
+                        })
+                    if damaged:
+                        quarantined_stock.setdefault(warehouse_id, {})[product_id] = (
+                            quarantined_stock.setdefault(warehouse_id, {}).get(product_id, 0) + damaged
+                        )
+                        movements.append({
+                            "movement_id": event["event_id"], "movement_type": "INTERCOMPANY_RETURN_DAMAGED",
+                            "warehouse_id": warehouse_id, "product_id": product_id,
+                            "quantity": damaged, "at": event["occurred_at"],
+                            "reference_id": payload.get("return_id", ""),
+                        })
+                    if lost:
+                        movements.append({
+                            "movement_id": event["event_id"], "movement_type": "INTERCOMPANY_RETURN_LOST",
+                            "warehouse_id": warehouse_id, "product_id": product_id,
+                            "quantity": -lost, "at": event["occurred_at"],
+                            "reference_id": payload.get("return_id", ""),
+                        })
+            elif kind in {"company.intercompany.shipment_dispatched", "company.transport.intercompany_shipment_dispatched"}:
                 reservation = customer_reservations.get(payload.get("supplier_order_id"))
                 if reservation and reservation["status"] == "RESERVED":
                     for allocation in reservation["allocations"]:
@@ -202,23 +223,44 @@ class LogisticsSimulator:
                             "movement_id": event["event_id"], "movement_type": "INTERCOMPANY_DISPATCHED",
                             "warehouse_id": warehouse_id, "product_id": product_id,
                             "quantity": -quantity, "at": event["occurred_at"],
-                            "reference_id": payload.get("shipment_id", ""),
+                            "reference_id": payload.get("trade_shipment_id", payload.get("shipment_id", "")),
                         })
                     reservation["status"] = "DISPATCHED"
-            elif kind == "company.intercompany.shipment_delivered":
+            elif kind in {"company.intercompany.shipment_delivered", "company.transport.intercompany_shipment_arrived"}:
                 warehouse_id = payload.get("destination_warehouse_id")
                 product_id = payload.get("product_id")
                 quantity = payload.get("quantity", 0)
+                saleable = payload.get("saleable_quantity", quantity)
+                damaged = payload.get("damaged_quantity", 0)
+                lost = payload.get("lost_quantity", 0)
                 if warehouse_id and product_id and quantity > 0:
-                    stock.setdefault(warehouse_id, {})[product_id] = (
-                        stock.setdefault(warehouse_id, {}).get(product_id, 0) + quantity
-                    )
-                    movements.append({
-                        "movement_id": event["event_id"], "movement_type": "INTERCOMPANY_RECEIVED",
-                        "warehouse_id": warehouse_id, "product_id": product_id,
-                        "quantity": quantity, "at": event["occurred_at"],
-                        "reference_id": payload.get("trade_order_id", ""),
-                    })
+                    if saleable:
+                        stock.setdefault(warehouse_id, {})[product_id] = (
+                            stock.setdefault(warehouse_id, {}).get(product_id, 0) + saleable
+                        )
+                        movements.append({
+                            "movement_id": event["event_id"], "movement_type": "INTERCOMPANY_RECEIVED",
+                            "warehouse_id": warehouse_id, "product_id": product_id,
+                            "quantity": saleable, "at": event["occurred_at"],
+                            "reference_id": payload.get("trade_order_id", ""),
+                        })
+                    if damaged:
+                        quarantined_stock.setdefault(warehouse_id, {})[product_id] = (
+                            quarantined_stock.setdefault(warehouse_id, {}).get(product_id, 0) + damaged
+                        )
+                        movements.append({
+                            "movement_id": event["event_id"], "movement_type": "INTERCOMPANY_DAMAGED_RECEIVED",
+                            "warehouse_id": warehouse_id, "product_id": product_id,
+                            "quantity": damaged, "at": event["occurred_at"],
+                            "reference_id": payload.get("trade_order_id", ""),
+                        })
+                    if lost:
+                        movements.append({
+                            "movement_id": event["event_id"], "movement_type": "INTERCOMPANY_LOST_IN_TRANSIT",
+                            "warehouse_id": warehouse_id, "product_id": product_id,
+                            "quantity": -lost, "at": event["occurred_at"],
+                            "reference_id": payload.get("trade_order_id", ""),
+                        })
             elif kind == "company.customer_order_delivered":
                 reservation = customer_reservations.get(payload["order_id"])
                 if reservation and reservation["status"] == "RESERVED":
