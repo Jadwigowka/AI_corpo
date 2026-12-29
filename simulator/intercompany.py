@@ -66,8 +66,11 @@ class IntercompanySimulator:
             elif kind in {
                 "company.intercompany.return_shipment_dispatched",
                 "company.intercompany.return_delivered",
+                "company.transport.intercompany_return_dispatched",
+                "company.transport.intercompany_return_arrived",
             }:
-                shipment = return_shipments.get(payload["shipment_id"])
+                return_shipment_id = payload.get("trade_return_shipment_id", payload.get("shipment_id"))
+                shipment = return_shipments.get(return_shipment_id)
                 if shipment:
                     shipment["status"] = payload["status"]
                     shipment["updated_at"] = event["occurred_at"]
@@ -76,7 +79,7 @@ class IntercompanySimulator:
                         "actor_id": payload.get("actor_id", "OWNER"),
                         "note": payload.get("note", ""),
                     })
-                if kind == "company.intercompany.return_delivered":
+                if kind in {"company.intercompany.return_delivered", "company.transport.intercompany_return_arrived"}:
                     item = returns.get(payload["return_id"])
                     if item:
                         item["status"] = "DELIVERED"
@@ -100,11 +103,27 @@ class IntercompanySimulator:
                 order = orders.get(payload["shipment"]["order_id"])
                 if order:
                     order["shipment_id"] = payload["shipment"]["shipment_id"]
+            elif kind == "company.transport.shipment_created":
+                freight = payload.get("shipment", {})
+                reference_type = freight.get("reference_type")
+                reference_id = freight.get("reference_id")
+                if reference_type == "INTERCOMPANY_SHIPMENT":
+                    linked = shipments.get(reference_id)
+                    if linked is not None and linked["status"] == "PREPARING":
+                        linked["transport_shipment_id"] = freight.get("shipment_id", "")
+                elif reference_type == "INTERCOMPANY_RETURN":
+                    linked = return_shipments.get(reference_id)
+                    if linked is not None and linked["status"] == "PREPARING":
+                        linked["transport_shipment_id"] = freight.get("shipment_id", "")
             elif kind in {
-                "company.intercompany.shipment_dispatched", "company.intercompany.shipment_delivered",
+                "company.intercompany.shipment_dispatched",
+                "company.intercompany.shipment_delivered",
                 "company.intercompany.shipment_cancelled",
+                "company.transport.intercompany_shipment_dispatched",
+                "company.transport.intercompany_shipment_arrived",
             }:
-                shipment = shipments.get(payload["shipment_id"])
+                trade_shipment_id = payload.get("trade_shipment_id", payload.get("shipment_id"))
+                shipment = shipments.get(trade_shipment_id)
                 if shipment:
                     shipment["status"] = payload["status"]
                     shipment["updated_at"] = event["occurred_at"]
@@ -113,7 +132,7 @@ class IntercompanySimulator:
                         "actor_id": payload.get("actor_id", "OWNER"),
                         "note": payload.get("note", ""),
                     })
-                if kind == "company.intercompany.shipment_delivered" and "trade_order_id" in payload:
+                if kind in {"company.intercompany.shipment_delivered", "company.transport.intercompany_shipment_arrived"} and "trade_order_id" in payload:
                     order = orders.get(payload["trade_order_id"])
                     if order:
                         order["status"] = "DELIVERED"
@@ -130,7 +149,9 @@ class IntercompanySimulator:
                         "product_name": payload["product_name"],
                         "quantity_received": 0,
                     })
-                    record["quantity_received"] += payload["quantity"]
+                    record["quantity_received"] += payload.get("received_quantity", payload["quantity"])
+                    if payload.get("damaged_quantity"):
+                        record["quantity_damaged"] = record.get("quantity_damaged", 0) + payload["damaged_quantity"]
             elif kind == "company.intercompany.inventory_received":
                 key = f'{payload["organization_id"]}:{payload["product_id"]}'
                 record = incoming.setdefault(key, {
