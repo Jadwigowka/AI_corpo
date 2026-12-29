@@ -5,8 +5,10 @@ import os
 import stat
 import tempfile
 import unittest
+from types import SimpleNamespace
 from pathlib import Path
 
+from agent_manager_v2.runtime import AgentRuntimeGateway, RuntimeGateError
 from agent_manager_v2.communication import (
     AgentMailbox,
     CommunicationError,
@@ -139,6 +141,24 @@ class CommunicationServiceTests(unittest.TestCase):
         )
         self.assertEqual(sent["sender_id"], "AGENT-B")
         self.assertEqual(self.mailbox_a.inbox()[-1]["sender_id"], "AGENT-B")
+
+    def test_runtime_gateway_marks_only_its_authenticated_agents_inbox_as_read(self):
+        message = self._send()
+        gateway = AgentRuntimeGateway.__new__(AgentRuntimeGateway)
+        gateway.root = self.root
+        gateway.report = SimpleNamespace(ok=True, agents=self.agents)
+        gateway.agents = {item["agent_id"]: item for item in self.agents}
+        gateway.communication = self.service
+
+        updated = gateway.mark_inbox_read(
+            "AGENT-B",
+            [message["message_id"]],
+        )
+        self.assertEqual(updated[0]["recipient_status"]["AGENT-B"]["status"], "READ")
+        self.assertEqual(self.mailbox_a.sent()[0]["status"], "READ")
+
+        with self.assertRaisesRegex(RuntimeGateError, "Unknown agent ID"):
+            gateway.mark_inbox_read("UNKNOWN-AGENT", [message["message_id"]])
 
     def test_unverified_agent_cannot_bind_runtime_mailbox(self):
         with self.assertRaisesRegex(CommunicationError, "not runtime-verified"):
