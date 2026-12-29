@@ -1,6 +1,6 @@
 # Economy — wspólny system gospodarczy AI Society
 
-**Status: SANDBOX_LEDGER_ACTIVE / MONEY_SUPPLY_INACTIVE.** Działają rachunki i przelewy wewnętrzne w izolowanym sandboxie. Oficjalny świat, emisja pieniądza i płatności organizacji pozostają wyłączone.
+**Status: SANDBOX_ECONOMY_ACTIVE / OFFICIAL_WORLD_INACTIVE.** Działają rachunki, przelewy i odrębny workflow emisji SRT wymagający lokalnego uwierzytelnienia właściciela. Oficjalny świat i jego operacje finansowe nadal pozostają wyłączone.
 
 ## Cel
 Jeden wspólny system gospodarczy dla państwa, wszystkich korporacji i pozostałych zarejestrowanych podmiotów. Waluta i zasady księgowania są wspólne; budżety i rachunki pozostają odrębne.
@@ -29,7 +29,7 @@ Projekt przewiduje dzienną opłatę za utrzymanie aktywnego agenta oraz wspóln
 
 ## Działający zakres sandboxa
 
-Moduł `simulator/economy.py` zapisuje otwarcia rachunków i przelewy SRT jako niezmienne zdarzenia w bazie `agent_manager_data/simulator/sandbox.sqlite3`. Salda są odtwarzane z księgi podwójnego zapisu. System kontroluje właściciela rachunku źródłowego, brak debetu, spójność transakcji i idempotencję identyfikatora operacji. Rachunki startują z saldem zero. Nie ma jeszcze zatwierdzonego mechanizmu zasilenia, dlatego nie powstaje nowa podaż SRT.
+Moduł `simulator/economy.py` zapisuje otwarcia rachunków i przelewy SRT jako niezmienne zdarzenia w bazie `agent_manager_data/simulator/sandbox.sqlite3`. Salda są odtwarzane z księgi podwójnego zapisu. System kontroluje właściciela rachunku źródłowego, brak debetu, spójność transakcji i idempotencję identyfikatora operacji. Rachunki startują z saldem zero. Zasilenie może nastąpić wyłącznie przez osobny wniosek, uwierzytelnione zatwierdzenie właściciela i osobne wykonanie w sandboxie. Sam wniosek ani zatwierdzenie nie zmienia salda.
 
 Przykładowe polecenia:
 
@@ -41,10 +41,23 @@ python -m simulator --sandbox-economy-transfer SOURCE-001 DEST-001 2500 OWNER OP
 
 Kwota przelewu jest podawana w jednostkach minor: `2500` oznacza `25.00 SRT`. Polecenia dotyczą wyłącznie lokalnego sandboxa. Nie uruchamiają świata ani providerów agentów.
 
+### Emisja w sandboxie
+
+Wniosek o emisję SRT może utworzyć agent lub operator. Status `APPROVED` wymaga lokalnego hasła właściciela, a `EXECUTED` wymaga kolejnej, osobnej czynności. Emisja księguje debet na rachunku beneficjenta i kredyt na zobowiązaniu podaży `SRT-CIRCULATION` banku centralnego. Raport pokazuje wartość tego zobowiązania jako podaż w obiegu.
+
+Przed pierwszą decyzją właściciel musi skonfigurować lokalny sekret:
+
+```bash
+python -m simulator --sandbox-configure-owner-auth
+```
+
+Sekret ma minimum 20 znaków. Repozytorium przechowuje wyłącznie hash scrypt i sól w ignorowanym przez Git pliku `agent_manager_data/security/owner_auth.json`. Utrata sekretu wymaga zatrzymania sandboxa i ręcznego usunięcia tego pliku przed ponowną konfiguracją.
+
+Pełny workflow znajduje się w `issuance/README.md`. Te operacje nie ustawiają `currency_issuance_enabled` w `WORLD_CONFIG.json` i nie uruchamiają oficjalnego świata.
 ## Tryb początkowy
 - Nie tworzyć kont rzeczywistych osób.
 - Nie przyznawać sald startowych.
-- Nie wykonywać transferów, płatności, podatków ani kredytów.
+- Nie wykonywać operacji finansowych w oficjalnym świecie. Przelewy i emisja sandboxowa są odizolowane od `world.sqlite3`.
 - Nie tworzyć pieniądza bez formalnej decyzji o emisji.
 - Nie uruchamiać banku centralnego ani banków komercyjnych.
 - Każda przyszła operacja wymaga autoryzacji, walidacji i potwierdzonego zapisu.
