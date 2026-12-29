@@ -61,6 +61,7 @@ class CompanySimulationWindow:
         tabs = ttk.Notebook(outer)
         tabs.pack(fill="both", expand=True)
         company_tab = ttk.Frame(tabs, padding=8)
+        performance_tab = ttk.Frame(tabs, padding=8)
         work_tab = ttk.Frame(tabs, padding=8)
         project_tab = ttk.Frame(tabs, padding=8)
         resource_tab = ttk.Frame(tabs, padding=8)
@@ -73,6 +74,7 @@ class CompanySimulationWindow:
         transport_tab = ttk.Frame(tabs, padding=8)
         alerts_tab = ttk.Frame(tabs, padding=8)
         tabs.add(company_tab, text="Firmy i zatrudnienie")
+        tabs.add(performance_tab, text="Wydajność")
         tabs.add(work_tab, text="Zadania firmowe")
         tabs.add(project_tab, text="Projekty")
         tabs.add(resource_tab, text="Zasoby")
@@ -84,6 +86,65 @@ class CompanySimulationWindow:
         tabs.add(logistics_tab, text="Magazyny i logistyka")
         tabs.add(transport_tab, text="Transport")
         tabs.add(alerts_tab, text="Alerty")
+
+        ttk.Label(
+            performance_tab,
+            text="Raport operacyjny. Wskaźniki nie zmieniają zatrudnienia, wynagrodzeń ani przydziałów.",
+        ).pack(anchor="w", pady=(0, 6))
+
+        employee_performance_frame = ttk.LabelFrame(
+            performance_tab, text="Pracownicy", padding=4,
+        )
+        employee_performance_frame.pack(fill="both", expand=True, pady=(0, 6))
+        self.employee_performance_tree = ttk.Treeview(
+            employee_performance_frame,
+            columns=("employee", "department", "assigned", "accepted", "failed", "attempts", "rework", "overdue", "on_time", "late", "average"),
+            show="headings", height=10,
+        )
+        for column, heading, width in (
+            ("employee", "Agent", 130), ("department", "Dział", 120),
+            ("assigned", "Przydzielone", 85), ("accepted", "Zaakceptowane", 95),
+            ("failed", "Nieudane", 75), ("attempts", "Błędy wykonania", 105),
+            ("rework", "Poprawki", 75), ("overdue", "Po terminie", 75),
+            ("on_time", "Terminowo", 75), ("late", "Spóźnione", 75),
+            ("average", "Śr. czas h", 80),
+        ):
+            self.employee_performance_tree.heading(column, text=heading)
+            self.employee_performance_tree.column(column, width=width, minwidth=55, anchor="w")
+        employee_perf_scroll = ttk.Scrollbar(
+            employee_performance_frame, orient="vertical",
+            command=self.employee_performance_tree.yview,
+        )
+        self.employee_performance_tree.configure(yscrollcommand=employee_perf_scroll.set)
+        self.employee_performance_tree.pack(side="left", fill="both", expand=True)
+        employee_perf_scroll.pack(side="right", fill="y")
+
+        department_performance_frame = ttk.LabelFrame(
+            performance_tab, text="Działy", padding=4,
+        )
+        department_performance_frame.pack(fill="both", expand=True)
+        self.department_performance_tree = ttk.Treeview(
+            department_performance_frame,
+            columns=("department", "total", "accepted", "in_progress", "pending", "failed", "overdue", "rework", "on_time", "late", "average"),
+            show="headings", height=7,
+        )
+        for column, heading, width in (
+            ("department", "Dział", 145), ("total", "Zadania", 75),
+            ("accepted", "Zaakceptowane", 95), ("in_progress", "W toku", 70),
+            ("pending", "Do oceny", 75), ("failed", "Nieudane", 75),
+            ("overdue", "Po terminie", 80), ("rework", "Poprawki", 75),
+            ("on_time", "Terminowo", 75), ("late", "Spóźnione", 75),
+            ("average", "Śr. czas h", 80),
+        ):
+            self.department_performance_tree.heading(column, text=heading)
+            self.department_performance_tree.column(column, width=width, minwidth=55, anchor="w")
+        department_perf_scroll = ttk.Scrollbar(
+            department_performance_frame, orient="vertical",
+            command=self.department_performance_tree.yview,
+        )
+        self.department_performance_tree.configure(yscrollcommand=department_perf_scroll.set)
+        self.department_performance_tree.pack(side="left", fill="both", expand=True)
+        department_perf_scroll.pack(side="right", fill="y")
 
         self.company_tree = ttk.Treeview(
             company_tab,
@@ -885,6 +946,36 @@ class CompanySimulationWindow:
                         claim["status"], claim["description"],
                     ),
                 )
+            for item in self.employee_performance_tree.get_children():
+                self.employee_performance_tree.delete(item)
+            for item in self.department_performance_tree.get_children():
+                self.department_performance_tree.delete(item)
+            for organization in report["organizations"]:
+                org_id = organization["organization_id"]
+                for metric in organization.get("employee_performance", []):
+                    self.employee_performance_tree.insert(
+                        "", "end", iid=f'{org_id}:{metric["employee_id"]}',
+                        values=(
+                            metric["display_name"], metric["department"],
+                            metric["tasks_assigned"], metric["tasks_accepted"],
+                            metric["tasks_failed"], metric["failed_attempts"],
+                            metric["rework_requests"], metric["tasks_overdue"],
+                            metric["completed_on_time"], metric["completed_late"],
+                            metric["average_cycle_hours"] if metric["average_cycle_hours"] is not None else "—",
+                        ),
+                    )
+                for metric in organization.get("department_performance", []):
+                    self.department_performance_tree.insert(
+                        "", "end", iid=f'{org_id}:{metric["department"]}',
+                        values=(
+                            metric["department"], metric["tasks_assigned"],
+                            metric["tasks_accepted"], metric["tasks_in_progress"],
+                            metric["tasks_pending_review"], metric["tasks_failed"],
+                            metric["tasks_overdue"], metric["rework_requests"],
+                            metric["completed_on_time"], metric["completed_late"],
+                            metric["average_cycle_hours"] if metric["average_cycle_hours"] is not None else "—",
+                        ),
+                    )
             for item in self.alert_tree.get_children():
                 self.alert_tree.delete(item)
             for index, alert in enumerate(report["alerts"]):
