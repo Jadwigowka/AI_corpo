@@ -106,6 +106,35 @@ class LogisticsSimulatorTests(unittest.TestCase):
         with self.assertRaisesRegex(SimulationError, "Only in-transit"):
             self.logistics.receive_transfer(transfer["transfer_id"])
 
+    def test_in_transit_stock_cannot_be_allocated_twice(self):
+        transfer = self.logistics.create_transfer(
+            self.source["warehouse_id"], self.destination["warehouse_id"],
+            self.product_id, 5, reason="Prevent duplicate allocation while in transit.",
+        )
+        self.logistics.dispatch_transfer(transfer["transfer_id"])
+        extra = self.logistics.create_warehouse("ACME-001", "Overflow warehouse", "East industrial district")
+        with self.assertRaisesRegex(SimulationError, "Only 2 unallocated units"):
+            self.logistics.initialize_stock(extra["warehouse_id"], self.product_id, 3)
+
+    def test_destination_capacity_includes_pending_incoming_transfers(self):
+        limited = self.logistics.create_warehouse(
+            "ACME-001", "Small warehouse", "West industrial district", capacity_units=4,
+        )
+        with self.assertRaisesRegex(SimulationError, "capacity"):
+            self.logistics.create_transfer(
+                self.source["warehouse_id"], limited["warehouse_id"],
+                self.product_id, 5, reason="Would exceed destination capacity.",
+            )
+        self.logistics.create_transfer(
+            self.source["warehouse_id"], limited["warehouse_id"],
+            self.product_id, 4, reason="Fits exactly into destination capacity.",
+        )
+        with self.assertRaisesRegex(SimulationError, "capacity"):
+            self.logistics.create_transfer(
+                self.source["warehouse_id"], limited["warehouse_id"],
+                self.product_id, 1, reason="Would exceed reserved incoming capacity.",
+            )
+
     def test_dispatch_append_failure_does_not_remove_source_stock(self):
         transfer = self.logistics.create_transfer(
             self.source["warehouse_id"], self.destination["warehouse_id"],
