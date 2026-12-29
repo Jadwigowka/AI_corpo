@@ -296,6 +296,7 @@ class ParliamentSimulator:
                     event["occurred_at"],
                 )
                 bill["vote"]["result"] = expected
+                bill["vote"]["certification_event_id"] = event["event_id"]
                 bill["vote"]["status"] = "CERTIFIED"
                 bill["status"] = expected["bill_status"]
 
