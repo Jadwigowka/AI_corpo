@@ -479,7 +479,9 @@ class EconomySimulator:
             task = work_items.get(work_item_id)
             recipient = account_index.get(contract["agent_account_id"])
             budget = account_index.get(contract["budget_account_id"])
-            if task is None or task["assignee_id"] != contract["agent_id"]:
+            if task is None:
+                raise EconomyError("Reward contract references a missing work item.")
+            if contract["status"] != "CANCELLED" and task["assignee_id"] != contract["agent_id"]:
                 raise EconomyError("Reward contract agent no longer matches the assigned work item.")
             if recipient is None or (
                 recipient["owner_type"] != "AGENT"
