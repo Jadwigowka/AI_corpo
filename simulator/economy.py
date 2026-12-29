@@ -126,7 +126,7 @@ def _loan_interest_minor(
         raise EconomyError("Annual loan rate must be between 0 and 10000 basis points.")
     start = _parse_utc_timestamp(start_at)
     end = _parse_utc_timestamp(end_at)
-    elapsed_seconds = max(0, int((end - start).total_seconds()))
+    elapsed_seconds = max(0, int((end - start).total_seconds() + 0.5))
     return (
         principal_minor
         * annual_rate_bps
