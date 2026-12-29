@@ -58,6 +58,7 @@ Nie rozpoczynać równolegle wielu etapów. Najpierw zakończyć i zweryfikować
 - [x] Raporty zatrudnienia, struktur działów i wakatów dla firm.\n- [x] Raporty operacyjne pracowników i działów: przydziały, akceptacje, błędy, poprawki, terminowość i średni czas realizacji zadań.\n- [x] Rekomendacje przydziału zadań na podstawie zgodności działu, obciążenia i zaległości; wyłącznie zweryfikowani pracownicy, bez automatycznego przydziału.\n- [x] Profile kompetencji pracowników i wymagane kompetencje zadań; ranking uwzględnia wyłącznie zweryfikowane umiejętności, ich poziom i dopasowanie.
 - [x] Szkolenia pracowników w sandboxie: odtwarzalny cykl planowania, rozpoczęcia, zgłoszenia i niezależnej akceptacji; aktualizacja zweryfikowanego poziomu kompetencji dopiero po akceptacji, z GUI, CLI i testami replay.
 - [x] Kryteria ścieżek kariery, ranking kandydatów do wolnych stanowisk i zatwierdzane propozycje awansów; akceptacja przekazuje wniosek do HR bez automatycznej zmiany zatrudnienia lub danych źródłowych. GUI, CLI, dziennik zdarzeń i testy replay.
+- [ ] Oceny okresowe pracowników: migawki wyników zadań, terminowości i rozwoju kompetencji, ocena współpracy przez recenzenta oraz akceptacja właściciela bez automatycznych zmian HR.
 - [x] Cykl dnia firmy i kolejka zadań z walidacją statusów pracowników.
 - [x] Panel Symulator firm z widokami firm, zatrudnienia, zadań, projektów, zasobów i produktów.
 - [x] Projekty, kamienie milowe i zadania powiązane z etapami.
