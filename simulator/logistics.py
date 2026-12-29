@@ -24,6 +24,7 @@ class LogisticsSimulator:
         stock: dict[str, dict[str, int]] = {}
         movements: list[dict[str, Any]] = []
         customer_reservations: dict[str, dict[str, Any]] = {}
+        return_reservations: dict[str, dict[str, Any]] = {}
         for event in self.engine.state["domain_events"]:
             kind = event["event_type"]
             payload = event["payload"]
@@ -114,6 +115,43 @@ class LogisticsSimulator:
                     customer_reservations[payload["order_id"]] = {
                         "status": "RESERVED", "allocations": allocations,
                     }
+            elif kind == "company.intercompany.return_created":
+                allocations = deepcopy(payload["return"].get("warehouse_allocations", []))
+                if allocations:
+                    return_reservations[payload["return"]["return_id"]] = {
+                        "status": "RESERVED", "allocations": allocations,
+                    }
+            elif kind == "company.intercompany.return_shipment_dispatched":
+                reservation = return_reservations.get(payload.get("return_id"))
+                if reservation and reservation["status"] == "RESERVED":
+                    for allocation in reservation["allocations"]:
+                        warehouse_id = allocation["warehouse_id"]
+                        product_id = allocation["product_id"]
+                        quantity = allocation["quantity"]
+                        stock.setdefault(warehouse_id, {})[product_id] = (
+                            stock.setdefault(warehouse_id, {}).get(product_id, 0) - quantity
+                        )
+                        movements.append({
+                            "movement_id": event["event_id"], "movement_type": "INTERCOMPANY_RETURN_DISPATCHED",
+                            "warehouse_id": warehouse_id, "product_id": product_id,
+                            "quantity": -quantity, "at": event["occurred_at"],
+                            "reference_id": payload.get("shipment_id", ""),
+                        })
+                    reservation["status"] = "DISPATCHED"
+            elif kind == "company.intercompany.return_delivered":
+                warehouse_id = payload.get("destination_warehouse_id")
+                product_id = payload.get("product_id")
+                quantity = payload.get("quantity", 0)
+                if warehouse_id and product_id and quantity > 0:
+                    stock.setdefault(warehouse_id, {})[product_id] = (
+                        stock.setdefault(warehouse_id, {}).get(product_id, 0) + quantity
+                    )
+                    movements.append({
+                        "movement_id": event["event_id"], "movement_type": "INTERCOMPANY_RETURN_RECEIVED",
+                        "warehouse_id": warehouse_id, "product_id": product_id,
+                        "quantity": quantity, "at": event["occurred_at"],
+                        "reference_id": payload.get("return_id", ""),
+                    })
             elif kind == "company.intercompany.shipment_dispatched":
                 reservation = customer_reservations.get(payload.get("supplier_order_id"))
                 if reservation and reservation["status"] == "RESERVED":
@@ -169,6 +207,7 @@ class LogisticsSimulator:
         return {
             "warehouses": warehouses, "transfers": transfers, "stock": stock,
             "movements": movements, "customer_reservations": customer_reservations,
+            "return_reservations": return_reservations,
         }
 
     def create_warehouse(
@@ -261,12 +300,14 @@ class LogisticsSimulator:
             product = self.companies._get_product(product_id)
             customer_reserved = self._reserved_customer_quantity(state, warehouse_id, product_id)
             transfer_reserved = self._reserved_transfer_quantity(state, warehouse_id, product_id)
-            reserved = customer_reserved + transfer_reserved
+            return_reserved = self._reserved_return_quantity(state, warehouse_id, product_id)
+            reserved = customer_reserved + transfer_reserved + return_reserved
             entries.append({
                 "product_id": product_id, "product_name": product["name"],
                 "quantity": quantity, "reserved_quantity": reserved,
                 "customer_reserved_quantity": customer_reserved,
                 "transfer_reserved_quantity": transfer_reserved,
+                "return_reserved_quantity": return_reserved,
                 "available_quantity": quantity - reserved,
             })
         return {"warehouse": deepcopy(warehouse), "items": entries}
@@ -305,6 +346,16 @@ class LogisticsSimulator:
         )
 
     @staticmethod
+    def _reserved_return_quantity(state: dict[str, Any], warehouse_id: str, product_id: str) -> int:
+        return sum(
+            allocation["quantity"]
+            for reservation in state.get("return_reservations", {}).values()
+            if reservation["status"] == "RESERVED"
+            for allocation in reservation["allocations"]
+            if allocation["warehouse_id"] == warehouse_id and allocation["product_id"] == product_id
+        )
+
+    @staticmethod
     def _reserved_transfer_quantity(state: dict[str, Any], warehouse_id: str, product_id: str) -> int:
         return sum(
             item["quantity"] for item in state["transfers"].values()
@@ -330,7 +381,8 @@ class LogisticsSimulator:
             on_hand = state["stock"].get(warehouse["warehouse_id"], {}).get(product_id, 0)
             customer_reserved = self._reserved_customer_quantity(state, warehouse["warehouse_id"], product_id)
             transfer_reserved = self._reserved_transfer_quantity(state, warehouse["warehouse_id"], product_id)
-            available = on_hand - customer_reserved - transfer_reserved
+            return_reserved = self._reserved_return_quantity(state, warehouse["warehouse_id"], product_id)
+            available = on_hand - customer_reserved - transfer_reserved - return_reserved
             if available <= 0:
                 continue
             amount = min(available, remaining)
@@ -374,7 +426,8 @@ class LogisticsSimulator:
             raise SimulationError("Destination warehouse capacity would be exceeded.")
         transfer_reserved = self._reserved_transfer_quantity(state, source_warehouse_id, product_id)
         customer_reserved = self._reserved_customer_quantity(state, source_warehouse_id, product_id)
-        reserved = transfer_reserved + customer_reserved
+        return_reserved = self._reserved_return_quantity(state, source_warehouse_id, product_id)
+        reserved = transfer_reserved + customer_reserved + return_reserved
         if quantity > available - reserved:
             raise SimulationError(f"Only {max(0, available - reserved)} units are available at the source warehouse.")
         now = utc_iso(self.engine.simulation_time)
