@@ -207,7 +207,7 @@ class EconomySimulator:
             elif event_type == "company.customer_order_delivered":
                 order = customer_orders.get(payload.get("order_id"))
                 if order is not None:
-                    if order["buyer_account_id"]:
+                    if order.get("buyer_account_id"):
                         raise EconomyError("A priced customer order must settle SRT at delivery.")
                     order["status"] = "DELIVERED"
             elif event_type == "company.customer_order_settled":
