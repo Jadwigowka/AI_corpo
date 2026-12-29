@@ -51,6 +51,29 @@ class SharedMemoryServiceTests(unittest.TestCase):
                         source="Agent report",
                     )
 
+    def test_rejects_invalid_timestamp_and_more_secret_formats(self):
+        for event_time in ("yesterday", "", "2026-99-99"):
+            with self.subTest(event_time=event_time):
+                with self.assertRaises(SharedMemoryError):
+                    self.service.propose(
+                        agent_id="AGENT-001",
+                        category="EVENT",
+                        title="Invalid timestamp",
+                        content="Public event.",
+                        source="Test source.",
+                        event_time=event_time,
+                    )
+        for content in ("api_key: abc", "Authorization: Bearer abc", "client_secret=abc"):
+            with self.subTest(content=content):
+                with self.assertRaises(SharedMemoryError):
+                    self.service.propose(
+                        agent_id="AGENT-001",
+                        category="OTHER",
+                        title="Credential test",
+                        content=content,
+                        source="Test source.",
+                    )
+
     def test_rejects_unknown_category(self):
         with self.assertRaises(SharedMemoryError):
             self.service.propose(
