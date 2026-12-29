@@ -2676,6 +2676,79 @@ class CompanySimulator:
             organization_id, employee_id, start_at, end_exclusive,
         )
 
+    def get_collaboration_report(
+        self, period_start: str, period_end: str,
+        organization_id: str | None = None,
+    ) -> dict[str, Any]:
+        """Return period-bounded collaboration evidence by employee and department."""
+        start_day, end_day, start_at, end_exclusive = self._parse_performance_period(
+            period_start, period_end,
+        )
+        organizations = [
+            entity for entity in self.engine.state["entities"].values()
+            if entity.get("entity_type") == "organization"
+            and (organization_id is None or entity.get("attributes", {}).get("organization_id") == organization_id)
+        ]
+        if organization_id is not None and not organizations:
+            raise SimulationError(f"Unknown organization: {organization_id}")
+        employee_rows = []
+        department_totals = {}
+        totals = Counter()
+        for organization in sorted(organizations, key=lambda item: item["entity_id"]):
+            org_id = organization["attributes"].get("organization_id")
+            if not org_id:
+                continue
+            employments = [
+                entity for entity in self.engine.state["entities"].values()
+                if entity.get("entity_type") == "employment"
+                and entity["entity_id"].startswith(f"employment-{org_id}-")
+                and entity.get("attributes", {}).get("employment_status") == "active_working_assignment"
+            ]
+            for employment in sorted(employments, key=lambda item: item["entity_id"]):
+                attrs = employment["attributes"]
+                employee_id = attrs.get("employee_id")
+                if not employee_id or f"agent-{employee_id}" not in self.engine.state["entities"]:
+                    continue
+                evidence = self._employee_performance_evidence(org_id, employee_id, start_at, end_exclusive)
+                metrics = evidence["collaboration_metrics"]
+                person = self.engine.state["entities"].get(f"agent-{employee_id}", {})
+                person_attrs = person.get("attributes", {})
+                row = {
+                    "organization_id": org_id, "employee_id": employee_id,
+                    "display_name": person_attrs.get("display_name") or person_attrs.get("name") or employee_id,
+                    "department": attrs.get("department") or "Unassigned",
+                    "role": attrs.get("role") or "",
+                    "events_in_period": evidence["collaboration_events_in_period"],
+                    "metrics": metrics,
+                }
+                employee_rows.append(row)
+                department = row["department"]
+                dept = department_totals.setdefault(department, {
+                    "department": department, "employees": 0, "employees_with_events": 0,
+                    "events_in_period": 0, "metrics": Counter(),
+                })
+                dept["employees"] += 1
+                dept["employees_with_events"] += int(row["events_in_period"] > 0)
+                dept["events_in_period"] += row["events_in_period"]
+                for key, value in metrics.items():
+                    dept["metrics"][key] += value
+                    totals[key] += value
+        department_rows = []
+        for department in sorted(department_totals):
+            row = department_totals[department]
+            row["metrics"] = dict(row["metrics"])
+            department_rows.append(row)
+        return {
+            "period_start": start_day.isoformat(), "period_end": end_day.isoformat(),
+            "organization_id": organization_id or "ALL",
+            "active_employees": len(employee_rows),
+            "employees_with_events": sum(row["events_in_period"] > 0 for row in employee_rows),
+            "events_in_period": sum(row["events_in_period"] for row in employee_rows) // 2,
+            "metrics": dict(totals), "by_department": department_rows,
+            "by_employee": employee_rows,
+            "interpretation_note": "Counts describe documented activity, not collaboration quality. Each event involves two employees; totals are reported once per event.",
+            "read_only": True,
+        }
     def create_employee_performance_review(
         self,
         organization_id: str,
