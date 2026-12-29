@@ -594,7 +594,7 @@ class PayrollSimulator:
                         or prior_tax.get("actor_id") != "OWNER"
                         or prior_tax.get("reference") != f"PAYROLL-TAX-{organization_id}-{period}"
                         or prior_tax.get("description") != expected_description
-                        or prior_tax.get("transaction_type") != "INTERNAL_TRANSFER"
+                        or prior_tax.get("transaction_type") != "PAYROLL_WITHHOLDING"
                         or prior_tax_entries != expected_tax_entries
                     ):
                         raise SimulationError(
@@ -761,7 +761,7 @@ class PayrollSimulator:
                         f"policy {payment['tax_policy_id']}."
                     ),
                     owner_secret=owner_secret,
-                    transaction_type="INTERNAL_TRANSFER",
+                    transaction_type="PAYROLL_WITHHOLDING",
                 )
             results.append({
                 "employee_id": employee_id,
