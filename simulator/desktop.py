@@ -3048,32 +3048,115 @@ class CompanySimulationWindow:
             report = self.company.get_skill_training_recommendations(
                 organization_id=None if organization_id.strip().upper() == "ALL" else organization_id.strip(),
             )
-            rows = []
-            for item in report["recommendations"]:
-                rows.append({
-                    "scope": "Szkolenie" if item["action"] == "PROPOSE_TRAINING" else "Weryfikacja",
-                    "name": f'{item["display_name"]} ({item["employee_id"]}) — {item["skill"]}',
-                    "events": item["suggested_target_level"] or "-",
-                    "metrics": {
-                        "department": item["department"],
-                        "gap_status": item["gap_status"],
-                        "action": item["action"],
-                        "current_level": item["current_level"],
-                        "required_level": item["required_level"],
-                        "suggested_target_level": item["suggested_target_level"],
-                        "suggested_title": item["suggested_title"],
-                        "requires_operator_approval": item["requires_operator_approval"],
-                        "rationale": item["rationale"],
-                    },
-                })
-            summary = (
-                f'Organizacja: {report["organization_id"]}; propozycje szkoleń: '
-                f'{report["training_proposals"]}; propozycje weryfikacji: '
-                f'{report["verification_proposals"]}. ' + report["interpretation_note"]
-            )
-            self._show_collaboration_rows("Propozycje szkoleń", summary, rows)
         except SimulationError as exc:
             messagebox.showerror("Nie wygenerowano propozycji", str(exc), parent=self.window)
+            return
+
+        dialog = tk.Toplevel(self.window)
+        dialog.title("Propozycje szkoleń i weryfikacji")
+        dialog.geometry("1120x590")
+        dialog.minsize(850, 420)
+        frame = ttk.Frame(dialog, padding=10)
+        frame.pack(fill="both", expand=True)
+        summary = (
+            f'Organizacja: {report["organization_id"]}; propozycje szkoleń: '
+            f'{report["training_proposals"]}; propozycje weryfikacji: '
+            f'{report["verification_proposals"]}. '
+            "Zaznacz propozycję szkolenia, aby utworzyć wpis PLANNED. "
+            "Weryfikacja istniejącej kompetencji wymaga osobnego sprawdzenia dowodów."
+        )
+        ttk.Label(frame, text=summary, wraplength=1060, justify="left").pack(anchor="w", pady=(0, 8))
+        columns = ("action", "employee", "department", "skill", "current", "required", "target", "status")
+        tree = ttk.Treeview(frame, columns=columns, show="headings", selectmode="browse")
+        headings = (
+            ("action", "Działanie", 145), ("employee", "Pracownik", 210),
+            ("department", "Dział", 110), ("skill", "Kompetencja", 140),
+            ("current", "Poziom obecny", 95), ("required", "Wymagany", 85),
+            ("target", "Docelowy", 85), ("status", "Stan profilu", 135),
+        )
+        for column, heading, width in headings:
+            tree.heading(column, text=heading)
+            tree.column(column, width=width, minwidth=65, anchor="w")
+        scrollbar = ttk.Scrollbar(frame, orient="vertical", command=tree.yview)
+        tree.configure(yscrollcommand=scrollbar.set)
+        tree.pack(side="left", fill="both", expand=True)
+        scrollbar.pack(side="right", fill="y")
+        recommendations = {}
+        for index, item in enumerate(report["recommendations"]):
+            action_label = "Utwórz szkolenie" if item["action"] == "PROPOSE_TRAINING" else "Zweryfikuj dowody"
+            tree.insert("", "end", iid=str(index), values=(
+                action_label,
+                f'{item["display_name"]} ({item["employee_id"]})',
+                item["department"], item["skill"], item["current_level"],
+                item["required_level"], item["suggested_target_level"] or "—",
+                item["gap_status"],
+            ))
+            recommendations[str(index)] = item
+
+        details = tk.StringVar(value="Wybierz wiersz, aby zobaczyć uzasadnienie.")
+        ttk.Label(dialog, textvariable=details, wraplength=1080, justify="left").pack(
+            fill="x", padx=10, pady=(0, 8),
+        )
+
+        def show_details(_event=None):
+            selected = tree.selection()
+            if not selected:
+                return
+            item = recommendations[selected[0]]
+            details.set(
+                f'{item["rationale"]} Poziom wymagany: {item["required_level"]}; '
+                f'obecny: {item["current_level"]}; docelowy: '
+                f'{item["suggested_target_level"] or "nie dotyczy"}.'
+            )
+
+        def create_selected_training():
+            selected = tree.selection()
+            if not selected:
+                messagebox.showwarning("Wybór propozycji", "Najpierw zaznacz propozycję.", parent=dialog)
+                return
+            item = recommendations[selected[0]]
+            if item["action"] != "PROPOSE_TRAINING":
+                messagebox.showinfo(
+                    "Wymagana weryfikacja",
+                    "Ta pozycja dotyczy istniejącej, niezweryfikowanej kompetencji. "
+                    "Sprawdź dowody w profilu pracownika; nie twórz szkolenia automatycznie.",
+                    parent=dialog,
+                )
+                return
+            if not messagebox.askyesno(
+                "Zatwierdź utworzenie szkolenia",
+                f'Utworzyć szkolenie dla {item["display_name"]} ({item["employee_id"]})?\\n\\n'
+                f'Kompetencja: {item["skill"]}\\n'
+                f'Poziom obecny: {item["current_level"]}\\n'
+                f'Poziom docelowy: {item["suggested_target_level"]}\\n'
+                "Wpis zostanie zapisany jako PLANNED. Nie uruchomi szkolenia ani agenta.",
+                parent=dialog,
+            ):
+                return
+            try:
+                training = self.company.create_employee_training(
+                    item["organization_id"], item["employee_id"], item["skill"],
+                    item["suggested_target_level"], item["suggested_title"],
+                    created_by="OWNER",
+                )
+                self.refresh()
+                messagebox.showinfo(
+                    "Szkolenie utworzone",
+                    f'Szkolenie {training["training_id"]} zapisano jako PLANNED.',
+                    parent=dialog,
+                )
+                dialog.destroy()
+            except SimulationError as exc:
+                messagebox.showerror("Nie utworzono szkolenia", str(exc), parent=dialog)
+
+        tree.bind("<<TreeviewSelect>>", show_details)
+        actions = ttk.Frame(dialog, padding=(10, 0, 10, 10))
+        actions.pack(fill="x")
+        ttk.Button(
+            actions, text="Zatwierdź i utwórz szkolenie",
+            command=create_selected_training,
+        ).pack(side="left")
+        ttk.Button(actions, text="Zamknij", command=dialog.destroy).pack(side="right")
 
     def show_skill_gap_report(self) -> None:
         organization_id = simpledialog.askstring(
