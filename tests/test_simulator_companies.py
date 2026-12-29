@@ -1348,11 +1348,18 @@ class CompanySimulatorTests(unittest.TestCase):
         self.assertEqual(submitted["status"], "SUBMITTED_FOR_REVIEW")
         self.assertIsNone(self.company.get_employee_skill_profile("ACME-001", "AGENT-001"))
 
+        criteria = {
+            item["criterion_id"]: "MET"
+            for item in self.company.get_employee_training_review_checklist(
+                training["training_id"],
+            )["criteria"]
+        }
         reviewed = self.company.review_employee_training(
             training["training_id"],
             "ACCEPTED",
             reviewer_id="OWNER",
             feedback="Evidence checked against the exercise requirements.",
+            criterion_results=criteria,
         )
         self.assertEqual(reviewed["training"]["status"], "ACCEPTED")
         skill = reviewed["skill_profile"]["skills"][0]
@@ -1668,8 +1675,15 @@ class CompanySimulatorTests(unittest.TestCase):
             training["training_id"], "AGENT-001",
             "Completed SQL exercises and documented query results.",
         )
+        criteria = {
+            item["criterion_id"]: "MET"
+            for item in self.company.get_employee_training_review_checklist(
+                training["training_id"],
+            )["criteria"]
+        }
         self.company.review_employee_training(
             training["training_id"], "ACCEPTED", reviewer_id="OWNER",
+            criterion_results=criteria,
         )
         self.engine.advance_time(days=1)
 
