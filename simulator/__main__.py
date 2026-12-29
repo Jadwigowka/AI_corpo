@@ -39,6 +39,8 @@ def main() -> int:
     modes.add_argument("--sandbox-economy-request-issuance", nargs=7, metavar=("REQUEST_ID", "REQUESTER_ID", "BENEFICIARY_ACCOUNT_ID", "AMOUNT_MINOR", "PURPOSE", "JUSTIFICATION", "REFERENCE"), help="Submit an SRT issuance proposal; does not create money")
     modes.add_argument("--sandbox-economy-approve-issuance", nargs=3, metavar=("REQUEST_ID", "OWNER_CONFIRMATION", "APPROVAL_REFERENCE"), help="Approve exact SRT issuance terms as the local owner operator")
     modes.add_argument("--sandbox-economy-execute-issuance", nargs=2, metavar=("REQUEST_ID", "EXECUTION_CONFIRMATION"), help="Execute a previously approved SRT issuance as the local owner operator")
+    modes.add_argument("--sandbox-economy-create-reward-contract", nargs=7, metavar=("WORK_ITEM_ID", "AGENT_ID", "AGENT_ACCOUNT_ID", "BUDGET_ACCOUNT_ID", "AMOUNT_MINOR", "ACCEPTANCE_CRITERIA", "APPROVAL_REFERENCE"), help="Approve and reserve a fixed development reward before the assigned agent starts work")
+    modes.add_argument("--sandbox-economy-pay-development-reward", metavar="WORK_ITEM_ID", help="Retry an owner-approved reward payout after the contracted task was accepted")
     modes.add_argument("--sandbox-run-days", type=int, metavar="DAYS", help="Run deterministic company-day cycles in the isolated sandbox")
     modes.add_argument("--sandbox-list-work-items", action="store_true", help="List sandbox work items")
     modes.add_argument("--sandbox-suggest-work-item-assignees", metavar="WORK_ITEM_ID", help="Suggest verified employees based on skills, department and workload")
@@ -188,6 +190,8 @@ def main() -> int:
         or args.sandbox_economy_request_issuance is not None
         or args.sandbox_economy_approve_issuance is not None
         or args.sandbox_economy_execute_issuance is not None
+        or args.sandbox_economy_create_reward_contract is not None
+        or args.sandbox_economy_pay_development_reward is not None
         or args.sandbox_run_days is not None
         or args.sandbox_list_work_items
         or args.sandbox_suggest_work_item_assignees is not None
@@ -374,6 +378,25 @@ def main() -> int:
                 request_id,
                 owner_secret,
                 confirmation,
+            )
+        elif args.sandbox_economy_create_reward_contract is not None:
+            work_item_id, agent_id, agent_account_id, budget_account_id, amount_text, criteria, approval_reference = args.sandbox_economy_create_reward_contract
+            owner_secret = getpass("Owner authorization secret: ")
+            result = EconomySimulator(engine).create_development_reward_contract(
+                work_item_id,
+                agent_id,
+                agent_account_id,
+                budget_account_id,
+                int(amount_text),
+                criteria,
+                approval_reference,
+                owner_secret,
+            )
+        elif args.sandbox_economy_pay_development_reward is not None:
+            owner_secret = getpass("Owner authorization secret: ")
+            result = EconomySimulator(engine).pay_development_reward(
+                args.sandbox_economy_pay_development_reward,
+                owner_secret,
             )
         else:
             company = CompanySimulator(engine)
@@ -831,7 +854,17 @@ def main() -> int:
             elif args.sandbox_review_work_item is not None:
                 work_item_id, decision = args.sandbox_review_work_item
                 feedback = args.reason if decision == "CHANGES_REQUESTED" else ""
-                result = company.review_work_item(work_item_id, decision, feedback)
+                owner_secret = None
+                if decision == "ACCEPTED":
+                    economy = EconomySimulator(engine)
+                    if economy.get_development_reward_contract(work_item_id) is not None:
+                        owner_secret = getpass("Owner authorization secret to accept and pay the contracted reward: ")
+                result = company.review_work_item(
+                    work_item_id,
+                    decision,
+                    feedback,
+                    owner_secret=owner_secret,
+                )
             else:
                 result = company.cancel_work_item(args.sandbox_cancel_work_item, args.reason)
         _json(result)
