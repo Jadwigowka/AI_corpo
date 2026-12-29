@@ -151,6 +151,14 @@ class CommunicationService:
                             f"Mailbox event log is corrupted at events.jsonl:{line_number}."
                         ) from exc
                     if existing.get("event_id") == event_id:
+                        if (
+                            existing.get("message_id") != message_id
+                            or existing.get("event_type") != event_type
+                            or existing.get("actor_id") != actor_id
+                        ):
+                            raise CommunicationError(
+                                "Mailbox event log contains a conflicting idempotency record."
+                            )
                         fcntl.flock(stream.fileno(), fcntl.LOCK_UN)
                         return existing
                 event = {
@@ -188,6 +196,7 @@ class CommunicationService:
                 or not isinstance(actor_id, str)
                 or not isinstance(timestamp, str)
                 or message is None
+                or event.get("event_id") != f"{message_id}:{event_type}:{actor_id}"
             ):
                 raise CommunicationError("Mailbox event log contains an invalid status record.")
             if event_type in {"DELIVERED", "READ"} and actor_id not in message.get("recipient_ids", []):
@@ -490,7 +499,9 @@ class AgentMailbox:
         subject: str,
         body: str,
     ) -> dict[str, Any]:
-        original = self.service.mark_read(original_message_id, self.agent_id)
+        original = self.service.get_message(original_message_id, self.agent_id)
+        if self.agent_id in original.get("recipient_ids", []):
+            original = self.service.mark_read(original_message_id, self.agent_id)
         recipients = (
             [original["sender_id"]]
             if self.agent_id in original.get("recipient_ids", [])
