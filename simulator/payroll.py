@@ -507,6 +507,19 @@ class PayrollSimulator:
                 policy = self._tax_policy_for(state, organization_id, period)
                 if policy is None:
                     continue
+                try:
+                    legal_basis = self.economy._require_active_tax_law(
+                        policy["legal_basis_law_id"],
+                        f"{period}-01T00:00:00+00:00",
+                    )
+                except EconomyError as exc:
+                    raise SimulationError(
+                        f"Payroll tax receipt has no active TAXATION law for {period}: {exc}"
+                    ) from exc
+                if legal_basis["publication_reference"] != policy["legal_basis_publication_reference"]:
+                    raise SimulationError(
+                        f"Payroll tax receipt legal publication reference does not match policy {policy['policy_id']}."
+                    )
 
                 for employee_id in sorted(salary_employee_ids.get(organization_id, set())):
                     if operation_id != self._tax_operation_id(
@@ -699,8 +712,7 @@ class PayrollSimulator:
             try:
                 self.economy._require_active_tax_law(
                     tax_policy["legal_basis_law_id"],
-                    self.engine.simulation_time.isoformat(),
-                    self.engine.state["sequence"] + 1,
+                    f"{period}-01T00:00:00+00:00",
                 )
             except EconomyError as exc:
                 raise SimulationError(
