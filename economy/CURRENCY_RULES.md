@@ -56,6 +56,10 @@ System stosuje podwójny zapis: zwykły transfer obciąża jeden rachunek i uzna
 ## 7. Budżety i podatki
 Budżet organizacji jest planem i limitem wydatków, a nie osobnym źródłem pieniądza. Podatki mogą być pobierane wyłącznie na podstawie zatwierdzonej ustawy. Stawki podatkowe pozostają nieustalone do czasu przyjęcia prawa.
 
+## 7a. Podatek od sprzedaży — implementacja sandboxowa
+
+Kod sandboxa zawiera techniczny mechanizm podatku od sprzedaży SRT. Nie pozwala jednak ustawić stawki bez aktywnego, promulgowanego aktu kategorii `TAXATION`. Polityka podatkowa zapisuje identyfikator aktu i numer publikacji, a ocena sprzedaży uwzględnia chronologię promulgacji i uchylenia. Należność powstała przed uchyleniem pozostaje do pobrania; późniejsze sprzedaże nie otrzymują nowej oceny. To implementacja testowa w sandboxie, nie aktywacja podatków ani zmiana statusu niniejszego projektu zasad.
+
 ## 8. Kredyty i bankowość
 Kredyty, odsetki, rezerwy bankowe i banki komercyjne nie są aktywne ani zdefiniowane operacyjnie. W sandboxie istnieje wyłącznie techniczny rachunek zobowiązania podaży `SRT-CIRCULATION`; nie jest to pełny bank centralny. Wymagają osobnych przepisów, modeli ryzyka i procedur audytu.
 
