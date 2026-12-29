@@ -369,6 +369,7 @@ class PayrollSimulatorTests(unittest.TestCase):
                 "CONFIGURED",
             )
             integrated_report = WorldReportSimulator(self.engine).report()
+            self.assertEqual(integrated_report["summary"]["payroll_paid_minor"], 3000)
             self.assertEqual(integrated_report["summary"]["payroll_gross_paid_minor"], 3000)
             self.assertEqual(integrated_report["summary"]["payroll_net_paid_minor"], 2700)
             self.assertEqual(integrated_report["summary"]["payroll_withheld_minor"], 300)
