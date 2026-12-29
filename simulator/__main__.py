@@ -137,6 +137,7 @@ def main() -> int:
     parser.add_argument("--result", default="Completed in the controlled company sandbox.")
     parser.add_argument("--warehouse-id", help="Optional destination warehouse for completed production")
     parser.add_argument("--reason", default="Cancelled in the controlled company sandbox.")
+    parser.add_argument("--training-feedback", default="", help="Reviewer feedback for an employee training")
     args = parser.parse_args()
 
     sandbox_mode = (
@@ -286,7 +287,7 @@ def main() -> int:
             elif args.sandbox_review_employee_training is not None:
                 training_id, decision = args.sandbox_review_employee_training
                 result = company.review_employee_training(
-                    training_id, decision, reviewer_id="OWNER", feedback=args.reason,
+                    training_id, decision, reviewer_id="OWNER", feedback=args.training_feedback,
                 )
             elif args.sandbox_set_work_item_required_skills is not None:
                 work_item_id, skills_json = args.sandbox_set_work_item_required_skills
