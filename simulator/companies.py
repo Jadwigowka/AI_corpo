@@ -79,10 +79,10 @@ class CompanySimulator:
             elif event_type == "company.customer_order_created":
                 order = deepcopy(payload["order"])
                 state["customer_orders"][order["order_id"]] = order
-            elif event_type == "company.intercompany.return_delivered":
+            elif event_type in {"company.intercompany.return_delivered", "company.transport.intercompany_return_arrived"}:
                 product = state["products"].get(payload["product_id"])
                 if product is not None:
-                    product["stock_quantity"] = product.get("stock_quantity", 0) + payload["quantity"]
+                    product["stock_quantity"] = product.get("stock_quantity", 0) + payload.get("saleable_quantity", payload["quantity"])
                     product["updated_at"] = event["occurred_at"]
             elif event_type == "company.transport.warehouse_transfer_arrived":
                 product = state["products"].get(payload["product_id"])
@@ -94,6 +94,7 @@ class CompanySimulator:
                 "company.customer_order_accepted",
                 "company.customer_order_delivered",
                 "company.intercompany.shipment_delivered",
+                "company.transport.intercompany_shipment_arrived",
                 "company.customer_order_cancelled",
             }:
                 order = state["customer_orders"].get(payload["order_id"])
@@ -107,6 +108,7 @@ class CompanySimulator:
                     elif event_type in {
                         "company.customer_order_delivered",
                         "company.intercompany.shipment_delivered",
+                        "company.transport.intercompany_shipment_arrived",
                     }:
                         order["status"] = "DELIVERED"
                         order["delivered_at"] = event["occurred_at"]
