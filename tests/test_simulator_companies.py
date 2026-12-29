@@ -1752,6 +1752,22 @@ class CompanySimulatorTests(unittest.TestCase):
         self.assertEqual(all_report["events_in_period"], 2)
         with self.assertRaisesRegex(SimulationError, "must be closed"):
             self.company.get_collaboration_report(self.engine.simulation_time.date().isoformat(), self.engine.simulation_time.date().isoformat(), "ACME-001")
+    def test_collaboration_period_comparison_returns_department_and_employee_deltas(self):
+        item = self.create_item()
+        self.company.record_employee_collaboration_event(item["work_item_id"], "HANDOFF", "AGENT-001", "AGENT-002", "A documented handoff during the first reporting period.")
+        self.engine.advance_time(days=1)
+        self.company.record_employee_collaboration_event(item["work_item_id"], "HELP_REQUEST", "AGENT-001", "AGENT-002", "A documented request for help during the second reporting period.")
+        self.engine.advance_time(days=1)
+        result = self.company.compare_collaboration_periods(
+            "2026-01-01", "2026-01-01", "2026-01-02", "2026-01-02", "ACME-001",
+        )
+        self.assertTrue(result["read_only"])
+        self.assertEqual(result["events_change"], 0)
+        self.assertEqual(result["metric_changes"]["help_requests_sent"], 1)
+        self.assertEqual(result["metric_changes"]["handoffs_given"], -1)
+        self.assertEqual(len(result["by_department"]), 2)
+        self.assertEqual(len(result["by_employee"]), 2)
+        self.assertIn("not necessarily mean better", result["interpretation_note"])
     def test_collaboration_event_requires_two_active_employees_of_task_organization(self):
         item = self.create_item()
         with self.assertRaisesRegex(SimulationError, "Unknown employee"):
