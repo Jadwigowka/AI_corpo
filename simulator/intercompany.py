@@ -58,17 +58,6 @@ class IntercompanySimulator:
                         "actor_id": payload.get("actor_id", "OWNER"),
                         "note": payload.get("note", ""),
                     })
-                if kind == "company.intercompany.shipment_delivered" and shipment:
-                    order = orders.get(shipment["order_id"])
-                    if order:
-                        key = f'{order["buyer_organization_id"]}:{order["product_id"]}'
-                        record = incoming.setdefault(key, {
-                            "organization_id": order["buyer_organization_id"],
-                            "product_id": order["product_id"],
-                            "product_name": order["product_name"],
-                            "quantity_received": 0,
-                        })
-                        record["quantity_received"] += order["quantity"]
             elif kind == "company.intercompany.inventory_received":
                 key = f'{payload["organization_id"]}:{payload["product_id"]}'
                 record = incoming.setdefault(key, {
