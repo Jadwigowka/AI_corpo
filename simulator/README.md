@@ -445,7 +445,7 @@ Katalog zawiera wersjonowane w kodzie szablony programów z modułami, materiał
 
 Katalog jest odczytowy i nie zapisuje postępu ani nie uruchamia kursów. Przy tworzeniu szkolenia system dopasowuje program po nazwie kompetencji i zapisuje jego kopię w rekordzie szkolenia. Dzięki temu późniejsza zmiana katalogu nie zmienia rozpoczętego już kursu.
 
-Po jawnym starcie szkolenia pracownik może zaliczać moduły, przekazując dowód wykonania ćwiczenia. Każdy moduł można zaliczyć tylko raz; wymagane są wszystkie moduły programu. Dopiero wtedy można przesłać całe szkolenie do niezależnej recenzji. Zatwierdzenie recenzenta pozostaje jedynym etapem aktualizującym zweryfikowany profil kompetencji. Szkolenia bez dopasowanego programu zachowują dotychczasowy, zgodny wstecz tryb zgłoszenia.
+Po jawnym starcie szkolenia pracownik może zaliczać moduły, przekazując dowód wykonania ćwiczenia. Każdy moduł można zaliczyć tylko raz; wymagane są wszystkie moduły programu. Dopiero wtedy można przesłać całe szkolenie do niezależnej recenzji. W GUI służy do tego przycisk **Zaliczyć moduł** w zakładce szkoleń; pokazuje on materiał, ćwiczenie i kryteria, a następnie zapisuje dowód pracownika. Zatwierdzenie recenzenta pozostaje jedynym etapem aktualizującym zweryfikowany profil kompetencji. Szkolenia bez dopasowanego programu zachowują dotychczasowy, zgodny wstecz tryb zgłoszenia.
 
 CLI:
 ```bash
