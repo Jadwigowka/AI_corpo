@@ -3891,6 +3891,24 @@ class CompanySimulator:
                 )
             except EconomyError as exc:
                 raise SimulationError(str(exc)) from exc
+            from .government_execution import (
+                GovernmentExecutionError,
+                GovernmentExecutionSimulator,
+            )
+
+            try:
+                directive = GovernmentExecutionSimulator(
+                    self.engine
+                )._require_executable_directive(source_reference["source_id"])
+            except GovernmentExecutionError as exc:
+                raise SimulationError(str(exc)) from exc
+            if (
+                directive["approval_event_id"] != source_reference["source_event_id"]
+                or directive["legal_basis_law_id"] != source_reference["legal_basis_id"]
+            ):
+                raise SimulationError(
+                    "Work-item source reference does not match the currently approved ministry directive."
+                )
             reference = dict(source_reference)
 
         due = None
