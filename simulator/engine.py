@@ -324,9 +324,10 @@ class SimulationEngine:
     ) -> StoredEvent:
         self._ensure_running()
         if not isinstance(event_type, str) or not re.fullmatch(
-            r"company\.[a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*)*", event_type
+            r"(?:company|economy|banking|politics|society|government)\.[a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*)*",
+            event_type,
         ):
-            raise SimulationError("Only namespaced company-domain event types are accepted.")
+            raise SimulationError("Only supported namespaced simulation domain events are accepted.")
         if event_type in _RESERVED_EVENT_TYPES:
             raise SimulationError("Reserved simulation event type.")
         if not isinstance(payload, dict):
