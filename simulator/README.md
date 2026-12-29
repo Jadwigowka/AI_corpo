@@ -301,7 +301,7 @@ Cykl oceny:
 1. Operator tworzy szkic dla aktywnego pracownika i dat początkowej/końcowej. Okres nie może wykraczać poza zegar symulacji.
 2. System zapisuje migawkę mierzalnych danych.
 3. Oceniający uzupełnia cztery oceny i dowody.
-4. Właściciel zatwierdza albo odrzuca ocenę. Oceniający nie może zatwierdzić własnej oceny, a decyzje końcowe są ograniczone do `OWNER`.
+4. Oceniającym musi być aktywny pracownik tej samej organizacji, inny niż osoba oceniana. Właściciel niezależnie zatwierdza albo odrzuca ocenę; nie może zatwierdzić własnej oceny, a decyzje końcowe są ograniczone do `OWNER`.
 5. Odrzuconą ocenę można zastąpić nowym szkicem dla tego samego okresu; jednocześnie może istnieć tylko jedna nieodrzucona ocena danego pracownika za dany okres.
 
 Ocena nie modyfikuje HR, stanowiska, zatrudnienia, wynagrodzeń, statusu runtime, kompetencji ani propozycji awansów. Wynik może być później wykorzystany jako materiał dla osobnej, jawnie zatwierdzanej procedury kadrowej.
