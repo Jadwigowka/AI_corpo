@@ -45,6 +45,9 @@ def main() -> int:
     modes.add_argument("--sandbox-economy-set-sales-tax-policy", nargs=4, metavar=("POLICY_ID", "RATE_BPS", "GOVERNMENT_ACCOUNT_ID", "APPROVAL_REFERENCE"), help="Set an owner-approved SRT sales tax rate for future settled sales")
     modes.add_argument("--sandbox-economy-collect-sales-tax", metavar="SALE_EVENT_ID", help="Collect the signed sales tax assessment for one settled sale")
     modes.add_argument("--sandbox-economy-cancel-reward-contract", nargs=2, metavar=("WORK_ITEM_ID", "REASON"), help="Cancel an unpaid reward contract and release its reserved funds")
+    modes.add_argument("--sandbox-economy-create-public-expenditure", nargs=8, metavar=("CONTRACT_ID", "BUDGET_ACCOUNT_ID", "PAYEE_ACCOUNT_ID", "AMOUNT_MINOR", "CATEGORY", "PURPOSE", "DELIVERABLE", "APPROVAL_REFERENCE"), help="Approve and reserve a government budget expenditure before work starts")
+    modes.add_argument("--sandbox-economy-pay-public-expenditure", nargs=2, metavar=("CONTRACT_ID", "ACCEPTANCE_REFERENCE"), help="Pay an approved public expenditure after owner acceptance of the deliverable")
+    modes.add_argument("--sandbox-economy-cancel-public-expenditure", nargs=2, metavar=("CONTRACT_ID", "REASON"), help="Cancel an unpaid public expenditure and release the budget reservation")
     modes.add_argument("--sandbox-run-days", type=int, metavar="DAYS", help="Run deterministic company-day cycles in the isolated sandbox")
     modes.add_argument("--sandbox-list-work-items", action="store_true", help="List sandbox work items")
     modes.add_argument("--sandbox-suggest-work-item-assignees", metavar="WORK_ITEM_ID", help="Suggest verified employees based on skills, department and workload")
@@ -199,6 +202,9 @@ def main() -> int:
         or args.sandbox_economy_create_reward_contract is not None
         or args.sandbox_economy_pay_development_reward is not None
         or args.sandbox_economy_cancel_reward_contract is not None
+        or args.sandbox_economy_create_public_expenditure is not None
+        or args.sandbox_economy_pay_public_expenditure is not None
+        or args.sandbox_economy_cancel_public_expenditure is not None
         or args.sandbox_economy_set_product_price is not None
         or args.sandbox_economy_set_sales_tax_policy is not None
         or args.sandbox_economy_collect_sales_tax is not None
@@ -440,6 +446,36 @@ def main() -> int:
             owner_secret = getpass("Owner authorization secret: ")
             result = EconomySimulator(engine).cancel_development_reward_contract(
                 work_item_id,
+                owner_secret,
+                cancellation_reason,
+            )
+        elif args.sandbox_economy_create_public_expenditure is not None:
+            contract_id, budget_id, payee_id, amount_text, category, purpose, deliverable, approval_reference = args.sandbox_economy_create_public_expenditure
+            owner_secret = getpass("Owner authorization secret: ")
+            result = EconomySimulator(engine).create_public_expenditure_contract(
+                contract_id,
+                budget_id,
+                payee_id,
+                int(amount_text),
+                category,
+                purpose,
+                deliverable,
+                approval_reference,
+                owner_secret,
+            )
+        elif args.sandbox_economy_pay_public_expenditure is not None:
+            contract_id, acceptance_reference = args.sandbox_economy_pay_public_expenditure
+            owner_secret = getpass("Owner authorization secret: ")
+            result = EconomySimulator(engine).pay_public_expenditure_contract(
+                contract_id,
+                owner_secret,
+                acceptance_reference,
+            )
+        elif args.sandbox_economy_cancel_public_expenditure is not None:
+            contract_id, cancellation_reason = args.sandbox_economy_cancel_public_expenditure
+            owner_secret = getpass("Owner authorization secret: ")
+            result = EconomySimulator(engine).cancel_public_expenditure_contract(
+                contract_id,
                 owner_secret,
                 cancellation_reason,
             )
