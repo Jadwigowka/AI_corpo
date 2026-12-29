@@ -1,6 +1,6 @@
 # Polityka zgody właściciela symulacji
 
-**Status: obowiązkowa zasada projektowa; system pozostaje nieaktywny do wdrożenia i zatwierdzenia.**
+**Status: zasada obowiązująca dla kodu; workflow jest wdrożony w sandboxie, oficjalny świat pozostaje nieaktywny.**
 
 ## Zasada nadrzędna
 Każda emisja Social Redit (SRT) wymaga uprzedniej, wyraźnej i konkretnej zgody właściciela symulacji — użytkownika.
@@ -52,3 +52,9 @@ Wniosek musi zawierać:
 
 ## Rejestr
 Każdy wniosek powinien być zapisany w osobnym pliku pod `economy/issuance/requests/` i wskazany w księdze. Rejestr nie może zawierać fikcyjnych zgód.
+
+## Implementacja sandboxowa
+
+Kod sandboxa realizuje rozdzielenie wniosku, autoryzacji i wykonania. Lokalny sekret właściciela jest hashowany algorytmem scrypt i przechowywany poza repozytorium w `agent_manager_data/security/owner_auth.json`. Polecenia zatwierdzania i wykonania pobierają sekret przez interaktywny prompt; agent nie ma parametru API, który mógłby sam ustawić status APPROVED. Zatwierdzenie nie zmienia salda. Wykonanie jest kolejnym, osobnym poleceniem i księguje emisję przez rachunek zobowiązania `SRT-CIRCULATION`.
+
+Ta implementacja dotyczy wyłącznie lokalnego sandboxa. Nie zmienia `currency_issuance_enabled=false` ani `financial_operations_enabled=false` oficjalnego świata. Zanim system finansowy stanie się operacyjny w oficjalnym świecie, potrzebny jest odrębny audyt bezpieczeństwa, konfiguracji i uprawnień.
