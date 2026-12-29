@@ -52,6 +52,37 @@ python -m simulator --sandbox-politics-report
 
 Każde polecenie administracyjne pyta o lokalny sekret właściciela. Rejestracja wyborcy zwraca jednorazowy token — należy przekazać go uprawnionemu uczestnikowi poza historią publiczną. Podczas głosowania token jest pobierany ukrytym promptem. Po rejestracji zapisany jest tylko jego HMAC, nigdy tekst jawny. Referencja wyborcy również jest przechowywana wyłącznie jako HMAC.
 
+## Parlament i projekty ustaw — działający zakres sandboxa
+
+Po certyfikacji wyborów można utworzyć parlament, którego skład jest pobierany wyłącznie z listy wybranych kandydatów. Nie można ręcznie dodać osoby bez mandatu. Kadencja ma określony początek i koniec, a każdy członek otrzymuje osobny jednorazowy token.
+
+Członek parlamentu może zgłosić projekt ustawy. Głosowanie ma:
+- jawny harmonogram otwarcia i zamknięcia;
+- kworum wyrażone w punktach bazowych;
+- wymagany odsetek głosów FOR wśród głosów FOR i AGAINST;
+- opcję ABSTAIN, która liczy się do kworum, ale nie do mianownika większości;
+- jedno głosowanie na członka i projekt.
+
+Wynik może mieć status `PASSED`, `REJECTED` albo `REJECTED_NO_QUORUM`. Głos członka jest podpisany pośrednio przez jednorazowy token, a zdarzenie certyfikacji przez właściciela. Wynik jest odtwarzany z listy głosów.
+
+CLI:
+```bash
+python -m simulator --sandbox-parliament-create PARLIAMENT_ID ELECTION_ID TERM_START TERM_END
+python -m simulator --sandbox-parliament-register-member-token PARLIAMENT_ID MEMBER_ID
+python -m simulator --sandbox-parliament-introduce-bill PARLIAMENT_ID BILL_ID TITLE CATEGORY BILL_TEXT
+python -m simulator --sandbox-parliament-open-bill-vote BILL_ID OPENS_AT CLOSES_AT QUORUM_BPS PASSAGE_BPS
+python -m simulator --sandbox-parliament-cast-bill-vote BILL_ID FOR
+python -m simulator --sandbox-step-days 1
+python -m simulator --sandbox-parliament-close-bill-vote BILL_ID
+python -m simulator --sandbox-parliament-certify-bill-vote BILL_ID
+python -m simulator --sandbox-parliament-bill BILL_ID
+python -m simulator --sandbox-parliament-report
+```
+
+Sekret właściciela jest wymagany do utworzenia parlamentu, wydania poświadczenia, otwarcia głosowania, zamknięcia i certyfikacji. Token członka jest pobierany ukrytym promptem. Jest przechowywany jedynie jako HMAC, nie w postaci jawnej.
+
+**Ważne:** `PASSED` oznacza uchwałę parlamentu sandboxowego, nie wejście ustawy w życie. Nie istnieje jeszcze procedura promulgacji, kontrola konstytucyjności, podpis/ogłoszenie ani aktywny rejestr obowiązującego prawa. Projekty ustaw nie zmieniają gospodarki ani zachowania firm.
+
 ## Granice zaufania i ograniczenia
 
 - Token jest jednorazowy i przypisany do jednych wyborów. Zgubionego tokenu nie da się odzyskać z dziennika.
