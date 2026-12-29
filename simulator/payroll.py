@@ -59,6 +59,7 @@ class PayrollSimulator:
     def _active_employees(self, organization_id: str) -> list[dict[str, Any]]:
         prefix = f"employment-{organization_id}-"
         employees = []
+        seen_employee_ids: set[str] = set()
         for entity in self.engine.state["entities"].values():
             attrs = entity.get("attributes", {})
             if (
@@ -68,6 +69,12 @@ class PayrollSimulator:
                 and isinstance(attrs.get("employee_id"), str)
                 and attrs["employee_id"].strip()
             ):
+                employee_id = attrs["employee_id"]
+                if employee_id in seen_employee_ids:
+                    raise SimulationError(
+                        f"Duplicate active employment records for {organization_id}/{employee_id}."
+                    )
+                seen_employee_ids.add(employee_id)
                 employees.append(entity)
         return sorted(employees, key=lambda item: item["attributes"]["employee_id"])
 
@@ -93,6 +100,8 @@ class PayrollSimulator:
                     or not _MONTH.fullmatch(effective_month)
                     or type(amount) is not int
                     or amount <= 0
+                    or not isinstance(payload.get("approval_reference"), str)
+                    or not payload["approval_reference"].strip()
                 ):
                     raise SimulationError("Stored payroll salary policy is invalid.")
                 key = (organization_id, employee_id, effective_month)
@@ -121,11 +130,39 @@ class PayrollSimulator:
                     or not isinstance(period, str)
                     or not _MONTH.fullmatch(period)
                     or not isinstance(batch_id, str)
+                    or batch_id != self._batch_id(organization_id, period)
+                    or payload.get("currency") != "SRT"
+                    or not isinstance(payload.get("source_account_id"), str)
+                    or not payload["source_account_id"].strip()
                     or not isinstance(payments, list)
+                    or not payments
                     or type(total) is not int
                     or total <= 0
                 ):
                     raise SimulationError("Stored payroll batch is invalid.")
+                payment_ids = set()
+                payment_total = 0
+                for payment in payments:
+                    if not isinstance(payment, dict):
+                        raise SimulationError("Stored payroll batch contains an invalid payment.")
+                    employee_id = payment.get("employee_id")
+                    amount = payment.get("amount_minor")
+                    if (
+                        not isinstance(employee_id, str)
+                        or not employee_id.strip()
+                        or employee_id in payment_ids
+                        or type(amount) is not int
+                        or amount <= 0
+                        or not isinstance(payment.get("payee_account_id"), str)
+                        or not payment["payee_account_id"].strip()
+                        or not isinstance(payment.get("transaction_id"), str)
+                        or not payment["transaction_id"].strip()
+                    ):
+                        raise SimulationError("Stored payroll batch contains an invalid payment.")
+                    payment_ids.add(employee_id)
+                    payment_total += amount
+                if payment_total != total:
+                    raise SimulationError("Stored payroll batch total does not match its payments.")
                 key = (organization_id, period)
                 if key in batches:
                     raise SimulationError("Duplicate payroll batch in event history.")
