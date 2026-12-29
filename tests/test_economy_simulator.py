@@ -1,0 +1,248 @@
+from __future__ import annotations
+
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+from simulator.economy import EconomyError, EconomySimulator
+from simulator.engine import SimulationEngine, SimulationError
+
+
+class EconomySimulatorTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.root = Path(self.temp.name)
+        (self.root / "core").mkdir()
+        (self.root / "core/WORLD_CONFIG.json").write_text(json.dumps({
+            "world_id": "AI-SOCIETY-ECONOMY-TEST",
+            "name": "Economy Test World",
+            "runtime_status": "STOPPED",
+            "simulation_time": "2026-01-01T00:00:00Z",
+        }), encoding="utf-8")
+        self.database = self.root / "sandbox/economy.sqlite3"
+        self.engine = SimulationEngine(
+            self.root,
+            self.database,
+            sandbox=True,
+        )
+        self.economy = EconomySimulator(self.engine)
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def _account(self, account_id, owner_type, owner_id, account_type="ASSET"):
+        normal_side = "CREDIT" if account_type in {"LIABILITY", "EQUITY", "REVENUE"} else "DEBIT"
+        return {
+            "account_id": account_id,
+            "owner_type": owner_type,
+            "owner_id": owner_id,
+            "currency": "SRT",
+            "account_type": account_type,
+            "normal_side": normal_side,
+            "status": "ACTIVE",
+            "closed_at": "",
+        }
+
+    def _seed_test_capital(self, amount_minor=5000):
+        reserve = self._account("RESERVE-001", "SYSTEM", "TREASURY")
+        equity = self._account(
+            "EQUITY-001", "SYSTEM", "TREASURY-EQUITY", account_type="EQUITY"
+        )
+        self.engine.record_domain_event(
+            "economy.account_opened", {"account": reserve, "actor_id": "OWNER"}
+        )
+        self.engine.record_domain_event(
+            "economy.account_opened", {"account": equity, "actor_id": "OWNER"}
+        )
+        transaction = {
+            "transaction_id": "TXN-00000001",
+            "operation_id": "OP-SEED-CAPITAL-001",
+            "actor_id": "OWNER",
+            "timestamp": "2026-01-01T00:00:00.000000Z",
+            "transaction_type": "INTERNAL_TRANSFER",
+            "status": "POSTED",
+            "reference": "TEST-FIXTURE-CAPITAL",
+            "description": "Test-only funded opening balance.",
+            "reverses_transaction_id": "",
+        }
+        entries = [
+            {
+                "entry_id": "ENT-00000001",
+                "transaction_id": transaction["transaction_id"],
+                "account_id": "RESERVE-001",
+                "side": "DEBIT",
+                "amount_minor": str(amount_minor),
+            },
+            {
+                "entry_id": "ENT-00000002",
+                "transaction_id": transaction["transaction_id"],
+                "account_id": "EQUITY-001",
+                "side": "CREDIT",
+                "amount_minor": str(amount_minor),
+            },
+        ]
+        self.engine.record_domain_event(
+            "economy.transaction_posted",
+            {"transaction": transaction, "entries": entries},
+        )
+        self.economy = EconomySimulator(self.engine)
+
+    def test_account_creation_is_sandbox_only_and_starts_at_zero(self):
+        created = self.economy.open_account(
+            "AGENT-001-SRT", "AGENT", "AGENT-001", "OWNER"
+        )
+        report = self.economy.report()
+        self.assertTrue(created["created"])
+        self.assertEqual(created["balance_minor"], 0)
+        self.assertEqual(report["account_count"], 1)
+        self.assertEqual(report["transaction_count"], 0)
+        self.assertEqual(report["accounts"][0]["balance_srt"], "0.00")
+        self.assertFalse(report["money_issuance_enabled"])
+        self.assertEqual(self.engine.store.count(), 2)
+
+    def test_account_owner_can_open_account_but_other_agent_cannot(self):
+        with self.assertRaisesRegex(EconomyError, "Only the account owner"):
+            self.economy.open_account(
+                "AGENT-002-SRT", "AGENT", "AGENT-002", "AGENT-001"
+            )
+        opened = self.economy.open_account(
+            "AGENT-001-SRT", "AGENT", "AGENT-001", "AGENT-001"
+        )
+        self.assertTrue(opened["created"])
+
+    def test_duplicate_account_id_is_rejected_without_new_event(self):
+        self.economy.open_account("AGENT-001-SRT", "AGENT", "AGENT-001", "OWNER")
+        before = self.engine.store.count()
+        with self.assertRaisesRegex(EconomyError, "Account already exists"):
+            self.economy.open_account(
+                "AGENT-001-SRT", "AGENT", "AGENT-001", "OWNER"
+            )
+        self.assertEqual(self.engine.store.count(), before)
+
+    def test_internal_transfer_posts_balanced_entries_and_replays(self):
+        self._seed_test_capital()
+        self.economy.open_account(
+            "AGENT-001-SRT", "AGENT", "AGENT-001", "OWNER"
+        )
+        result = self.economy.transfer(
+            "RESERVE-001",
+            "AGENT-001-SRT",
+            1250,
+            "OWNER",
+            "OP-TRANSFER-0001",
+            "APPROVAL-TEST-001",
+            "Sandbox transfer test.",
+        )
+        self.assertTrue(result["created"])
+        self.assertEqual(result["amount_srt"], "12.50")
+
+        report = self.economy.report()
+        balances = {item["account_id"]: item["balance_minor"] for item in report["accounts"]}
+        self.assertEqual(balances["RESERVE-001"], 3750)
+        self.assertEqual(balances["AGENT-001-SRT"], 1250)
+        self.assertEqual(report["total_asset_balances_minor"], 5000)
+        self.assertEqual(report["transaction_count"], 2)
+
+        replayed = SimulationEngine(
+            self.root,
+            self.database,
+            sandbox=True,
+        )
+        replayed_report = EconomySimulator(replayed).report()
+        replayed_balances = {
+            item["account_id"]: item["balance_minor"]
+            for item in replayed_report["accounts"]
+        }
+        self.assertEqual(replayed_balances, balances)
+        self.assertTrue(replayed.audit()["ok"])
+
+    def test_transfer_is_idempotent_for_the_same_operation_id(self):
+        self._seed_test_capital()
+        self.economy.open_account("AGENT-001-SRT", "AGENT", "AGENT-001", "OWNER")
+        args = (
+            "RESERVE-001", "AGENT-001-SRT", 500, "OWNER",
+            "OP-TRANSFER-IDEMPOTENT", "APPROVAL-TEST-002", "One transfer.",
+        )
+        first = self.economy.transfer(*args)
+        before = self.engine.store.count()
+        second = self.economy.transfer(*args)
+        self.assertTrue(first["created"])
+        self.assertFalse(second["created"])
+        self.assertTrue(second["idempotent_replay"])
+        self.assertEqual(first["transaction_id"], second["transaction_id"])
+        self.assertEqual(self.engine.store.count(), before)
+
+    def test_reused_operation_id_with_different_amount_is_rejected(self):
+        self._seed_test_capital()
+        self.economy.open_account("AGENT-001-SRT", "AGENT", "AGENT-001", "OWNER")
+        self.economy.transfer(
+            "RESERVE-001", "AGENT-001-SRT", 500, "OWNER",
+            "OP-TRANSFER-REUSE", "APPROVAL-TEST-003", "Original.",
+        )
+        with self.assertRaisesRegex(EconomyError, "different transfer"):
+            self.economy.transfer(
+                "RESERVE-001", "AGENT-001-SRT", 600, "OWNER",
+                "OP-TRANSFER-REUSE", "APPROVAL-TEST-003", "Original.",
+            )
+
+    def test_insufficient_funds_do_not_append_any_event(self):
+        self.economy.open_account("SOURCE-001", "SYSTEM", "TREASURY", "OWNER")
+        self.economy.open_account("DEST-001", "AGENT", "AGENT-001", "OWNER")
+        before = self.engine.store.count()
+        with self.assertRaisesRegex(EconomyError, "overdraw"):
+            self.economy.transfer(
+                "SOURCE-001", "DEST-001", 1, "OWNER",
+                "OP-INSUFFICIENT-001", "APPROVAL-TEST-004",
+            )
+        self.assertEqual(self.engine.store.count(), before)
+
+    def test_only_source_owner_or_sandbox_owner_can_transfer(self):
+        self._seed_test_capital()
+        self.economy.open_account("AGENT-001-SRT", "AGENT", "AGENT-001", "OWNER")
+        before = self.engine.store.count()
+        with self.assertRaisesRegex(EconomyError, "Only the source account owner"):
+            self.economy.transfer(
+                "RESERVE-001", "AGENT-001-SRT", 100, "AGENT-002",
+                "OP-UNAUTHORIZED-001", "APPROVAL-TEST-005",
+            )
+        self.assertEqual(self.engine.store.count(), before)
+
+    def test_invalid_amount_and_same_account_are_rejected(self):
+        self.economy.open_account("SOURCE-001", "SYSTEM", "TREASURY", "OWNER")
+        with self.assertRaisesRegex(EconomyError, "positive whole number"):
+            self.economy.transfer(
+                "SOURCE-001", "DEST-001", 0, "OWNER",
+                "OP-BAD-AMOUNT-001", "APPROVAL-TEST-006",
+            )
+        with self.assertRaisesRegex(EconomyError, "must be different"):
+            self.economy.transfer(
+                "SOURCE-001", "SOURCE-001", 100, "OWNER",
+                "OP-SAME-ACCOUNT-001", "APPROVAL-TEST-007",
+            )
+
+    def test_live_engine_is_rejected_even_when_runtime_is_stopped(self):
+        live_engine = SimulationEngine(
+            self.root,
+            self.root / "world/world.sqlite3",
+            sandbox=False,
+        )
+        with self.assertRaisesRegex(EconomyError, "isolated sandbox"):
+            EconomySimulator(live_engine)
+
+    def test_event_history_contains_one_atomic_posting_event_per_transfer(self):
+        self._seed_test_capital()
+        self.economy.open_account("AGENT-001-SRT", "AGENT", "AGENT-001", "OWNER")
+        before = self.engine.store.count()
+        self.economy.transfer(
+            "RESERVE-001", "AGENT-001-SRT", 100, "OWNER",
+            "OP-ATOMIC-001", "APPROVAL-TEST-008",
+        )
+        events = self.engine.store.read_events(after_sequence=before)
+        self.assertEqual(len(events), 1)
+        self.assertEqual(events[0].event_type, "economy.transaction_posted")
+        self.assertEqual(len(events[0].payload["entries"]), 2)
+
+
+if __name__ == "__main__":
+    unittest.main()
