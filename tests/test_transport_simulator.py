@@ -298,6 +298,16 @@ class TransportSimulatorTests(unittest.TestCase):
                 trade_shipment["shipment_id"], self.carrier["carrier_id"],
                 self.vehicle["vehicle_id"], wrong_route["route_id"],
             )
+        cancelled_freight = self.transport.create_intercompany_freight_shipment(
+            trade_shipment["shipment_id"], self.carrier["carrier_id"],
+            self.vehicle["vehicle_id"], self.route["route_id"],
+        )
+        self.transport.cancel_shipment(
+            cancelled_freight["shipment_id"], "Carrier was changed before dispatch.",
+        )
+        self.assertNotIn(
+            "transport_shipment_id", trade._get_shipment(trade_shipment["shipment_id"]),
+        )
         freight = self.transport.create_intercompany_freight_shipment(
             trade_shipment["shipment_id"], self.carrier["carrier_id"],
             self.vehicle["vehicle_id"], self.route["route_id"],
