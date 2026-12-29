@@ -43,18 +43,18 @@ Kwota przelewu jest podawana w jednostkach minor: `2500` oznacza `25.00 SRT`. Po
 
 ### Podatek od sprzedaży SRT w sandboxie
 
-Właściciel może zatwierdzić stawkę podatku od brutto zarejestrowanej sprzedaży. `RATE_BPS` oznacza punkty bazowe: 100 = 1%, 500 = 5%, 10000 = 100%. Polityka wymaga aktywnego rachunku SRT typu `ASSET` należącego do `GOVERNMENT`.
+Właściciel może zatwierdzić stawkę podatku od brutto zarejestrowanej sprzedaży, ale wyłącznie na podstawie promulgowanego i aktywnego aktu prawa w kategorii `TAXATION`. Najpierw projekt ustawy musi przejść głosowanie parlamentu, otrzymać wynik `PASSED`, a następnie zostać osobno ogłoszony w rejestrze prawa. `RATE_BPS` oznacza punkty bazowe: 100 = 1%, 500 = 5%, 10000 = 100%. Polityka wymaga również aktywnego rachunku SRT typu `ASSET` należącego do `GOVERNMENT`.
 
 ```bash
-python -m simulator --sandbox-economy-set-sales-tax-policy SALES-TAX-001 500 PUBLIC-TAX ACCOUNTING-APPROVAL-001
+python -m simulator --sandbox-economy-set-sales-tax-policy SALES-TAX-001 500 PUBLIC-TAX LAW-TAX-001 ACCOUNTING-APPROVAL-001
 python -m simulator --sandbox-economy-report
 python -m simulator --sandbox-economy-collect-sales-tax SALE_EVENT_ID
 python -m simulator --sandbox-economy-report
 ```
 
-Polityka obowiązuje tylko dla sprzedaży zapisanych po zdarzeniu jej zatwierdzenia; nie działa wstecz. Raport pokazuje podstawę opodatkowania, stawkę, kwotę należną i status `DUE` albo `PAID`. Samo naliczenie nie zmienia salda. Pobór wymaga lokalnego sekretu właściciela i księguje transakcję `TAX`: rachunek sprzedawcy jest obciążany, rachunek publiczny uznawany. Brak środków blokuje całą operację.
+Polityka wiąże stawkę z konkretnym `legal_basis_law_id` i referencją publikacji. Ocena podatku sprawdza status ustawy w chwili i kolejności zdarzenia sprzedaży. Sprzedaż zapisana po wejściu ustawy w życie, ale przed jej uchyleniem, zachowuje należność `DUE`; można ją pobrać także po uchyleniu. Sprzedaż zapisana po uchyleniu nie otrzyma nowej oceny podatkowej. Zdarzenia z identycznym czasem symulacji rozstrzyga kolejność w dzienniku zdarzeń. Samo naliczenie nie zmienia salda. Pobór wymaga lokalnego sekretu właściciela i księguje transakcję `TAX`: rachunek sprzedawcy jest obciążany, rachunek publiczny uznawany. Brak środków blokuje całą operację.
 
-To uproszczona reguła podatku od przychodu ze sprzedaży dla sandboxa, nie uchwalone prawo i nie aktywacja podatków oficjalnego świata.
+To techniczny mechanizm sandboxowy. Promulgacja ustawy nie aktywuje podatków oficjalnego świata ani nie nadaje temu rejestrowi mocy poza sandboxem; żaden projekt w `government/LAWS/` nie zostaje automatycznie przyjęty.
 
 ### Wydatki publiczne i kontrakty budżetowe w sandboxie
 
