@@ -601,6 +601,19 @@ python -m simulator --sandbox-government GOV-001
 Przyjęte wotum zmienia status gabinetu na `DISMISSED`; odrzucone zachowuje `ACTIVE`. Po dymisji można zaproponować następcę w tej samej kadencji, który ponownie musi uzyskać wotum zaufania. Wszystkie decyzje właściciela wymagają sekretu z ukrytego promptu, a głosy używają tokenów parlamentarnych pobieranych również ukrytym promptem.
 
 To wyłącznie sandboxowy rejestr gabinetu. Nie obsadza on agentów na stanowiskach, nie tworzy urzędów ani nie nadaje ministrom uprawnień finansowych lub wykonawczych. Oficjalny rząd i świat pozostają nieuruchomione.
+### Ministerstwa i dyrektywy administracyjne
+
+Po powołaniu rządu i certyfikacji wotum zaufania dostępny jest rejestr portfeli ministerialnych:
+
+```bash
+python -m simulator --sandbox-government-ministries GOV-001
+python -m simulator --sandbox-government-propose-ministry-directive GOV-001 FINANCE DIRECTIVE-001 'Quarterly budget review' 'Prepare the report and compare approved spending with the active public administration act.' 'Government treasury' LAW-001 FINANCE-REQUEST-001
+python -m simulator --sandbox-government-approve-ministry-directive DIRECTIVE-001 OWNER-APPROVAL-001
+python -m simulator --sandbox-government-ministry-directive DIRECTIVE-001
+python -m simulator --sandbox-government-reject-ministry-directive DIRECTIVE-002 'Reason for rejection'
+```
+
+Dyrektywa jest składana przez token poselski ministra przypisanego do portfolio i wymaga aktywnej promulgowanej ustawy. Zatwierdzenie wymaga lokalnego sekretu właściciela. Status `APPROVED_AWAITING_AGENT_ASSIGNMENT` oznacza oczekiwanie na przyszły przydział wykonawcy. Nie tworzy zadania, nie uruchamia agenta i nie zmienia salda SRT.
 ### Emisja SRT w sandboxie
 
 ```bash
