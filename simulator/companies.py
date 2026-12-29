@@ -3856,6 +3856,11 @@ class CompanySimulator:
             raise SimulationError("Only open, failed or revision-requested work items can be assigned.")
         if not isinstance(assignee_id, str) or not assignee_id.strip():
             raise SimulationError("A valid employee ID is required.")
+        from .economy import EconomySimulator
+
+        reward_contract = EconomySimulator(self.engine).get_development_reward_contract(work_item_id)
+        if reward_contract is not None and assignee_id != reward_contract["agent_id"]:
+            raise SimulationError("A reward-contracted work item cannot be reassigned to another agent.")
         organization_id = item["organization_id"]
         employment = self.engine.state["entities"].get(
             f"employment-{organization_id}-{assignee_id}"
@@ -4056,6 +4061,13 @@ class CompanySimulator:
             raise SimulationError("An accepted or cancelled work item cannot be cancelled.")
         if not isinstance(reason, str) or not 4 <= len(reason.strip()) <= 1000:
             raise SimulationError("Cancellation reason must contain 4–1000 characters.")
+        from .economy import EconomySimulator
+
+        reward_contract = EconomySimulator(self.engine).get_development_reward_contract(work_item_id)
+        if reward_contract is not None and reward_contract["status"] != "CANCELLED":
+            raise SimulationError(
+                "Cancel the unpaid development reward contract with owner authorization before cancelling this work item."
+            )
         self.engine.record_domain_event(
             "company.work_item_cancelled",
             {"work_item_id": work_item_id, "reason": reason.strip(), "actor_id": actor_id},
