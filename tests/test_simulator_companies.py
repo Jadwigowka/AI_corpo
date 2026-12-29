@@ -804,6 +804,74 @@ class CompanySimulatorTests(unittest.TestCase):
             "STOCK_SUFFICIENT",
         )
 
+
+    def test_employee_and_department_performance_metrics_are_replayable(self):
+        first = self.create_item()
+        self.company.assign_work_item(first["work_item_id"], "AGENT-001")
+        self.company.start_work_item(first["work_item_id"], actor_id="AGENT-001")
+        self.engine.advance_time(hours=2)
+        self.company.submit_work_item(
+            first["work_item_id"], "AGENT-001",
+            "Initial onboarding workflow is submitted for review.",
+        )
+        self.company.review_work_item(
+            first["work_item_id"], "CHANGES_REQUESTED",
+            "Add a section describing the escalation process.",
+        )
+        self.company.start_work_item(first["work_item_id"], actor_id="AGENT-001")
+        self.company.submit_work_item(
+            first["work_item_id"], "AGENT-001",
+            "Revised onboarding workflow includes escalation guidance.",
+        )
+        self.company.review_work_item(first["work_item_id"], "ACCEPTED")
+
+        second = self.company.create_work_item(
+            "ACME-001", "Run regression suite",
+            "Run the integration suite and record the results.",
+            "Technical", priority="NORMAL",
+            due_at="2026-01-03T00:00:00Z",
+        )
+        self.company.assign_work_item(second["work_item_id"], "AGENT-001")
+        self.company.start_work_item(second["work_item_id"], actor_id="AGENT-001")
+        self.company.fail_work_item(
+            second["work_item_id"], "AGENT-001", "Test environment became unavailable.",
+        )
+
+        report = self.company.report()["organizations"][0]
+        employee = next(
+            item for item in report["employee_performance"]
+            if item["employee_id"] == "AGENT-001"
+        )
+        self.assertEqual(employee["tasks_assigned"], 2)
+        self.assertEqual(employee["tasks_accepted"], 1)
+        self.assertEqual(employee["tasks_failed"], 1)
+        self.assertEqual(employee["failed_attempts"], 1)
+        self.assertEqual(employee["rework_requests"], 1)
+        self.assertEqual(employee["completed_on_time"], 1)
+        self.assertEqual(employee["completed_late"], 0)
+        self.assertEqual(employee["average_cycle_hours"], 2.0)
+
+        departments = {
+            item["department"]: item for item in report["department_performance"]
+        }
+        self.assertEqual(departments["HR"]["tasks_accepted"], 1)
+        self.assertEqual(departments["HR"]["rework_requests"], 1)
+        self.assertEqual(departments["Technical"]["tasks_failed"], 1)
+        self.assertEqual(departments["Technical"]["failed_attempts"], 1)
+
+        replay = SimulationEngine(
+            self.root, self.root / "sandbox/company.sqlite3", sandbox=True,
+        )
+        replay_report = CompanySimulator(replay).report()["organizations"][0]
+        replay_employee = next(
+            item for item in replay_report["employee_performance"]
+            if item["employee_id"] == "AGENT-001"
+        )
+        self.assertEqual(replay_employee["tasks_accepted"], 1)
+        self.assertEqual(replay_employee["failed_attempts"], 1)
+        self.assertEqual(replay_employee["average_cycle_hours"], 2.0)
+
+
 if __name__ == "__main__":
     unittest.main()
 
