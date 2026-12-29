@@ -56,6 +56,37 @@ Polityka obowiązuje tylko dla sprzedaży zapisanych po zdarzeniu jej zatwierdze
 
 To uproszczona reguła podatku od przychodu ze sprzedaży dla sandboxa, nie uchwalone prawo i nie aktywacja podatków oficjalnego świata.
 
+### Wydatki publiczne i kontrakty budżetowe w sandboxie
+
+Wydatki wymagają aktywnego rachunku budżetowego typu `GOVERNMENT` i realnego salda SRT. Najpierw środki publiczne muszą trafić na rachunek ministerstwa z istniejącego, sfinansowanego rachunku skarbu lub wpływów podatkowych. Następnie właściciel zatwierdza kontrakt i rezerwuje kwotę:
+
+```bash
+python -m simulator --sandbox-economy-open-account MINISTRY-EDUCATION GOVERNMENT MINISTRY-EDUCATION OWNER
+python -m simulator --sandbox-economy-transfer PUBLIC-TREASURY MINISTRY-EDUCATION 100000 OWNER OP-FUND-EDUCATION-001
+python -m simulator --sandbox-economy-open-account SCHOOL-SUPPLIER ORGANIZATION SCHOOL-SUPPLIER-ORG OWNER
+python -m simulator --sandbox-economy-create-public-expenditure PUB-EXP-001 MINISTRY-EDUCATION SCHOOL-SUPPLIER 25000 EDUCATION 'Classroom equipment' 'Deliver and install the approved equipment at the school.' APPROVAL-EDU-001
+python -m simulator --sandbox-economy-report
+```
+
+Kategorie: `PROCUREMENT`, `INFRASTRUCTURE`, `EDUCATION`, `HEALTH`, `TRANSPORT`, `ADMINISTRATION`, `WELFARE`, `MAINTENANCE`, `OTHER`. Kwoty są w centach SRT. Kontrakt zapisuje beneficjenta, kwotę, cel, rezultat i referencję zatwierdzenia. Rezerwacja ogranicza kwotę dostępną dla innych wydatków; nie zmienia salda i nie wykonuje przelewu.
+
+Po faktycznym odbiorze rezultatu właściciel podaje referencję potwierdzenia i wykonuje wypłatę:
+
+```bash
+python -m simulator --sandbox-economy-pay-public-expenditure PUB-EXP-001 ACCEPTANCE-EDU-RECEIPT-001
+python -m simulator --sandbox-economy-report
+```
+
+Pobranie sekretu właściciela odbywa się interaktywnie. Transakcja `PUBLIC_EXPENDITURE` obciąża rachunek budżetu i uznaje rachunek organizacji lub agenta. Wypłata jest jednorazowa i idempotentna. Niewykonany kontrakt można anulować, co zwalnia rezerwację:
+
+```bash
+python -m simulator --sandbox-economy-cancel-public-expenditure PUB-EXP-001 'Procurement cancelled before delivery'
+```
+
+Wspólny rejestr rezerwacji chroni środki obiecane zarówno w kontraktach publicznych, jak i w nagrodach rozwojowych. Transfer, podatek lub inna wypłata nie może wykorzystać już zarezerwowanych pieniędzy.
+
+To mechanizm techniczny sandboxa, nie uchwalony budżet państwa. Nie obsadza urzędów, nie wydaje poleceń instytucjom rządowym i nie uruchamia oficjalnych finansów.
+
 ### Handel międzyfirmowy za SRT
 
 Dla zamówienia między korporacjami można wskazać rachunek SRT kupującej organizacji. Cena produktu dostawcy i oba rachunki są zamrażane w zamówieniu. Akceptacja nie pobiera pieniędzy. Rozliczenie następuje dopiero przy potwierdzonej dostawie przesyłki:
