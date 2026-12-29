@@ -111,7 +111,9 @@ class CommunicationService:
         event_type: str,
         actor_id: str,
     ) -> dict[str, Any]:
-        if event_type not in ALLOWED_STATUS_EVENTS:
+        if not isinstance(message_id, str) or not message_id:
+            raise CommunicationError("message_id must be non-empty text.")
+        if not isinstance(event_type, str) or event_type not in ALLOWED_STATUS_EVENTS:
             raise CommunicationError("Unsupported mailbox status event.")
         if not isinstance(actor_id, str) or actor_id not in self.agents:
             raise CommunicationError("Unknown mailbox event actor.")
@@ -189,16 +191,19 @@ class CommunicationService:
             event_type = event.get("event_type")
             actor_id = event.get("actor_id")
             timestamp = event.get("timestamp")
-            message = messages.get(message_id)
             if (
                 not isinstance(message_id, str)
+                or not message_id
+                or not isinstance(event_type, str)
                 or event_type not in ALLOWED_STATUS_EVENTS
                 or not isinstance(actor_id, str)
                 or not isinstance(timestamp, str)
-                or message is None
                 or event.get("event_id") != f"{message_id}:{event_type}:{actor_id}"
             ):
                 raise CommunicationError("Mailbox event log contains an invalid status record.")
+            message = messages.get(message_id)
+            if message is None:
+                raise CommunicationError("Mailbox event log contains an event for an unknown message.")
             if event_type in {"DELIVERED", "READ"} and actor_id not in message.get("recipient_ids", []):
                 raise CommunicationError("Mailbox event log contains a status event from a non-recipient.")
             if event_type == "REPLIED" and (
@@ -300,10 +305,15 @@ class CommunicationService:
             raise CommunicationError("Communication is disabled. Enable it explicitly in the manager.")
         if not isinstance(sender_id, str) or sender_id not in self.agents:
             raise CommunicationError("Unknown sender ID.")
-        if message_type not in ALLOWED_TYPES:
+        if not isinstance(message_type, str) or message_type not in ALLOWED_TYPES:
             raise CommunicationError("Unsupported message type.")
-        if classification not in ALLOWED_CLASSIFICATIONS:
+        if not isinstance(classification, str) or classification not in ALLOWED_CLASSIFICATIONS:
             raise CommunicationError("SECRET/CONFIDENTIAL data must not be stored in this mailbox.")
+        if recipient_ids is not None and (
+            not isinstance(recipient_ids, list)
+            or any(not isinstance(item, str) or not item for item in recipient_ids)
+        ):
+            raise CommunicationError("recipient_ids must be a list of non-empty agent IDs.")
         if not isinstance(subject, str) or not isinstance(body, str):
             raise CommunicationError("Subject and body must be text.")
         subject = subject.strip()
@@ -390,7 +400,7 @@ class CommunicationService:
         return self.get_message(message["message_id"], sender_id)
 
     def inbox(self, agent_id: str) -> list[dict[str, Any]]:
-        if agent_id not in self.agents:
+        if not isinstance(agent_id, str) or agent_id not in self.agents:
             raise CommunicationError("Unknown recipient ID.")
         messages = [
             item for item in self._read_jsonl(self.mailbox_file)
@@ -402,7 +412,7 @@ class CommunicationService:
         return [self._with_status(item, status_index) for item in messages]
 
     def sent(self, agent_id: str) -> list[dict[str, Any]]:
-        if agent_id not in self.agents:
+        if not isinstance(agent_id, str) or agent_id not in self.agents:
             raise CommunicationError("Unknown sender ID.")
         status_index = self._status_index()
         return [
@@ -412,7 +422,9 @@ class CommunicationService:
         ]
 
     def get_message(self, message_id: str, actor_id: str) -> dict[str, Any]:
-        if actor_id not in self.agents:
+        if not isinstance(message_id, str) or not message_id:
+            raise CommunicationError("message_id must be non-empty text.")
+        if not isinstance(actor_id, str) or actor_id not in self.agents:
             raise CommunicationError("Unknown message reader ID.")
         message = next(
             (
@@ -429,7 +441,9 @@ class CommunicationService:
         return self._with_status(message, status_index)
 
     def mark_read(self, message_id: str, recipient_id: str) -> dict[str, Any]:
-        if recipient_id not in self.agents:
+        if not isinstance(message_id, str) or not message_id:
+            raise CommunicationError("message_id must be non-empty text.")
+        if not isinstance(recipient_id, str) or recipient_id not in self.agents:
             raise CommunicationError("Unknown recipient ID.")
         message = next(
             (
