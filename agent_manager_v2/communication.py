@@ -490,7 +490,7 @@ class AgentMailbox:
         subject: str,
         body: str,
     ) -> dict[str, Any]:
-        original = self.service.get_message(original_message_id, self.agent_id)
+        original = self.service.mark_read(original_message_id, self.agent_id)
         recipients = (
             [original["sender_id"]]
             if self.agent_id in original.get("recipient_ids", [])
