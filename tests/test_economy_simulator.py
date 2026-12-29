@@ -85,9 +85,15 @@ class EconomySimulatorTests(unittest.TestCase):
                 "amount_minor": str(amount_minor),
             },
         ]
+        posting_payload = {"transaction": transaction, "entries": entries}
+        posting_payload["owner_signature"] = self.economy._sign_owner_payload(
+            "economy.transaction_posted",
+            posting_payload,
+            self.owner_secret,
+        )
         self.engine.record_domain_event(
             "economy.transaction_posted",
-            {"transaction": transaction, "entries": entries},
+            posting_payload,
         )
         self.economy = EconomySimulator(self.engine)
 
@@ -760,9 +766,15 @@ class EconomySimulatorTests(unittest.TestCase):
                 "amount_minor": "2500",
             },
         ]
+        external_payload = {"transaction": external_tx, "entries": external_entries}
+        external_payload["owner_signature"] = self.economy._sign_owner_payload(
+            "economy.transaction_posted",
+            external_payload,
+            self.owner_secret,
+        )
         self.engine.record_domain_event(
             "economy.transaction_posted",
-            {"transaction": external_tx, "entries": external_entries},
+            external_payload,
         )
         self._complete_reward_task(company, work_item_id)
         reviewed = company.review_work_item(
