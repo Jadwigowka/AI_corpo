@@ -27,7 +27,9 @@
 
 ### Uwaga o implementacji sandboxowej
 
-Repozytorium zawiera techniczny, właścicielsko zatwierdzany mechanizm podatku od sprzedaży SRT działający wyłącznie w izolowanym sandboxie. Stawka jest utrwalana jako podpisane zdarzenie, obejmuje wyłącznie przyszłe sprzedaże i nie ustanawia sama w sobie normy prawnej. Nie oznacza to przyjęcia niniejszego projektu ustawy ani uruchomienia podatków w oficjalnym świecie.
+Repozytorium zawiera techniczny mechanizm podatku od sprzedaży SRT działający wyłącznie w izolowanym sandboxie. Konfiguracja stawki wymaga osobnego, promulgowanego i aktywnego aktu w kategorii `TAXATION`, aktywnego rachunku SRT typu `GOVERNMENT` oraz podpisanej decyzji właściciela. Polityka przechowuje identyfikator podstawy prawnej. Po uchyleniu aktu nowe sprzedaże nie otrzymują naliczenia; należności powstałe przed uchyleniem pozostają do pobrania. Kolejność zdarzeń rozstrzyga przypadki o identycznym czasie symulacji.
+
+Nie oznacza to przyjęcia niniejszego projektu ustawy ani uruchomienia podatków w oficjalnym świecie. Rejestr i pobór działają wyłącznie w sandboxie.
 
 ### Techniczny model wydatków publicznych w sandboxie
 
