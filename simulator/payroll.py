@@ -306,10 +306,16 @@ class PayrollSimulator:
         state = self._load_state()
         if (organization_id, effective_month) in state["batches"]:
             raise SimulationError("Salary policies cannot be changed after payroll for this organization and month is completed.")
-        accounts, transactions, _, _ = self.economy._load_snapshot()
-        operation_id = self._operation_id(organization_id, employee_id, effective_month)
-        if any(item["operation_id"] == operation_id for item in transactions):
-            raise SimulationError("Salary policies cannot be changed after payment for this employee and month has started.")
+        _, transactions, _, _ = self.economy._load_snapshot()
+        payroll_reference = f"PAYROLL-{organization_id}-{effective_month}"
+        tax_reference = f"PAYROLL-TAX-{organization_id}-{effective_month}"
+        if any(
+            item.get("reference") in {payroll_reference, tax_reference}
+            for item in transactions
+        ):
+            raise SimulationError(
+                "Salary policies cannot be changed after payroll payments for this organization and month have started."
+            )
         key = (organization_id, employee_id, effective_month)
         if key in state["salary_policies"]:
             raise SimulationError(
