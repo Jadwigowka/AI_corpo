@@ -1543,24 +1543,28 @@ class CompanySimulatorTests(unittest.TestCase):
             self.company.submit_employee_performance_review(
                 review["review_id"], ratings, evidence, evaluator_id="AGENT-001",
             )
+        with self.assertRaisesRegex(SimulationError, "Unknown employee"):
+            self.company.submit_employee_performance_review(
+                review["review_id"], ratings, evidence, evaluator_id="UNKNOWN-EMPLOYEE",
+            )
         with self.assertRaisesRegex(SimulationError, "exactly quality"):
             self.company.submit_employee_performance_review(
-                review["review_id"], {"quality": 5}, evidence, evaluator_id="HR",
+                review["review_id"], {"quality": 5}, evidence, evaluator_id="AGENT-002",
             )
         with self.assertRaisesRegex(SimulationError, "integer from 1 to 5"):
             self.company.submit_employee_performance_review(
                 review["review_id"],
-                {**ratings, "quality": True}, evidence, evaluator_id="HR",
+                {**ratings, "quality": True}, evidence, evaluator_id="AGENT-002",
             )
         with self.assertRaisesRegex(SimulationError, "8–1500 characters"):
             self.company.submit_employee_performance_review(
                 review["review_id"], ratings,
                 {**evidence, "collaboration": "short"},
-                evaluator_id="HR",
+                evaluator_id="AGENT-002",
             )
 
         submitted = self.company.submit_employee_performance_review(
-            review["review_id"], ratings, evidence, evaluator_id="HR",
+            review["review_id"], ratings, evidence, evaluator_id="AGENT-002",
         )
         self.assertEqual(submitted["status"], "SUBMITTED_FOR_REVIEW")
         self.assertEqual(submitted["overall_score"], 4.0)
@@ -1629,7 +1633,7 @@ class CompanySimulatorTests(unittest.TestCase):
             for dimension in self.company.PERFORMANCE_REVIEW_DIMENSIONS
         }
         self.company.submit_employee_performance_review(
-            review["review_id"], ratings, evidence, evaluator_id="HR",
+            review["review_id"], ratings, evidence, evaluator_id="AGENT-002",
         )
         rejected = self.company.finalize_employee_performance_review(
             review["review_id"], "REJECTED", reviewer_id="OWNER",
@@ -1643,7 +1647,7 @@ class CompanySimulatorTests(unittest.TestCase):
         self.assertNotEqual(replacement["review_id"], review["review_id"])
         with self.assertRaisesRegex(SimulationError, "Only draft"):
             self.company.submit_employee_performance_review(
-                review["review_id"], ratings, evidence, evaluator_id="HR",
+                review["review_id"], ratings, evidence, evaluator_id="AGENT-002",
             )
 
 
