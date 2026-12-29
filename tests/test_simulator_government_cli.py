@@ -200,9 +200,89 @@ class GovernmentCliTests(unittest.TestCase):
         self.assertEqual(report["government_count"], 1)
         self.assertEqual(report["active_government_count"], 1)
         self.assertFalse(report["official_world_modified"])
+
+        code, motion_output = self.run_cli(
+            "--sandbox-government-open-no-confidence-vote",
+            "GOV-CLI-001",
+            "MOTION-CLI-001",
+            "2026-01-03T00:00:00Z",
+            "2026-01-04T00:00:00Z",
+            "5000",
+            "5001",
+            passwords=[owner_secret],
+        )
+        self.assertEqual(code, 0, motion_output)
+        self.assertEqual(json.loads(motion_output)["status"], "OPEN")
+
+        for member_id, choice in (
+            ("C-A1", "FOR"),
+            ("C-A2", "FOR"),
+            ("C-B1", "FOR"),
+            ("C-B2", "AGAINST"),
+        ):
+            code, ballot_output = self.run_cli(
+                "--sandbox-government-cast-no-confidence-vote",
+                "GOV-CLI-001",
+                "MOTION-CLI-001",
+                choice,
+                passwords=[tokens[member_id]],
+            )
+            self.assertEqual(code, 0, ballot_output)
+            self.assertNotIn(tokens[member_id], ballot_output)
+
+        code, step_output = self.run_cli("--sandbox-step-days", "1")
+        self.assertEqual(code, 0, step_output)
+        code, close_output = self.run_cli(
+            "--sandbox-government-close-no-confidence-vote",
+            "GOV-CLI-001",
+            "MOTION-CLI-001",
+            passwords=[owner_secret],
+        )
+        self.assertEqual(code, 0, close_output)
+        code, dismiss_output = self.run_cli(
+            "--sandbox-government-certify-no-confidence-vote",
+            "GOV-CLI-001",
+            "MOTION-CLI-001",
+            passwords=[owner_secret],
+        )
+        self.assertEqual(code, 0, dismiss_output)
+        dismissed = json.loads(dismiss_output)
+        self.assertEqual(dismissed["status"], "DISMISSED")
+        self.assertEqual(dismissed["result"]["votes_for"], 3)
+
+        code, dismissed_output = self.run_cli(
+            "--sandbox-government",
+            "GOV-CLI-001",
+        )
+        self.assertEqual(code, 0, dismissed_output)
+        self.assertEqual(json.loads(dismissed_output)["status"], "DISMISSED")
+
+        replacement_ministers = [
+            {"portfolio": "FINANCE", "member_id": "C-B1"},
+            {"portfolio": "JUSTICE", "member_id": "C-A2"},
+        ]
+        code, replacement_output = self.run_cli(
+            "--sandbox-government-propose",
+            "GOV-CLI-002",
+            "PARLIAMENT-CLI-GOV",
+            "C-B2",
+            json.dumps(replacement_ministers),
+            "GOV-CLI-REPLACEMENT-APPROVAL",
+            passwords=[owner_secret],
+        )
+        self.assertEqual(code, 0, replacement_output)
+        self.assertEqual(json.loads(replacement_output)["status"], "PROPOSED")
+
+        code, final_report_output = self.run_cli("--sandbox-government-report")
+        self.assertEqual(code, 0, final_report_output)
+        final_report = json.loads(final_report_output)
+        self.assertEqual(final_report["government_count"], 2)
+        self.assertEqual(final_report["active_government_count"], 0)
+        self.assertEqual(final_report["pending_government_count"], 1)
+        self.assertFalse(final_report["official_world_modified"])
         for token in tokens.values():
-            self.assertNotIn(token, report_output)
-        self.assertNotIn(owner_secret, report_output)
+            self.assertNotIn(token, final_report_output)
+        self.assertNotIn(owner_secret, final_report_output)
 
 
 if __name__ == "__main__":
