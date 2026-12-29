@@ -56,6 +56,16 @@ def _issuance_execution_phrase(request_id: str) -> str:
     return f"EXECUTE APPROVED SRT ISSUANCE {request_id}"
 
 
+def _reward_contract_id(work_item_id: str) -> str:
+    digest = hashlib.sha256(work_item_id.encode("utf-8")).hexdigest()[:24]
+    return f"RWD-{digest}"
+
+
+def _reward_operation_id(contract_id: str) -> str:
+    digest = hashlib.sha256(contract_id.encode("utf-8")).hexdigest()[:32]
+    return f"REWARD-{digest}"
+
+
 class EconomyError(SimulationError):
     """Raised when a sandbox economy operation violates ledger rules."""
 
@@ -106,10 +116,61 @@ class EconomySimulator:
         issuance_requests: dict[str, dict[str, Any]] = {}
         issuance_approvals: dict[str, dict[str, Any]] = {}
         issuance_executions: set[str] = set()
+        reward_contracts: dict[str, dict[str, Any]] = {}
+        reward_waiting: set[str] = set()
+        reward_paid: set[str] = set()
+        work_items: dict[str, dict[str, Any]] = {}
+        accepted_work_events: dict[str, dict[str, Any]] = {}
 
         for event in self.engine.state["domain_events"]:
             event_type = event["event_type"]
             payload = event["payload"]
+
+            if event_type == "company.work_item_created":
+                item = payload.get("work_item")
+                if isinstance(item, dict):
+                    work_items[item["work_item_id"]] = {
+                        "status": item.get("status", "OPEN"),
+                        "assignee_id": item.get("assignee_id"),
+                        "organization_id": item.get("organization_id"),
+                    }
+            elif event_type == "company.work_item_assigned":
+                item = work_items.get(payload.get("work_item_id"))
+                if item is not None:
+                    contract = reward_contracts.get(payload["work_item_id"])
+                    if contract and payload.get("assignee_id") != contract["agent_id"]:
+                        raise EconomyError("A reward-contracted task cannot be reassigned to another agent.")
+                    item["assignee_id"] = payload.get("assignee_id")
+                    item["status"] = "ASSIGNED"
+            elif event_type == "company.work_item_started":
+                item = work_items.get(payload.get("work_item_id"))
+                if item is not None:
+                    item["status"] = "IN_PROGRESS"
+                    contract = reward_contracts.get(payload["work_item_id"])
+                    if contract:
+                        contract["status"] = "IN_PROGRESS"
+            elif event_type == "company.work_item_submitted":
+                item = work_items.get(payload.get("work_item_id"))
+                if item is not None:
+                    item["status"] = "SUBMITTED_FOR_REVIEW"
+                    contract = reward_contracts.get(payload["work_item_id"])
+                    if contract:
+                        contract["status"] = "SUBMITTED_FOR_ACCEPTANCE"
+            elif event_type == "company.work_item_reviewed":
+                work_item_id = payload.get("work_item_id")
+                item = work_items.get(work_item_id)
+                if item is not None:
+                    item["status"] = payload.get("decision")
+                    item["reviewer_id"] = payload.get("reviewer_id")
+                    if payload.get("decision") == "ACCEPTED":
+                        accepted_work_events[work_item_id] = event
+                        contract = reward_contracts.get(work_item_id)
+                        if contract and work_item_id not in reward_paid:
+                            contract["status"] = "ACCEPTED_AWAITING_FUNDS"
+                    elif payload.get("decision") == "CHANGES_REQUESTED":
+                        contract = reward_contracts.get(work_item_id)
+                        if contract:
+                            contract["status"] = "IN_PROGRESS"
             if event_type == "economy.account_opened":
                 account = payload.get("account")
                 if not isinstance(account, dict):
@@ -156,6 +217,119 @@ class EconomySimulator:
                     "status": "PROPOSED",
                 }
                 issuance_requests[request_id] = normalized
+
+            elif event_type == "economy.development_reward_contract_approved":
+                contract = payload.get("contract")
+                if not isinstance(contract, dict):
+                    raise EconomyError("Stored development reward contract is invalid.")
+                work_item_id = _require_identifier(contract.get("work_item_id"), "work_item_id")
+                if work_item_id in reward_contracts:
+                    raise EconomyError(f"A development reward contract already exists for {work_item_id}.")
+                contract_id = _require_identifier(contract.get("contract_id"), "contract_id")
+                agent_id = _require_identifier(contract.get("agent_id"), "agent_id")
+                agent_account_id = _require_identifier(contract.get("agent_account_id"), "agent_account_id")
+                budget_account_id = _require_identifier(contract.get("budget_account_id"), "budget_account_id")
+                amount_minor = _require_amount(contract.get("amount_minor"))
+                acceptance_criteria = _require_text(contract.get("acceptance_criteria"), "acceptance_criteria")
+                approval_reference = _require_text(contract.get("approval_reference"), "approval_reference")
+                task = work_items.get(work_item_id)
+                if task is None or task["status"] != "ASSIGNED" or task["assignee_id"] != agent_id:
+                    raise EconomyError("A reward contract must be approved for the assigned agent before work starts.")
+                if contract_id != _reward_contract_id(work_item_id):
+                    raise EconomyError("Development reward contract ID does not match its work item.")
+                if contract.get("approved_by") != "OWNER":
+                    raise EconomyError("Development reward contracts require owner approval.")
+                reward_contracts[work_item_id] = {
+                    "contract_id": contract_id,
+                    "work_item_id": work_item_id,
+                    "organization_id": _require_identifier(contract.get("organization_id"), "organization_id"),
+                    "agent_id": agent_id,
+                    "agent_account_id": agent_account_id,
+                    "budget_account_id": budget_account_id,
+                    "amount_minor": amount_minor,
+                    "acceptance_criteria": acceptance_criteria,
+                    "approval_reference": approval_reference,
+                    "approved_by": "OWNER",
+                    "approved_at": event["occurred_at"],
+                    "event_id": event["event_id"],
+                    "status": "CONTRACT_APPROVED",
+                    "transaction_id": "",
+                    "paid_at": "",
+                }
+
+            elif event_type == "economy.development_reward_waiting_for_funds":
+                work_item_id = _require_identifier(payload.get("work_item_id"), "work_item_id")
+                contract = reward_contracts.get(work_item_id)
+                accepted_event = accepted_work_events.get(work_item_id)
+                if contract is None or accepted_event is None:
+                    raise EconomyError("A reward can wait for funds only after owner acceptance.")
+                if payload.get("acceptance_event_id") != accepted_event["event_id"]:
+                    raise EconomyError("Reward funding notice references the wrong acceptance event.")
+                if payload.get("contract_id") != contract["contract_id"]:
+                    raise EconomyError("Reward funding notice references the wrong contract.")
+                reward_waiting.add(work_item_id)
+                contract["status"] = "ACCEPTED_AWAITING_FUNDS"
+
+            elif event_type == "economy.development_reward_paid":
+                work_item_id = _require_identifier(payload.get("work_item_id"), "work_item_id")
+                contract = reward_contracts.get(work_item_id)
+                accepted_event = accepted_work_events.get(work_item_id)
+                if contract is None or accepted_event is None:
+                    raise EconomyError("A development reward can be paid only after an approved contract and owner acceptance.")
+                if work_item_id in reward_paid:
+                    raise EconomyError(f"Development reward already paid for {work_item_id}.")
+                if payload.get("contract_id") != contract["contract_id"]:
+                    raise EconomyError("Development reward payout references the wrong contract.")
+                if payload.get("contract_event_id") != contract["event_id"]:
+                    raise EconomyError("Development reward payout does not reference its approved contract.")
+                if payload.get("acceptance_event_id") != accepted_event["event_id"]:
+                    raise EconomyError("Development reward payout does not reference owner acceptance.")
+                if payload.get("paid_by") != "OWNER":
+                    raise EconomyError("Development reward payout requires owner authorization.")
+                transaction = payload.get("transaction")
+                posted_entries = payload.get("entries")
+                if not isinstance(transaction, dict) or not isinstance(posted_entries, list):
+                    raise EconomyError("Development reward payout has an invalid journal payload.")
+                expected_entries = sorted([
+                    (contract["agent_account_id"], "DEBIT", str(contract["amount_minor"])),
+                    (contract["budget_account_id"], "CREDIT", str(contract["amount_minor"])),
+                ])
+                actual_entries = []
+                for entry in posted_entries:
+                    if not isinstance(entry, dict):
+                        raise EconomyError("Development reward journal entry is invalid.")
+                    actual_entries.append((
+                        str(entry.get("account_id", "")),
+                        str(entry.get("side", "")),
+                        str(entry.get("amount_minor", "")),
+                    ))
+                if (
+                    transaction.get("transaction_type") != "DEVELOPMENT_REWARD"
+                    or transaction.get("status") != "POSTED"
+                    or transaction.get("actor_id") != "OWNER"
+                    or transaction.get("operation_id") != _reward_operation_id(contract["contract_id"])
+                    or transaction.get("reference") != contract["work_item_id"]
+                    or transaction.get("description") != f"Development reward {contract['contract_id']} for {contract['work_item_id']}"
+                    or transaction.get("timestamp") != event["occurred_at"]
+                    or transaction.get("reverses_transaction_id")
+                    or len(posted_entries) != 2
+                    or sorted(actual_entries) != expected_entries
+                ):
+                    raise EconomyError("Development reward payout does not match its approved contract.")
+                transactions.append({
+                    field: str(transaction.get(field, ""))
+                    for field in TRANSACTION_FIELDS
+                })
+                for entry in posted_entries:
+                    entries.append({
+                        field: str(entry.get(field, ""))
+                        for field in JOURNAL_FIELDS
+                    })
+                reward_paid.add(work_item_id)
+                reward_waiting.discard(work_item_id)
+                contract["status"] = "PAID"
+                contract["transaction_id"] = transaction["transaction_id"]
+                contract["paid_at"] = event["occurred_at"]
 
             elif event_type == "economy.issuance_approved":
                 approval = payload.get("approval")
@@ -273,10 +447,32 @@ class EconomySimulator:
                 or circulation["normal_side"] != "CREDIT"
             ):
                 raise EconomyError("Executed issuance requires the canonical circulation liability account.")
+        for work_item_id, contract in reward_contracts.items():
+            task = work_items.get(work_item_id)
+            recipient = account_index.get(contract["agent_account_id"])
+            budget = account_index.get(contract["budget_account_id"])
+            if task is None or task["assignee_id"] != contract["agent_id"]:
+                raise EconomyError("Reward contract agent no longer matches the assigned work item.")
+            if recipient is None or (
+                recipient["owner_type"] != "AGENT"
+                or recipient["owner_id"] != contract["agent_id"]
+                or recipient["account_type"] != "ASSET"
+                or recipient["status"] != "ACTIVE"
+            ):
+                raise EconomyError("Reward contract recipient must be an active SRT asset account owned by its agent.")
+            if budget is None or (
+                budget["owner_type"] not in {"ORGANIZATION", "GOVERNMENT", "SYSTEM"}
+                or budget["account_type"] != "ASSET"
+                or budget["status"] != "ACTIVE"
+            ):
+                raise EconomyError("Reward contract budget must be an active organizational asset account.")
 
         self._issuance_requests = issuance_requests
         self._issuance_approvals = issuance_approvals
         self._issuance_executions = issuance_executions
+        self._development_reward_contracts = reward_contracts
+        self._development_reward_waiting = reward_waiting
+        self._development_reward_paid = reward_paid
         return accounts, transactions, entries, report
 
     @property
