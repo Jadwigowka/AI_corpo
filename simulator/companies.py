@@ -38,6 +38,7 @@ class CompanySimulator:
             "reservations": {},
             "resource_movements": [],
             "work_items": {},
+            "employee_skill_profiles": {},
             "daily_cycles": [],
         }
         for event in self.engine.state["domain_events"]:
@@ -305,6 +306,15 @@ class CompanySimulator:
             elif event_type == "company.work_item_created":
                 item = deepcopy(payload["work_item"])
                 state["work_items"][item["work_item_id"]] = item
+            elif event_type == "company.employee_skill_profile_set":
+                profile = deepcopy(payload["profile"])
+                key = f'{profile["organization_id"]}:{profile["employee_id"]}'
+                state["employee_skill_profiles"][key] = profile
+            elif event_type == "company.work_item_required_skills_set":
+                item = state["work_items"].get(payload["work_item_id"])
+                if item is not None:
+                    item["required_skills"] = deepcopy(payload["required_skills"])
+                    item["updated_at"] = event["occurred_at"]
             elif event_type == "company.work_item_assigned":
                 item = state["work_items"].get(payload["work_item_id"])
                 if item is not None:
@@ -1382,6 +1392,143 @@ class CompanySimulator:
         )
         return deepcopy(self._project_work_state()["milestones"][milestone_id])
 
+    @staticmethod
+    def _normalize_skill_key(name: str) -> str:
+        return " ".join(name.casefold().split())
+
+    @classmethod
+    def _normalize_skill_requirements(
+        cls, requirements: list[dict[str, Any]] | None,
+    ) -> list[dict[str, Any]]:
+        if requirements is None:
+            return []
+        if not isinstance(requirements, list) or len(requirements) > 30:
+            raise SimulationError("A task may require up to 30 skills.")
+        normalized = []
+        seen: set[str] = set()
+        for requirement in requirements:
+            if not isinstance(requirement, dict):
+                raise SimulationError("Each required skill must be an object.")
+            name = requirement.get("name")
+            level = requirement.get("min_level")
+            if not isinstance(name, str) or not 2 <= len(name.strip()) <= 80:
+                raise SimulationError("Skill names must contain 2–80 characters.")
+            key = cls._normalize_skill_key(name.strip())
+            if key in seen:
+                raise SimulationError(f"Duplicate required skill: {name.strip()}")
+            seen.add(key)
+            if type(level) is not int or not 1 <= level <= 5:
+                raise SimulationError("Required skill minimum level must be an integer from 1 to 5.")
+            normalized.append({"name": name.strip(), "key": key, "min_level": level})
+        return normalized
+
+    def set_employee_skill_profile(
+        self,
+        organization_id: str,
+        employee_id: str,
+        skills: list[dict[str, Any]],
+        *,
+        actor_id: str = "OWNER",
+    ) -> dict[str, Any]:
+        self._organization(organization_id)
+        employment = self.engine.state["entities"].get(
+            f"employment-{organization_id}-{employee_id}"
+        )
+        if employment is None or employment.get("entity_type") != "employment":
+            raise SimulationError(f"Unknown employee: {employee_id} in {organization_id}.")
+        if employment["attributes"].get("employment_status") != "active_working_assignment":
+            raise SimulationError("Skill profiles can be updated only for active employees.")
+        person = self.engine.state["entities"].get(f"agent-{employee_id}")
+        if person is None or person.get("entity_type") != "person":
+            raise SimulationError("A Society person record is required for a skill profile.")
+        if not isinstance(skills, list) or len(skills) > 50:
+            raise SimulationError("An employee skill profile may contain up to 50 skills.")
+        normalized = []
+        seen: set[str] = set()
+        for skill in skills:
+            if not isinstance(skill, dict):
+                raise SimulationError("Each employee skill must be an object.")
+            name = skill.get("name")
+            level = skill.get("level")
+            verified = skill.get("verified", False)
+            evidence = skill.get("evidence", "")
+            if not isinstance(name, str) or not 2 <= len(name.strip()) <= 80:
+                raise SimulationError("Skill names must contain 2–80 characters.")
+            key = self._normalize_skill_key(name.strip())
+            if key in seen:
+                raise SimulationError(f"Duplicate employee skill: {name.strip()}")
+            seen.add(key)
+            if type(level) is not int or not 1 <= level <= 5:
+                raise SimulationError("Employee skill level must be an integer from 1 to 5.")
+            if type(verified) is not bool:
+                raise SimulationError("Skill verification flag must be boolean.")
+            if not isinstance(evidence, str) or len(evidence.strip()) > 1000:
+                raise SimulationError("Skill evidence must be text of at most 1000 characters.")
+            if verified and len(evidence.strip()) < 8:
+                raise SimulationError("Verified skills require an evidence note of at least 8 characters.")
+            normalized.append({
+                "name": name.strip(),
+                "key": key,
+                "level": level,
+                "verified": verified,
+                "evidence": evidence.strip(),
+            })
+        now = utc_iso(self.engine.simulation_time)
+        profile = {
+            "organization_id": organization_id,
+            "employee_id": employee_id,
+            "skills": normalized,
+            "updated_at": now,
+            "updated_by": actor_id,
+        }
+        self.engine.record_domain_event(
+            "company.employee_skill_profile_set", {"profile": profile},
+        )
+        return deepcopy(self._project_work_state()["employee_skill_profiles"][
+            f"{organization_id}:{employee_id}"
+        ])
+
+    def get_employee_skill_profile(
+        self, organization_id: str, employee_id: str,
+    ) -> dict[str, Any] | None:
+        profile = self._project_work_state()["employee_skill_profiles"].get(
+            f"{organization_id}:{employee_id}"
+        )
+        return deepcopy(profile) if profile is not None else None
+
+    def list_employee_skill_profiles(
+        self, organization_id: str | None = None,
+    ) -> list[dict[str, Any]]:
+        profiles = self._project_work_state()["employee_skill_profiles"].values()
+        results = [
+            deepcopy(profile) for profile in profiles
+            if organization_id is None or profile["organization_id"] == organization_id
+        ]
+        return sorted(
+            results, key=lambda profile: (profile["organization_id"], profile["employee_id"]),
+        )
+
+    def set_work_item_required_skills(
+        self,
+        work_item_id: str,
+        requirements: list[dict[str, Any]],
+        *,
+        actor_id: str = "OWNER",
+    ) -> dict[str, Any]:
+        item = self._get_work_item(work_item_id)
+        if item["status"] not in {"OPEN", "ASSIGNED", "FAILED", "CHANGES_REQUESTED"}:
+            raise SimulationError("Required skills can be changed only before work starts.")
+        normalized = self._normalize_skill_requirements(requirements)
+        self.engine.record_domain_event(
+            "company.work_item_required_skills_set",
+            {
+                "work_item_id": work_item_id,
+                "required_skills": normalized,
+                "actor_id": actor_id,
+            },
+        )
+        return deepcopy(self._get_work_item(work_item_id))
+
     def suggest_work_item_assignees(
         self, work_item_id: str,
     ) -> list[dict[str, Any]]:
@@ -1417,6 +1564,34 @@ class CompanySimulator:
 
             employee_department = attrs.get("department") or "Unassigned"
             department_match = employee_department.casefold() == item["department"].casefold()
+            profile = self.get_employee_skill_profile(item["organization_id"], employee_id) or {}
+            profile_skills = {
+                skill["key"]: skill for skill in profile.get("skills", [])
+            }
+            required_skills = item.get("required_skills", [])
+            matched_skills = []
+            missing_skills = []
+            unverified_skills = []
+            insufficient_skills = []
+            for required in required_skills:
+                skill = profile_skills.get(required["key"])
+                if skill is None:
+                    missing_skills.append(required["name"])
+                elif not skill["verified"]:
+                    unverified_skills.append(required["name"])
+                elif skill["level"] < required["min_level"]:
+                    insufficient_skills.append({
+                        "name": required["name"],
+                        "required_level": required["min_level"],
+                        "employee_level": skill["level"],
+                    })
+                else:
+                    matched_skills.append(required["name"])
+            skill_total = len(required_skills)
+            skill_coverage = (
+                len(matched_skills) / skill_total if skill_total else 1.0
+            )
+            skills_qualified = len(matched_skills) == skill_total
             assigned_items = [
                 work for work in work_items
                 if work.get("assignee_id") == employee_id
@@ -1447,6 +1622,19 @@ class CompanySimulator:
                 reasons.append("zgodność działu")
             else:
                 reasons.append("inny dział")
+            reasons.append(
+                f"kompetencje: {len(matched_skills)}/{skill_total} wymaganych"
+                if skill_total else "brak wymagań kompetencyjnych"
+            )
+            if missing_skills:
+                reasons.append("brak: " + ", ".join(missing_skills))
+            if unverified_skills:
+                reasons.append("niezweryfikowane: " + ", ".join(unverified_skills))
+            if insufficient_skills:
+                reasons.append("za niski poziom: " + ", ".join(
+                    f'{entry["name"]} ({entry["employee_level"]}/{entry["required_level"]})'
+                    for entry in insufficient_skills
+                ))
             reasons.append(f"aktywne zadania: {active_workload}")
             reasons.append(f"zaległe zadania: {overdue_workload}")
             candidates.append({
@@ -1455,6 +1643,14 @@ class CompanySimulator:
                 "department": employee_department,
                 "role": attrs.get("role", ""),
                 "department_match": department_match,
+                "required_skill_count": skill_total,
+                "matched_skill_count": len(matched_skills),
+                "skill_coverage": round(skill_coverage, 3),
+                "skills_qualified": skills_qualified,
+                "matched_skills": matched_skills,
+                "missing_skills": missing_skills,
+                "unverified_skills": unverified_skills,
+                "insufficient_skills": insufficient_skills,
                 "active_workload": active_workload,
                 "overdue_workload": overdue_workload,
                 "failed_attempts": failed_attempts,
@@ -1463,6 +1659,8 @@ class CompanySimulator:
 
         candidates.sort(
             key=lambda candidate: (
+                not candidate["skills_qualified"],
+                -candidate["skill_coverage"],
                 not candidate["department_match"],
                 candidate["active_workload"],
                 candidate["overdue_workload"],
@@ -1564,6 +1762,7 @@ class CompanySimulator:
             "milestone_id": milestone_id,
             "status": "OPEN",
             "assignee_id": None,
+            "required_skills": [],
             "due_at": due,
             "created_by": created_by.strip(),
             "created_at": now,
