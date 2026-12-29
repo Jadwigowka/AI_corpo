@@ -71,7 +71,7 @@ class TransportSimulatorTests(unittest.TestCase):
         shipment = self.transport.create_shipment(
             self.carrier["carrier_id"], self.vehicle["vehicle_id"],
             self.route["route_id"], "Steel components", 50,
-            reference_type="WAREHOUSE_TRANSFER", reference_id="transfer-001",
+            reference_type="DELIVERY_NOTE", reference_id="transfer-001",
         )
         self.transport.dispatch_shipment(shipment["shipment_id"])
         delayed = self.transport.delay_shipment(
