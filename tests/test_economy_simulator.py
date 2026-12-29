@@ -876,5 +876,132 @@ class EconomySimulatorTests(unittest.TestCase):
                 "This should not cancel an owed reward.",
             )
 
+
+    def test_direct_unsigned_transfer_event_is_rejected(self):
+        self.economy.open_account("SOURCE-UNSIGNED", "AGENT", "AGENT-001", "OWNER")
+        self.economy.open_account("DEST-UNSIGNED", "AGENT", "AGENT-002", "OWNER")
+        transaction = {
+            "transaction_id": "TXN-UNSIGNED-001",
+            "operation_id": "OP-UNSIGNED-001",
+            "actor_id": "OWNER",
+            "timestamp": "2026-01-01T00:00:00.000000Z",
+            "transaction_type": "INTERNAL_TRANSFER",
+            "status": "POSTED",
+            "reference": "FORGED-TRANSFER",
+            "description": "Unsigned forged transfer.",
+            "reverses_transaction_id": "",
+        }
+        entries = [
+            {
+                "entry_id": "ENT-UNSIGNED-001",
+                "transaction_id": transaction["transaction_id"],
+                "account_id": "SOURCE-UNSIGNED",
+                "side": "CREDIT",
+                "amount_minor": "1",
+            },
+            {
+                "entry_id": "ENT-UNSIGNED-002",
+                "transaction_id": transaction["transaction_id"],
+                "account_id": "DEST-UNSIGNED",
+                "side": "DEBIT",
+                "amount_minor": "1",
+            },
+        ]
+        self.engine.record_domain_event(
+            "economy.transaction_posted",
+            {"transaction": transaction, "entries": entries},
+        )
+        with self.assertRaisesRegex(EconomyError, "missing or invalid local owner HMAC signature"):
+            EconomySimulator(self.engine)
+
+    def test_tampering_with_signed_transfer_payload_invalidates_owner_hmac(self):
+        self.economy.open_account("SOURCE-TAMPER", "AGENT", "AGENT-001", "OWNER")
+        self.economy.open_account("DEST-TAMPER", "AGENT", "AGENT-002", "OWNER")
+        transaction = {
+            "transaction_id": "TXN-TAMPER-001",
+            "operation_id": "OP-TAMPER-001",
+            "actor_id": "OWNER",
+            "timestamp": "2026-01-01T00:00:00.000001Z",
+            "transaction_type": "INTERNAL_TRANSFER",
+            "status": "POSTED",
+            "reference": "SIGNED-THEN-TAMPERED",
+            "description": "Tamper test.",
+            "reverses_transaction_id": "",
+        }
+        entries = [
+            {
+                "entry_id": "ENT-TAMPER-001",
+                "transaction_id": transaction["transaction_id"],
+                "account_id": "SOURCE-TAMPER",
+                "side": "CREDIT",
+                "amount_minor": "1",
+            },
+            {
+                "entry_id": "ENT-TAMPER-002",
+                "transaction_id": transaction["transaction_id"],
+                "account_id": "DEST-TAMPER",
+                "side": "DEBIT",
+                "amount_minor": "1",
+            },
+        ]
+        payload = {"transaction": transaction, "entries": entries}
+        payload["owner_signature"] = self.economy._sign_owner_payload(
+            "economy.transaction_posted",
+            payload,
+            self.owner_secret,
+        )
+        payload["entries"][1]["amount_minor"] = "2"
+        self.engine.record_domain_event(
+            "economy.transaction_posted",
+            payload,
+            occurred_at=transaction["timestamp"],
+        )
+        with self.assertRaisesRegex(EconomyError, "HMAC signature verification failed"):
+            EconomySimulator(self.engine)
+
+    def test_unsigned_issuance_approval_event_is_rejected(self):
+        proposal = self._prepare_issuance(250)
+        request = proposal["request"]
+        approval = {
+            "request_id": request["request_id"],
+            "approver_id": "OWNER",
+            "request_event_id": proposal["request_event_id"],
+            "beneficiary_account_id": request["beneficiary_account_id"],
+            "amount_minor": request["amount_minor"],
+            "purpose": request["purpose"],
+            "justification": request["justification"],
+            "reference": request["reference"],
+            "approval_reference": "FORGED-APPROVAL-001",
+            "owner_confirmation": proposal["owner_approval_phrase"],
+        }
+        self.engine.record_domain_event(
+            "economy.issuance_approved",
+            {"approval": approval},
+        )
+        with self.assertRaisesRegex(EconomyError, "missing or invalid local owner HMAC signature"):
+            EconomySimulator(self.engine)
+
+    def test_unsigned_reward_contract_approval_event_is_rejected(self):
+        self.engine.record_domain_event(
+            "economy.development_reward_contract_approved",
+            {"contract": {}},
+        )
+        with self.assertRaisesRegex(EconomyError, "missing or invalid local owner HMAC signature"):
+            EconomySimulator(self.engine)
+
+    def test_unsigned_owner_acceptance_of_paid_work_item_is_rejected(self):
+        company, work_item_id, contract = self._prepare_reward_work_item()
+        self.engine.record_domain_event(
+            "company.work_item_reviewed",
+            {
+                "work_item_id": work_item_id,
+                "decision": "ACCEPTED",
+                "feedback": "",
+                "reviewer_id": "OWNER",
+            },
+        )
+        with self.assertRaisesRegex(EconomyError, "missing or invalid local owner HMAC signature"):
+            EconomySimulator(self.engine)
+
 if __name__ == "__main__":
     unittest.main()
