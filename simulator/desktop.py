@@ -505,12 +505,14 @@ class CompanySimulationWindow:
         inventory_frame = ttk.LabelFrame(logistics_top, text="Stan magazynowy", padding=4)
         inventory_frame.pack(side="left", fill="both", expand=True, padx=(4, 0))
         self.warehouse_inventory_tree = ttk.Treeview(
-            inventory_frame, columns=("warehouse", "product", "name", "quantity"),
+            inventory_frame,
+            columns=("warehouse", "product", "name", "quantity", "reserved", "available"),
             show="headings", height=7,
         )
         for column, heading, width in (
-            ("warehouse", "Magazyn", 150), ("product", "Produkt ID", 170),
-            ("name", "Produkt", 160), ("quantity", "Ilość", 70),
+            ("warehouse", "Magazyn", 130), ("product", "Produkt ID", 145),
+            ("name", "Produkt", 140), ("quantity", "Stan", 65),
+            ("reserved", "Zarezerw.", 75), ("available", "Dostępne", 75),
         ):
             self.warehouse_inventory_tree.heading(column, text=heading)
             self.warehouse_inventory_tree.column(column, width=width, minwidth=55, anchor="w")
@@ -750,7 +752,10 @@ class CompanySimulationWindow:
             for item in self.logistics.list_inventory():
                 self.warehouse_inventory_tree.insert(
                     "", "end", iid=f'{item["warehouse_id"]}:{item["product_id"]}',
-                    values=(item["warehouse_name"], item["product_id"], item["product_name"], item["quantity"]),
+                    values=(
+                        item["warehouse_name"], item["product_id"], item["product_name"],
+                        item["quantity"], item["reserved_quantity"], item["available_quantity"],
+                    ),
                 )
             for item in self.warehouse_transfer_tree.get_children():
                 self.warehouse_transfer_tree.delete(item)
