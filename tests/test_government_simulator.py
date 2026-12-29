@@ -9,6 +9,7 @@ from pathlib import Path
 from simulator.economy import EconomySimulator
 from simulator.engine import SimulationEngine
 from simulator.government import GovernmentError, GovernmentSimulator
+from simulator.government_execution import GovernmentExecutionError, GovernmentExecutionSimulator
 from simulator.legislation import LegislationSimulator
 from simulator.parliament import ParliamentSimulator
 from simulator.politics import PoliticsSimulator
@@ -810,6 +811,150 @@ class GovernmentSimulatorTests(unittest.TestCase):
             "SUSPENDED_GOVERNMENT_DISMISSED",
         )
         self.assertTrue(replayed.audit()["ok"])
+
+    def test_approved_directive_creates_idempotent_company_work_item_and_assigns_active_employee(self):
+        _formed, tokens = self._create_elected_parliament()
+        self._create_active_public_administration_law(tokens)
+        self._activate_government_at_current_time(tokens)
+        directive = self.government.propose_ministry_directive(
+            "GOV-MINISTRY-001",
+            "FINANCE",
+            "DIRECTIVE-EXECUTION-001",
+            "Quarterly public budget review",
+            "Prepare a quarterly report of approved budgets and explain variances against the enacted legal and budget framework.",
+            "Government treasury",
+            "LAW-MINISTRY-ADMIN",
+            "FINANCE-REQUEST-EXECUTION-001",
+            tokens["C-A2"],
+        )
+        execution = GovernmentExecutionSimulator(self.engine)
+        with self.assertRaisesRegex(GovernmentExecutionError, "owner-approved"):
+            execution.execute_directive(
+                directive["directive_id"],
+                "EXECUTION-ORG",
+                "Finance",
+                self.owner_secret,
+            )
+
+        approved = self.government.approve_ministry_directive(
+            directive["directive_id"],
+            "OWNER-APPROVAL-EXECUTION-001",
+            self.owner_secret,
+        )
+        self.assertEqual(approved["status"], "APPROVED_AWAITING_AGENT_ASSIGNMENT")
+
+        self.engine.create_entity("org-EXECUTION-ORG", "organization", {
+            "organization_id": "EXECUTION-ORG",
+            "name": "Execution Company",
+            "type": "CORPORATION",
+            "status": "EXISTING",
+            "agents_enabled": "true",
+        }, status="EXISTING")
+        self.engine.create_entity("agent-EXEC-AGENT-001", "person", {
+            "agent_id": "EXEC-AGENT-001",
+            "runtime_status": "verified",
+        }, status="REGISTERED")
+        self.engine.create_entity("employment-EXECUTION-ORG-EXEC-AGENT-001", "employment", {
+            "employee_id": "EXEC-AGENT-001",
+            "employment_status": "active_working_assignment",
+            "department": "Finance",
+            "role": "Financial Analyst",
+        }, status="active_working_assignment")
+
+        created = execution.execute_directive(
+            directive["directive_id"],
+            "EXECUTION-ORG",
+            "Finance",
+            self.owner_secret,
+            priority="HIGH",
+        )
+        self.assertTrue(created["work_item_created"])
+        self.assertEqual(created["execution_status"], "AWAITING_ASSIGNMENT")
+        work_item_id = created["work_item_id"]
+        work_item = execution.companies._get_work_item(work_item_id)
+        self.assertEqual(
+            work_item["source_reference"]["source_id"],
+            directive["directive_id"],
+        )
+        self.assertEqual(
+            work_item["source_reference"]["source_event_id"],
+            approved["event_id"],
+        )
+        self.assertIn("LAW-MINISTRY-ADMIN", work_item["description"])
+
+        retried = execution.execute_directive(
+            directive["directive_id"],
+            "EXECUTION-ORG",
+            "Finance",
+            self.owner_secret,
+            priority="HIGH",
+        )
+        self.assertFalse(retried["work_item_created"])
+        self.assertEqual(retried["work_item_id"], work_item_id)
+        self.assertEqual(len(execution._linked_items(directive["directive_id"])), 1)
+
+        assigned = execution.assign_directive(
+            directive["directive_id"],
+            "EXEC-AGENT-001",
+            self.owner_secret,
+        )
+        self.assertEqual(assigned["execution_status"], "ASSIGNED")
+        self.assertEqual(assigned["assignee_id"], "EXEC-AGENT-001")
+        with self.assertRaisesRegex(GovernmentExecutionError, "not registered as an employee"):
+            execution.assign_directive(
+                directive["directive_id"],
+                "NOT-AN-EMPLOYEE",
+                self.owner_secret,
+            )
+
+        report = execution.report()
+        self.assertEqual(report["execution_work_item_count"], 1)
+        self.assertEqual(report["execution_status_counts"]["ASSIGNED"], 1)
+        self.assertFalse(report["agents_launched"])
+        self.assertEqual(report["llm_calls"], 0)
+        self.assertFalse(report["financial_operations_created"])
+
+        replayed = SimulationEngine(self.root, self.database, sandbox=True)
+        replay_execution = GovernmentExecutionSimulator(replayed)
+        self.assertEqual(
+            replay_execution.get_directive_execution(directive["directive_id"])["execution_status"],
+            "ASSIGNED",
+        )
+        self.assertTrue(replayed.audit()["ok"])
+
+    def test_repealed_legal_basis_blocks_directive_execution(self):
+        _formed, tokens = self._create_elected_parliament()
+        self._create_active_public_administration_law(tokens)
+        self._activate_government_at_current_time(tokens)
+        directive = self.government.propose_ministry_directive(
+            "GOV-MINISTRY-001",
+            "FINANCE",
+            "DIRECTIVE-EXECUTION-REPEALED",
+            "Quarterly public budget review",
+            "Prepare a quarterly report of approved budgets and explain variances against the enacted legal and budget framework.",
+            "Government treasury",
+            "LAW-MINISTRY-ADMIN",
+            "FINANCE-REQUEST-EXECUTION-REPEALED",
+            tokens["C-A2"],
+        )
+        self.government.approve_ministry_directive(
+            directive["directive_id"],
+            "OWNER-APPROVAL-EXECUTION-REPEALED",
+            self.owner_secret,
+        )
+        LegislationSimulator(self.engine).repeal_law(
+            "LAW-MINISTRY-ADMIN",
+            "The legal basis was withdrawn before operational dispatch.",
+            "REPEAL-BEFORE-DIRECTIVE-EXECUTION",
+            self.owner_secret,
+        )
+        with self.assertRaisesRegex(GovernmentExecutionError, "no longer active"):
+            GovernmentExecutionSimulator(self.engine).execute_directive(
+                directive["directive_id"],
+                "EXECUTION-ORG",
+                "Finance",
+                self.owner_secret,
+            )
 
 if __name__ == "__main__":
     unittest.main()
