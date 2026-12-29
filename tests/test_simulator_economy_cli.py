@@ -12,6 +12,10 @@ from simulator.__main__ import main
 from simulator.companies import CompanySimulator
 from simulator.engine import SimulationEngine
 from simulator.economy import EconomySimulator
+from simulator.legislation import LegislationSimulator
+from simulator.parliament import ParliamentSimulator
+from simulator.politics import PoliticsSimulator
+from simulator.store import utc_iso
 
 
 class EconomyCliTests(unittest.TestCase):
@@ -526,11 +530,96 @@ class EconomyCliTests(unittest.TestCase):
         self.assertEqual(code, 0, price_output)
         self.assertEqual(json.loads(price_output)["unit_price_minor"], 350)
 
+        politics = PoliticsSimulator(engine)
+        opening = engine.simulation_time
+        closing = opening + timedelta(days=1)
+        politics.create_party(
+            "TAX-PARTY-CLI",
+            "Public Finance Group",
+            "A political platform for transparent public budgets, accountable taxation and reliable services.",
+            "TAX-PARTY-CLI-APPROVAL",
+            owner_secret,
+        )
+        politics.create_election(
+            "TAX-ELECTION-CLI",
+            "Sandbox taxation authority election",
+            1,
+            0,
+            utc_iso(opening),
+            utc_iso(closing),
+            "TAX-ELECTION-CLI-APPROVAL",
+            owner_secret,
+        )
+        politics.register_candidate(
+            "TAX-ELECTION-CLI",
+            "TAX-CANDIDATE-CLI",
+            "TAX-PARTY-CLI",
+            "Public Finance Representative",
+            "A candidate programme for transparent taxation, public budgets and accountable services.",
+            owner_secret,
+        )
+        voter_token = politics.register_voter(
+            "TAX-ELECTION-CLI",
+            "TAX-CLI-VOTER",
+            owner_secret,
+        )["voter_token"]
+        politics.open_election("TAX-ELECTION-CLI", owner_secret)
+        politics.cast_ballot("TAX-ELECTION-CLI", voter_token, "TAX-CANDIDATE-CLI")
+        engine.advance_time(days=1)
+        politics.close_election("TAX-ELECTION-CLI", owner_secret)
+        politics.certify_election("TAX-ELECTION-CLI", owner_secret)
+
+        parliament = ParliamentSimulator(engine)
+        term_start = engine.simulation_time
+        parliament.create_parliament(
+            "TAX-PARLIAMENT-CLI",
+            "TAX-ELECTION-CLI",
+            utc_iso(term_start),
+            utc_iso(term_start + timedelta(days=3)),
+            owner_secret,
+        )
+        member_token = parliament.register_member_token(
+            "TAX-PARLIAMENT-CLI",
+            "TAX-CANDIDATE-CLI",
+            owner_secret,
+        )["member_token"]
+        parliament.introduce_bill(
+            "TAX-PARLIAMENT-CLI",
+            "TAX-BILL-CLI",
+            "Sales taxation authority act",
+            "This act authorizes the simulated government to assess sales tax under a published rate and an auditable SRT ledger.",
+            "TAXATION",
+            member_token,
+        )
+        vote_closes = term_start + timedelta(days=1)
+        parliament.open_bill_vote(
+            "TAX-BILL-CLI",
+            utc_iso(term_start),
+            utc_iso(vote_closes),
+            10000,
+            5000,
+            owner_secret,
+        )
+        parliament.cast_bill_vote("TAX-BILL-CLI", member_token, "FOR")
+        engine.advance_time(days=1)
+        parliament.close_bill_vote("TAX-BILL-CLI", owner_secret)
+        parliament.certify_bill_vote("TAX-BILL-CLI", owner_secret)
+        legal_basis = LegislationSimulator(engine).promulgate_bill(
+            "TAX-BILL-CLI",
+            "LAW-TAX-CLI",
+            "TAXATION",
+            "GAZETTE-TAX-CLI-001",
+            utc_iso(engine.simulation_time),
+            owner_secret,
+        )
+        self.assertEqual(legal_basis["status"], "ACTIVE")
+
         code, tax_policy_output = self.run_cli(
             "--sandbox-economy-set-sales-tax-policy",
             "SALES-TAX-CLI-001",
             "500",
             "PUBLIC-TAX-CLI",
+            "LAW-TAX-CLI",
             "CLI-TAX-APPROVAL-001",
             owner_passwords=[owner_secret],
         )
