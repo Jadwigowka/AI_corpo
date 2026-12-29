@@ -172,6 +172,10 @@ class CommunicationService:
                         raise CommunicationError(
                             f"Mailbox event log is corrupted at events.jsonl:{line_number}."
                         ) from exc
+                    if not isinstance(existing, dict):
+                        raise CommunicationError(
+                            f"Mailbox event log contains a non-object record at events.jsonl:{line_number}."
+                        )
                     if existing.get("event_id") == event_id:
                         if (
                             existing.get("message_id") != message_id
@@ -317,6 +321,8 @@ class CommunicationService:
             raise CommunicationError("Communication is disabled. Enable it explicitly in the manager.")
         if not isinstance(sender_id, str) or sender_id not in self.agents:
             raise CommunicationError("Unknown sender ID.")
+        if reply_to is not None and (not isinstance(reply_to, str) or not reply_to):
+            raise CommunicationError("reply_to must be a non-empty message ID or None.")
         if not isinstance(message_type, str) or message_type not in ALLOWED_TYPES:
             raise CommunicationError("Unsupported message type.")
         if not isinstance(classification, str) or classification not in ALLOWED_CLASSIFICATIONS:
