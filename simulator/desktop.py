@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import tkinter as tk
 from datetime import timedelta
 from pathlib import Path
@@ -175,6 +176,8 @@ class CompanySimulationWindow:
         toolbar.pack(fill="x", pady=(0, 6))
         ttk.Button(toolbar, text="Nowe zadanie", command=self.create_work_item).pack(side="left", padx=(0, 4))
         ttk.Button(toolbar, text="Przydziel", command=self.assign_work_item).pack(side="left", padx=4)
+        ttk.Button(toolbar, text="Profil kompetencji", command=self.manage_employee_skill_profile).pack(side="left", padx=4)
+        ttk.Button(toolbar, text="Wymagane kompetencje", command=self.set_work_item_required_skills).pack(side="left", padx=4)
         ttk.Button(toolbar, text="Podpowiedz pracownika", command=self.suggest_work_item_assignees).pack(side="left", padx=4)
         ttk.Button(toolbar, text="Akceptuj wynik", command=self.accept_work_item).pack(side="left", padx=4)
         ttk.Button(toolbar, text="Poproś o poprawę", command=self.request_work_item_changes).pack(side="left", padx=4)
@@ -2585,6 +2588,82 @@ class CompanySimulationWindow:
         ttk.Button(buttons, text="Anuluj", command=dialog.destroy).pack(side="right", padx=4)
         ttk.Button(buttons, text="Utwórz", command=save).pack(side="right", padx=4)
 
+    def manage_employee_skill_profile(self) -> None:
+        work_item_id = self._selected_work_item_id()
+        if not work_item_id:
+            messagebox.showwarning("Wybór zadania", "Wybierz zadanie, aby wskazać organizację.", parent=self.window)
+            return
+        work_item = self.company._get_work_item(work_item_id)
+        employee_id = simpledialog.askstring(
+            "Profil kompetencji",
+            f'Podaj ID aktywnego pracownika z organizacji {work_item["organization_id"]}:',
+            parent=self.window,
+        )
+        if not employee_id:
+            return
+        profile = self.company.get_employee_skill_profile(
+            work_item["organization_id"], employee_id.strip(),
+        ) or {"skills": []}
+        current = json.dumps(profile["skills"], ensure_ascii=False, separators=(",", ":"))
+        skills_json = simpledialog.askstring(
+            "Profil kompetencji",
+            'Wklej tablicę JSON, np. [{"name":"Python","level":4,"verified":true,'
+            '"evidence":"Przegląd kodu i projektu."}]. Poziom 1–5. '
+            "Umiejętności niezweryfikowane ustaw jako verified=false. "
+            "Zapis zastępuje cały profil:",
+            initialvalue=current,
+            parent=self.window,
+        )
+        if skills_json is None:
+            return
+        try:
+            skills = json.loads(skills_json)
+            saved = self.company.set_employee_skill_profile(
+                work_item["organization_id"], employee_id.strip(), skills,
+            )
+            self.refresh()
+            messagebox.showinfo(
+                "Profil zapisany",
+                f'Zapisano {len(saved["skills"])} kompetencji dla {saved["employee_id"]}.',
+                parent=self.window,
+            )
+        except (SimulationError, ValueError) as exc:
+            messagebox.showerror("Nie zapisano profilu", str(exc), parent=self.window)
+
+    def set_work_item_required_skills(self) -> None:
+        work_item_id = self._selected_work_item_id()
+        if not work_item_id:
+            messagebox.showwarning("Wybór zadania", "Najpierw wybierz zadanie.", parent=self.window)
+            return
+        work_item = self.company._get_work_item(work_item_id)
+        current = json.dumps(
+            work_item.get("required_skills", []),
+            ensure_ascii=False,
+            separators=(",", ":"),
+        )
+        skills_json = simpledialog.askstring(
+            "Wymagane kompetencje",
+            'Wklej tablicę JSON, np. [{"name":"Python","min_level":3}]. '
+            "Poziom wymagany 1–5. Pusta tablica usuwa wymagania:",
+            initialvalue=current,
+            parent=self.window,
+        )
+        if skills_json is None:
+            return
+        try:
+            requirements = json.loads(skills_json)
+            saved = self.company.set_work_item_required_skills(
+                work_item_id, requirements,
+            )
+            self.refresh()
+            messagebox.showinfo(
+                "Wymagania zapisane",
+                f'Zadanie wymaga teraz {len(saved["required_skills"])} kompetencji.',
+                parent=self.window,
+            )
+        except (SimulationError, ValueError) as exc:
+            messagebox.showerror("Nie zapisano wymagań", str(exc), parent=self.window)
+
     def suggest_work_item_assignees(self) -> None:
         work_item_id = self._selected_work_item_id()
         if not work_item_id:
@@ -2604,13 +2683,16 @@ class CompanySimulationWindow:
             for item in suggestions:
                 lines.append(
                     f'{item["rank"]}. {item["display_name"]} ({item["employee_id"]}) — '
-                    f'{item["department"]}; aktywne: {item["active_workload"]}; '
-                    f'zaległe: {item["overdue_workload"]}; błędy: {item["failed_attempts"]}; '
+                    f'{item["department"]}; kompetencje: {item["matched_skill_count"]}/'
+                    f'{item["required_skill_count"]}; {"spełnia wymagania" if item["skills_qualified"] else "brak pełnego dopasowania"}; '
+                    f'aktywne: {item["active_workload"]}; zaległe: {item["overdue_workload"]}; '
+                    f'błędy: {item["failed_attempts"]}; '
                     f'{"zgodność działu" if item["department_match"] else "inny dział"}'
                 )
             messagebox.showinfo(
                 "Rekomendowani pracownicy",
-                "Ranking uwzględnia zgodność działu, aktywne obciążenie i zaległości. "
+                "Ranking uwzględnia zweryfikowane kompetencje wymagane przez zadanie, zgodność działu, "
+                "aktywne obciążenie i zaległości. "
                 "To tylko podpowiedź — nic nie zostało przydzielone.\n\n"
                 + "\n".join(lines),
                 parent=self.window,
