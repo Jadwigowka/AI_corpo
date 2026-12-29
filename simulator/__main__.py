@@ -15,6 +15,7 @@ from .intercompany import IntercompanySimulator
 from .legislation import LegislationError, LegislationSimulator
 from .logistics import LogisticsSimulator
 from .politics import PoliticsError, PoliticsSimulator
+from .payroll import PayrollSimulator
 from .parliament import ParliamentError, ParliamentSimulator
 from .transport import TransportSimulator
 from .world_report import WorldReportSimulator
@@ -39,6 +40,10 @@ def main() -> int:
     modes.add_argument("--sandbox-world-report", action="store_true", help="Show one read-only report across companies, economy, politics, parliament, government and laws")
     modes.add_argument("--sandbox-configure-owner-auth", action="store_true", help="Configure the local owner secret for treasury and issuance approvals")
     modes.add_argument("--sandbox-economy-report", action="store_true", help="Show SRT accounts and balances in the isolated sandbox")
+    modes.add_argument("--sandbox-payroll-report", action="store_true", help="Show owner-approved salary policies and completed payroll batches")
+    modes.add_argument("--sandbox-payroll-set-salary", nargs=5, metavar=("ORG_ID", "EMPLOYEE_ID", "MONTHLY_MINOR", "EFFECTIVE_MONTH", "APPROVAL_REFERENCE"), help="Set an owner-approved monthly salary in SRT minor units")
+    modes.add_argument("--sandbox-payroll-preview", nargs=3, metavar=("ORG_ID", "PERIOD", "SOURCE_ACCOUNT_ID"), help="Preview payroll costs and available funds without posting payments")
+    modes.add_argument("--sandbox-payroll-run", nargs=3, metavar=("ORG_ID", "PERIOD", "SOURCE_ACCOUNT_ID"), help="Execute an owner-authorized monthly SRT payroll batch")
     modes.add_argument("--sandbox-public-budget-report", action="store_true", help="Show government SRT budget balances, reservations, tax receipts and expenditures")
     modes.add_argument("--sandbox-banking-report", action="store_true", help="Show bank accounts, loan commitments, outstanding principal and interest estimates")
     modes.add_argument("--sandbox-politics-report", action="store_true", help="Show sandbox political parties and election status")
@@ -251,6 +256,10 @@ def main() -> int:
         or args.sandbox_world_report
         or args.sandbox_configure_owner_auth
         or args.sandbox_economy_report
+        or args.sandbox_payroll_report
+        or args.sandbox_payroll_set_salary is not None
+        or args.sandbox_payroll_preview is not None
+        or args.sandbox_payroll_run is not None
         or args.sandbox_public_budget_report
         or args.sandbox_banking_report
         or args.sandbox_economy_create_loan_contract is not None
@@ -456,6 +465,26 @@ def main() -> int:
             )
         elif args.sandbox_economy_report:
             result = EconomySimulator(engine).report()
+        elif args.sandbox_payroll_report:
+            result = PayrollSimulator(engine).report()
+        elif args.sandbox_payroll_set_salary is not None:
+            organization_id, employee_id, monthly_minor, effective_month, approval_reference = args.sandbox_payroll_set_salary
+            owner_secret = getpass("Owner authorization secret: ")
+            result = PayrollSimulator(engine).set_salary(
+                organization_id, employee_id, int(monthly_minor), effective_month,
+                approval_reference, owner_secret,
+            )
+        elif args.sandbox_payroll_preview is not None:
+            organization_id, period, source_account_id = args.sandbox_payroll_preview
+            result = PayrollSimulator(engine).preview(
+                organization_id, period, source_account_id,
+            )
+        elif args.sandbox_payroll_run is not None:
+            organization_id, period, source_account_id = args.sandbox_payroll_run
+            owner_secret = getpass("Owner authorization secret: ")
+            result = PayrollSimulator(engine).run(
+                organization_id, period, source_account_id, owner_secret,
+            )
         elif args.sandbox_public_budget_report:
             result = EconomySimulator(engine).public_budget_report()
         elif args.sandbox_banking_report:
