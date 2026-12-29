@@ -41,6 +41,20 @@ python -m simulator --sandbox-economy-transfer SOURCE-001 DEST-001 2500 OWNER OP
 
 Kwota przelewu jest podawana w jednostkach minor: `2500` oznacza `25.00 SRT`. Polecenia dotyczą wyłącznie lokalnego sandboxa. Nie uruchamiają świata ani providerów agentów.
 
+### Handel międzyfirmowy za SRT
+
+Dla zamówienia między korporacjami można wskazać rachunek SRT kupującej organizacji. Cena produktu dostawcy i oba rachunki są zamrażane w zamówieniu. Akceptacja nie pobiera pieniędzy. Rozliczenie następuje dopiero przy potwierdzonej dostawie przesyłki:
+
+```bash
+python -m simulator --sandbox-create-intercompany-order BUYER_ORG SUPPLIER_ORG PRODUCT_ID QUANTITY --buyer-account-id BUYER_SRT_ACCOUNT
+python -m simulator --sandbox-accept-intercompany-order ORDER_ID
+python -m simulator --sandbox-create-intercompany-shipment ORDER_ID
+python -m simulator --sandbox-dispatch-intercompany-shipment SHIPMENT_ID
+python -m simulator --sandbox-deliver-intercompany-shipment SHIPMENT_ID
+python -m simulator --sandbox-economy-report
+```
+
+Dostawa płatnego zamówienia wymaga lokalnego sekretu właściciela. Jeden podpisany event potwierdza dostawę i księguje SRT od kupującej organizacji do dostawcy. Brak środków nie zmienia sald, nie potwierdza dostawy i pozostawia przesyłkę w transporcie.
 ### Handel produktami za SRT w sandboxie
 
 Dostępny produkt fizyczny może otrzymać cenę w SRT i rachunek sprzedawcy. Cena jest zatwierdzana przez właściciela, a zamówienie zapamiętuje cenę jednostkową, sprzedawcę i rachunek kupującego z chwili złożenia. Zmiana cennika nie zmienia już istniejących zamówień.
