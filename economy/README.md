@@ -41,6 +41,21 @@ python -m simulator --sandbox-economy-transfer SOURCE-001 DEST-001 2500 OWNER OP
 
 Kwota przelewu jest podawana w jednostkach minor: `2500` oznacza `25.00 SRT`. Polecenia dotyczą wyłącznie lokalnego sandboxa. Nie uruchamiają świata ani providerów agentów.
 
+### Podatek od sprzedaży SRT w sandboxie
+
+Właściciel może zatwierdzić stawkę podatku od brutto zarejestrowanej sprzedaży. `RATE_BPS` oznacza punkty bazowe: 100 = 1%, 500 = 5%, 10000 = 100%. Polityka wymaga aktywnego rachunku SRT typu `ASSET` należącego do `GOVERNMENT`.
+
+```bash
+python -m simulator --sandbox-economy-set-sales-tax-policy SALES-TAX-001 500 PUBLIC-TAX ACCOUNTING-APPROVAL-001
+python -m simulator --sandbox-economy-report
+python -m simulator --sandbox-economy-collect-sales-tax SALE_EVENT_ID
+python -m simulator --sandbox-economy-report
+```
+
+Polityka obowiązuje tylko dla sprzedaży zapisanych po zdarzeniu jej zatwierdzenia; nie działa wstecz. Raport pokazuje podstawę opodatkowania, stawkę, kwotę należną i status `DUE` albo `PAID`. Samo naliczenie nie zmienia salda. Pobór wymaga lokalnego sekretu właściciela i księguje transakcję `TAX`: rachunek sprzedawcy jest obciążany, rachunek publiczny uznawany. Brak środków blokuje całą operację.
+
+To uproszczona reguła podatku od przychodu ze sprzedaży dla sandboxa, nie uchwalone prawo i nie aktywacja podatków oficjalnego świata.
+
 ### Handel międzyfirmowy za SRT
 
 Dla zamówienia między korporacjami można wskazać rachunek SRT kupującej organizacji. Cena produktu dostawcy i oba rachunki są zamrażane w zamówieniu. Akceptacja nie pobiera pieniędzy. Rozliczenie następuje dopiero przy potwierdzonej dostawie przesyłki:
