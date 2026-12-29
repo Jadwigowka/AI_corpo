@@ -65,6 +65,10 @@ def main() -> int:
     modes.add_argument("--sandbox-government-cast-confidence-vote", nargs=2, metavar=("GOVERNMENT_ID", "CHOICE"), help="Cast FOR, AGAINST or ABSTAIN using an elected member token")
     modes.add_argument("--sandbox-government-close-confidence-vote", metavar="GOVERNMENT_ID", help="Close a confidence vote after its configured deadline")
     modes.add_argument("--sandbox-government-certify-confidence-vote", metavar="GOVERNMENT_ID", help="Certify the confidence vote and determine whether the cabinet takes office")
+    modes.add_argument("--sandbox-government-open-no-confidence-vote", nargs=6, metavar=("GOVERNMENT_ID", "MOTION_ID", "OPENS_AT", "CLOSES_AT", "QUORUM_BPS", "PASSAGE_BPS"), help="Owner-authorize a parliamentary no-confidence vote against an active cabinet")
+    modes.add_argument("--sandbox-government-cast-no-confidence-vote", nargs=3, metavar=("GOVERNMENT_ID", "MOTION_ID", "CHOICE"), help="Cast FOR, AGAINST or ABSTAIN on a no-confidence motion using a parliament token")
+    modes.add_argument("--sandbox-government-close-no-confidence-vote", nargs=2, metavar=("GOVERNMENT_ID", "MOTION_ID"), help="Close a no-confidence vote after its configured deadline")
+    modes.add_argument("--sandbox-government-certify-no-confidence-vote", nargs=2, metavar=("GOVERNMENT_ID", "MOTION_ID"), help="Certify a no-confidence vote and dismiss a cabinet if it passes")
     modes.add_argument("--sandbox-laws-report", action="store_true", help="Show promulgated legal acts and their sandbox effective status")
     modes.add_argument("--sandbox-promulgate-bill", nargs=5, metavar=("BILL_ID", "LAW_ID", "CATEGORY", "PUBLICATION_REFERENCE", "EFFECTIVE_AT"), help="Owner-authorize publication of a certified PASSED parliamentary bill")
     modes.add_argument("--sandbox-law", metavar="LAW_ID", help="Show a promulgated legal act and its current status")
@@ -292,6 +296,10 @@ def main() -> int:
         or args.sandbox_government_cast_confidence_vote is not None
         or args.sandbox_government_close_confidence_vote is not None
         or args.sandbox_government_certify_confidence_vote is not None
+        or args.sandbox_government_open_no_confidence_vote is not None
+        or args.sandbox_government_cast_no_confidence_vote is not None
+        or args.sandbox_government_close_no_confidence_vote is not None
+        or args.sandbox_government_certify_no_confidence_vote is not None
         or args.sandbox_laws_report
         or args.sandbox_promulgate_bill is not None
         or args.sandbox_law is not None
@@ -622,6 +630,43 @@ def main() -> int:
             owner_secret = getpass("Owner authorization secret: ")
             result = GovernmentSimulator(engine).certify_confidence_vote(
                 args.sandbox_government_certify_confidence_vote,
+                owner_secret,
+            )
+        elif args.sandbox_government_open_no_confidence_vote is not None:
+            government_id, motion_id, opens_at, closes_at, quorum_text, passage_text = args.sandbox_government_open_no_confidence_vote
+            owner_secret = getpass("Owner authorization secret: ")
+            result = GovernmentSimulator(engine).open_no_confidence_vote(
+                government_id,
+                motion_id,
+                opens_at,
+                closes_at,
+                int(quorum_text),
+                int(passage_text),
+                owner_secret,
+            )
+        elif args.sandbox_government_cast_no_confidence_vote is not None:
+            government_id, motion_id, choice = args.sandbox_government_cast_no_confidence_vote
+            member_token = getpass("Parliament member token (input hidden): ")
+            result = GovernmentSimulator(engine).cast_no_confidence_vote(
+                government_id,
+                motion_id,
+                member_token,
+                choice,
+            )
+        elif args.sandbox_government_close_no_confidence_vote is not None:
+            government_id, motion_id = args.sandbox_government_close_no_confidence_vote
+            owner_secret = getpass("Owner authorization secret: ")
+            result = GovernmentSimulator(engine).close_no_confidence_vote(
+                government_id,
+                motion_id,
+                owner_secret,
+            )
+        elif args.sandbox_government_certify_no_confidence_vote is not None:
+            government_id, motion_id = args.sandbox_government_certify_no_confidence_vote
+            owner_secret = getpass("Owner authorization secret: ")
+            result = GovernmentSimulator(engine).certify_no_confidence_vote(
+                government_id,
+                motion_id,
                 owner_secret,
             )
         elif args.sandbox_laws_report:
