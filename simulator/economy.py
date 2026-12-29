@@ -537,11 +537,13 @@ class EconomySimulator:
                 legal_basis_law_id = _require_identifier(
                     policy.get("legal_basis_law_id"), "legal_basis_law_id"
                 )
-                self._require_active_tax_law(
+                legal_basis = self._require_active_tax_law(
                     legal_basis_law_id,
                     event["occurred_at"],
                     event_sequence,
                 )
+                if policy.get("legal_basis_publication_reference") != legal_basis["publication_reference"]:
+                    raise EconomyError("Sales tax policy legal publication reference does not match the promulgated act.")
                 sales_tax_policies[policy_id] = {
                     "policy_id": policy_id,
                     "tax_type": "SALES_TAX",
@@ -1229,13 +1231,20 @@ class EconomySimulator:
                     raise EconomyError("Public expenditure contracts require owner approval.")
                 legal_basis_law_id = contract.get("legal_basis_law_id")
                 if legal_basis_law_id:
-                    self._require_active_public_finance_law(
+                    legal_basis = self._require_active_public_finance_law(
                         legal_basis_law_id,
                         event["occurred_at"],
                         event_sequence,
                     )
+                    publication_reference = _require_text(
+                        contract.get("legal_basis_publication_reference"),
+                        "legal_basis_publication_reference",
+                    )
+                    if publication_reference != legal_basis["publication_reference"]:
+                        raise EconomyError("Public expenditure legal publication reference does not match the promulgated act.")
                 else:
                     legal_basis_law_id = ""
+                    publication_reference = ""
                 public_expenditure_contracts[contract_id] = {
                     "contract_id": contract_id,
                     "budget_account_id": _require_identifier(
@@ -1252,6 +1261,7 @@ class EconomySimulator:
                         contract.get("approval_reference"), "approval_reference"
                     ),
                     "legal_basis_law_id": legal_basis_law_id,
+                    "legal_basis_publication_reference": publication_reference,
                     "approved_by": "OWNER",
                     "approval_event_id": event["event_id"],
                     "approved_at": event["occurred_at"],
