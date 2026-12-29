@@ -842,8 +842,8 @@ class GovernmentSimulator:
             }.get(item.get("status"), "UNKNOWN")
 
         if item is not None:
-            source = item.get("source_reference", {})
-            if (
+            source = item.get("source_reference")
+            if not isinstance(source, dict) or (
                 source.get("source_event_id") != directive.get("approval_event_id")
                 or source.get("legal_basis_id") != directive.get("legal_basis_law_id")
             ):
