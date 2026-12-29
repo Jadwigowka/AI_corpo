@@ -1,0 +1,275 @@
+from __future__ import annotations
+
+import uuid
+from copy import deepcopy
+from typing import Any
+
+from .companies import CompanySimulator
+from .engine import SimulationError, SimulationEngine
+from .store import utc_iso
+
+
+class LogisticsSimulator:
+    """Sandbox-only warehouse directory and internal stock transfers."""
+
+    def __init__(self, engine: SimulationEngine):
+        if not engine.sandbox:
+            raise SimulationError("Logistics operations are restricted to the isolated sandbox.")
+        self.engine = engine
+        self.companies = CompanySimulator(engine)
+
+    def _state(self) -> dict[str, dict[str, Any]]:
+        warehouses: dict[str, dict[str, Any]] = {}
+        transfers: dict[str, dict[str, Any]] = {}
+        stock: dict[str, dict[str, int]] = {}
+        movements: list[dict[str, Any]] = []
+        for event in self.engine.state["domain_events"]:
+            kind = event["event_type"]
+            payload = event["payload"]
+            if kind == "company.logistics.warehouse_created":
+                item = deepcopy(payload["warehouse"])
+                warehouses[item["warehouse_id"]] = item
+                stock[item["warehouse_id"]] = {}
+            elif kind == "company.logistics.stock_initialized":
+                warehouse_id = payload["warehouse_id"]
+                product_id = payload["product_id"]
+                stock.setdefault(warehouse_id, {})[product_id] = (
+                    stock.setdefault(warehouse_id, {}).get(product_id, 0) + payload["quantity"]
+                )
+                movements.append({
+                    "movement_id": event["event_id"], "movement_type": "INITIAL_ALLOCATION",
+                    "warehouse_id": warehouse_id, "product_id": product_id,
+                    "quantity": payload["quantity"], "at": event["occurred_at"],
+                    "reference_id": payload.get("reference_id", ""),
+                })
+            elif kind == "company.logistics.transfer_created":
+                item = deepcopy(payload["transfer"])
+                transfers[item["transfer_id"]] = item
+            elif kind == "company.logistics.transfer_dispatched":
+                item = transfers.get(payload["transfer_id"])
+                if item:
+                    item["status"] = "IN_TRANSIT"
+                    item["updated_at"] = event["occurred_at"]
+                    item.setdefault("history", []).append({
+                        "status": "IN_TRANSIT", "at": event["occurred_at"],
+                        "actor_id": payload.get("actor_id", "OWNER"),
+                        "note": payload.get("note", ""),
+                    })
+                    source = item["source_warehouse_id"]
+                    product_id = item["product_id"]
+                    stock.setdefault(source, {})[product_id] = stock.setdefault(source, {}).get(product_id, 0) - item["quantity"]
+                    movements.append({
+                        "movement_id": event["event_id"], "movement_type": "TRANSFER_DISPATCHED",
+                        "warehouse_id": source, "product_id": product_id,
+                        "quantity": -item["quantity"], "at": event["occurred_at"],
+                        "reference_id": item["transfer_id"],
+                    })
+            elif kind == "company.logistics.transfer_received":
+                item = transfers.get(payload["transfer_id"])
+                if item:
+                    item["status"] = "RECEIVED"
+                    item["updated_at"] = event["occurred_at"]
+                    item.setdefault("history", []).append({
+                        "status": "RECEIVED", "at": event["occurred_at"],
+                        "actor_id": payload.get("actor_id", "OWNER"),
+                        "note": payload.get("note", ""),
+                    })
+                    destination = item["destination_warehouse_id"]
+                    product_id = item["product_id"]
+                    stock.setdefault(destination, {})[product_id] = stock.setdefault(destination, {}).get(product_id, 0) + item["quantity"]
+                    movements.append({
+                        "movement_id": event["event_id"], "movement_type": "TRANSFER_RECEIVED",
+                        "warehouse_id": destination, "product_id": product_id,
+                        "quantity": item["quantity"], "at": event["occurred_at"],
+                        "reference_id": item["transfer_id"],
+                    })
+            elif kind == "company.logistics.transfer_cancelled":
+                item = transfers.get(payload["transfer_id"])
+                if item:
+                    item["status"] = "CANCELLED"
+                    item["updated_at"] = event["occurred_at"]
+                    item.setdefault("history", []).append({
+                        "status": "CANCELLED", "at": event["occurred_at"],
+                        "actor_id": payload.get("actor_id", "OWNER"),
+                        "note": payload.get("reason", ""),
+                    })
+        return {"warehouses": warehouses, "transfers": transfers, "stock": stock, "movements": movements}
+
+    def create_warehouse(
+        self, organization_id: str, name: str, location: str, *,
+        capacity_units: int | None = None, created_by: str = "OWNER",
+    ) -> dict[str, Any]:
+        self.companies._organization(organization_id)
+        if not isinstance(name, str) or not 2 <= len(name.strip()) <= 100:
+            raise SimulationError("Warehouse name must contain 2–100 characters.")
+        if not isinstance(location, str) or not 3 <= len(location.strip()) <= 200:
+            raise SimulationError("Warehouse location must contain 3–200 characters.")
+        if capacity_units is not None and (type(capacity_units) is not int or capacity_units <= 0):
+            raise SimulationError("Warehouse capacity must be a positive integer.")
+        now = utc_iso(self.engine.simulation_time)
+        item = {
+            "warehouse_id": f"warehouse-{uuid.uuid4().hex[:16]}",
+            "organization_id": organization_id, "name": name.strip(),
+            "location": location.strip(), "capacity_units": capacity_units,
+            "status": "ACTIVE", "created_at": now, "updated_at": now,
+            "created_by": created_by,
+        }
+        self.engine.record_domain_event("company.logistics.warehouse_created", {"warehouse": item})
+        return deepcopy(self._state()["warehouses"][item["warehouse_id"]])
+
+    def list_warehouses(self, organization_id: str | None = None) -> list[dict[str, Any]]:
+        items = self._state()["warehouses"].values()
+        return sorted(
+            [deepcopy(item) for item in items if organization_id is None or item["organization_id"] == organization_id],
+            key=lambda item: (item["organization_id"], item["name"].casefold(), item["warehouse_id"]),
+        )
+
+    def _warehouse(self, warehouse_id: str) -> dict[str, Any]:
+        item = self._state()["warehouses"].get(warehouse_id)
+        if item is None:
+            raise SimulationError(f"Unknown warehouse: {warehouse_id}")
+        if item["status"] != "ACTIVE":
+            raise SimulationError("Warehouse is not active.")
+        return item
+
+    def initialize_stock(
+        self, warehouse_id: str, product_id: str, quantity: int, *,
+        actor_id: str = "OWNER", note: str = "",
+    ) -> dict[str, Any]:
+        warehouse = self._warehouse(warehouse_id)
+        product = self.companies._get_product(product_id)
+        if product["organization_id"] != warehouse["organization_id"]:
+            raise SimulationError("Warehouse and product must belong to the same organization.")
+        if product["product_type"] != "PHYSICAL_PRODUCT":
+            raise SimulationError("Only physical products can be stored in a warehouse.")
+        if type(quantity) is not int or quantity <= 0:
+            raise SimulationError("Initial warehouse quantity must be a positive integer.")
+        state = self._state()
+        allocated = sum(
+            quantities.get(product_id, 0) for quantities in state["stock"].values()
+        )
+        unallocated = product["stock_quantity"] - product["stock_reserved"] - allocated
+        if quantity > unallocated:
+            raise SimulationError(f"Only {max(0, unallocated)} unallocated units are available.")
+        self.engine.record_domain_event("company.logistics.stock_initialized", {
+            "warehouse_id": warehouse_id, "product_id": product_id,
+            "quantity": quantity, "actor_id": actor_id, "note": note.strip(),
+        })
+        return self.warehouse_inventory(warehouse_id)
+
+    def warehouse_inventory(self, warehouse_id: str) -> dict[str, Any]:
+        warehouse = self._warehouse(warehouse_id)
+        state = self._state()
+        entries = []
+        for product_id, quantity in sorted(state["stock"].get(warehouse_id, {}).items()):
+            product = self.companies._get_product(product_id)
+            entries.append({
+                "product_id": product_id, "product_name": product["name"],
+                "quantity": quantity,
+            })
+        return {"warehouse": deepcopy(warehouse), "items": entries}
+
+    def list_inventory(self, organization_id: str | None = None) -> list[dict[str, Any]]:
+        state = self._state()
+        rows = []
+        for warehouse_id, quantities in state["stock"].items():
+            warehouse = state["warehouses"].get(warehouse_id)
+            if warehouse is None or (organization_id and warehouse["organization_id"] != organization_id):
+                continue
+            for product_id, quantity in quantities.items():
+                product = self.companies._get_product(product_id)
+                rows.append({
+                    "warehouse_id": warehouse_id, "warehouse_name": warehouse["name"],
+                    "organization_id": warehouse["organization_id"],
+                    "product_id": product_id, "product_name": product["name"],
+                    "quantity": quantity,
+                })
+        return sorted(rows, key=lambda row: (row["organization_id"], row["warehouse_name"], row["product_name"]))
+
+    def create_transfer(
+        self, source_warehouse_id: str, destination_warehouse_id: str,
+        product_id: str, quantity: int, *, reason: str,
+        created_by: str = "OWNER",
+    ) -> dict[str, Any]:
+        source = self._warehouse(source_warehouse_id)
+        destination = self._warehouse(destination_warehouse_id)
+        if source_warehouse_id == destination_warehouse_id:
+            raise SimulationError("Source and destination warehouses must differ.")
+        if source["organization_id"] != destination["organization_id"]:
+            raise SimulationError("Internal warehouse transfers must stay within one organization.")
+        product = self.companies._get_product(product_id)
+        if product["organization_id"] != source["organization_id"]:
+            raise SimulationError("Product must belong to the warehouse organization.")
+        if type(quantity) is not int or quantity <= 0:
+            raise SimulationError("Transfer quantity must be a positive integer.")
+        if not isinstance(reason, str) or not 4 <= len(reason.strip()) <= 1000:
+            raise SimulationError("A transfer reason of 4–1000 characters is required.")
+        state = self._state()
+        available = state["stock"].get(source_warehouse_id, {}).get(product_id, 0)
+        reserved = sum(
+            item["quantity"] for item in state["transfers"].values()
+            if item["source_warehouse_id"] == source_warehouse_id
+            and item["product_id"] == product_id and item["status"] == "PREPARING"
+        )
+        if quantity > available - reserved:
+            raise SimulationError(f"Only {max(0, available - reserved)} units are available at the source warehouse.")
+        now = utc_iso(self.engine.simulation_time)
+        item = {
+            "transfer_id": f"warehouse-transfer-{uuid.uuid4().hex[:16]}",
+            "source_warehouse_id": source_warehouse_id,
+            "destination_warehouse_id": destination_warehouse_id,
+            "organization_id": source["organization_id"],
+            "product_id": product_id, "product_name": product["name"],
+            "quantity": quantity, "reason": reason.strip(),
+            "status": "PREPARING", "created_at": now, "updated_at": now,
+            "created_by": created_by,
+            "history": [{"status": "PREPARING", "at": now, "actor_id": created_by}],
+        }
+        self.engine.record_domain_event("company.logistics.transfer_created", {"transfer": item})
+        return deepcopy(self._state()["transfers"][item["transfer_id"]])
+
+    def dispatch_transfer(self, transfer_id: str, *, actor_id: str = "OWNER", note: str = "") -> dict[str, Any]:
+        item = self._transfer(transfer_id)
+        if item["status"] != "PREPARING":
+            raise SimulationError("Only prepared transfers can be dispatched.")
+        self.engine.record_domain_event("company.logistics.transfer_dispatched", {
+            "transfer_id": transfer_id, "actor_id": actor_id, "note": note.strip(),
+        })
+        return self._transfer(transfer_id)
+
+    def receive_transfer(self, transfer_id: str, *, actor_id: str = "OWNER", note: str = "") -> dict[str, Any]:
+        item = self._transfer(transfer_id)
+        if item["status"] != "IN_TRANSIT":
+            raise SimulationError("Only in-transit transfers can be received.")
+        self.engine.record_domain_event("company.logistics.transfer_received", {
+            "transfer_id": transfer_id, "actor_id": actor_id, "note": note.strip(),
+        })
+        return self._transfer(transfer_id)
+
+    def cancel_transfer(self, transfer_id: str, reason: str, *, actor_id: str = "OWNER") -> dict[str, Any]:
+        item = self._transfer(transfer_id)
+        if item["status"] != "PREPARING":
+            raise SimulationError("Only transfers not yet dispatched can be cancelled.")
+        if not isinstance(reason, str) or not 4 <= len(reason.strip()) <= 1000:
+            raise SimulationError("A cancellation reason of 4–1000 characters is required.")
+        self.engine.record_domain_event("company.logistics.transfer_cancelled", {
+            "transfer_id": transfer_id, "actor_id": actor_id, "reason": reason.strip(),
+        })
+        return self._transfer(transfer_id)
+
+    def _transfer(self, transfer_id: str) -> dict[str, Any]:
+        item = self._state()["transfers"].get(transfer_id)
+        if item is None:
+            raise SimulationError(f"Unknown warehouse transfer: {transfer_id}")
+        return item
+
+    def list_transfers(self, organization_id: str | None = None) -> list[dict[str, Any]]:
+        items = self._state()["transfers"].values()
+        return sorted(
+            [deepcopy(item) for item in items if organization_id is None or item["organization_id"] == organization_id],
+            key=lambda item: (item["created_at"], item["transfer_id"]),
+        )
+
+    def list_movements(self, warehouse_id: str | None = None) -> list[dict[str, Any]]:
+        rows = self._state()["movements"]
+        return deepcopy([item for item in rows if warehouse_id is None or item["warehouse_id"] == warehouse_id])
