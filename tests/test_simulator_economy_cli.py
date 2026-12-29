@@ -531,6 +531,11 @@ class EconomyCliTests(unittest.TestCase):
         self.assertEqual(code, 0, price_output)
         self.assertEqual(json.loads(price_output)["unit_price_minor"], 350)
 
+        engine = SimulationEngine(
+            self.root,
+            self.root / "agent_manager_data/simulator/sandbox.sqlite3",
+            sandbox=True,
+        )
         politics = PoliticsSimulator(engine)
         opening = engine.simulation_time
         closing = opening + timedelta(days=1)
