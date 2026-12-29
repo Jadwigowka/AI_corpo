@@ -497,6 +497,8 @@ class GovernmentSimulator:
                 if government is None or government["status"] != "ACTIVE":
                     raise GovernmentError("A ministry directive requires an ACTIVE government.")
                 portfolio = str(source.get("portfolio", "")).strip().upper()
+                parliament = parliaments[government["parliament_id"]]
+                self._active_term(parliament, event["occurred_at"])
                 ministry = government["ministries"].get(portfolio)
                 if ministry is None or portfolio == "PRIME_MINISTER":
                     raise GovernmentError("Directive portfolio does not identify an assigned ministry.")
@@ -550,6 +552,10 @@ class GovernmentSimulator:
                 government = state["governments"][directive["government_id"]]
                 if government["status"] != "ACTIVE":
                     raise GovernmentError("A ministry directive cannot be approved after its government leaves office.")
+                self._active_term(
+                    parliaments[government["parliament_id"]],
+                    event["occurred_at"],
+                )
                 if payload.get("proposal_event_id") != directive["proposal_event_id"]:
                     raise GovernmentError("Directive approval does not reference its original proposal event.")
                 if payload.get("approved_by") != "OWNER":
@@ -1063,8 +1069,10 @@ class GovernmentSimulator:
 
         state = self._load_state()
         government = state["governments"].get(government_id)
-        if government is None or government["status"] != "ACTIVE":
-            raise GovernmentError("Ministry directives require an ACTIVE government.")
+        if government is None or self.get_government(government_id)["status"] != "ACTIVE":
+            raise GovernmentError("Ministry directives require an ACTIVE government within its parliamentary term.")
+        parliament = self.parliament._load_state()["parliaments"][government["parliament_id"]]
+        self._active_term(parliament, utc_iso(self.engine.simulation_time))
         ministry = government["ministries"].get(portfolio)
         if ministry is None or portfolio == "PRIME_MINISTER":
             raise GovernmentError("No minister has been assigned to this ministry portfolio.")
@@ -1133,8 +1141,10 @@ class GovernmentSimulator:
         if directive is None or directive["status"] != "PROPOSED":
             raise GovernmentError("Only a PROPOSED ministry directive can be approved.")
         government = self._load_state()["governments"][directive["government_id"]]
-        if government["status"] != "ACTIVE":
-            raise GovernmentError("A ministry directive cannot be approved after its government leaves office.")
+        if self.get_government(directive["government_id"])["status"] != "ACTIVE":
+            raise GovernmentError("A ministry directive cannot be approved after its government leaves office or its parliamentary term expires.")
+        parliament = self.parliament._load_state()["parliaments"][government["parliament_id"]]
+        self._active_term(parliament, utc_iso(self.engine.simulation_time))
         event_sequence = len(self.engine.state["domain_events"]) + 1
         law = self._require_active_law(
             directive["legal_basis_law_id"],
