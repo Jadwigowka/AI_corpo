@@ -9,6 +9,8 @@ from .engine import SimulationEngine, SimulationError
 
 
 _MONTH = re.compile(r"^\d{4}-(0[1-9]|1[0-2])$")
+
+
 class PayrollSimulator:
     """Owner-approved payroll for active employees in an isolated sandbox.
 
