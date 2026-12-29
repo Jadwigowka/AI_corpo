@@ -74,6 +74,10 @@ class RegistryLoaderTests(unittest.TestCase):
             }),
             encoding="utf-8",
         )
+        shared_memory = root / "shared_memory"
+        shared_memory.mkdir()
+        (shared_memory / "WORLD_MEMORY.md").write_text("# World\nPublic facts only.\n", encoding="utf-8")
+        (shared_memory / "EVENT_LOG.md").write_text("# Events\nNo events.\n", encoding="utf-8")
 
     def test_valid_read_only_registry(self):
         with tempfile.TemporaryDirectory() as tmp:
