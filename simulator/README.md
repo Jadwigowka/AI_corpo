@@ -165,7 +165,9 @@ python -m simulator --sandbox-deliver-intercompany-return-shipment SHIPMENT_ID
 Limit zgłaszanych zwrotów uwzględnia już otwarte i zakończone zwroty, aby nie można było zwrócić większej ilości niż pierwotnie dostarczono. W GUI dostępna jest osobna zakładka **Zwroty międzyfirmowe**. Pozwala zgłaszać zwroty z wybranego dostarczonego zamówienia, akceptować lub odrzucać zgłoszenia oraz obsługiwać przesyłki zwrotne. Operacje działają wyłącznie w izolowanym sandboxie.
 
 
-#Ewidencja magazynowa jest powiązana z realizacją zamówień klientów: akceptacja rezerwuje dostępne ilości w magazynach (FIFO), dostawa zmniejsza stan lokalizacyjny, a anulowanie zwalnia rezerwację. Rezerwacje zamówień klientów i przesunięć wewnętrznych współdzielą limit dostępnego stanu. Jeżeli organizacja nie ma aktywnych magazynów, zachowana jest dotychczasowa obsługa globalnego stanu.
+## Integracja magazynów z zamówieniami klientów
+
+Akceptacja zamówienia rezerwuje dostępne ilości w magazynach (FIFO), dostawa zmniejsza stan lokalizacyjny, a anulowanie zwalnia rezerwację. Rezerwacje zamówień klientów i przesunięć wewnętrznych współdzielą limit dostępnego stanu. Jeżeli organizacja nie ma aktywnych magazynów, zachowana jest dotychczasowa obsługa globalnego stanu.
 
 Produkcja, dostawy międzyfirmowe i zwroty nadal nie aktualizują automatycznie stanów magazynowych; ich integracja pozostaje otwarta.
 
@@ -196,4 +198,4 @@ python -m simulator --sandbox-receive-warehouse-transfer TRANSFER_ID
 
 W GUI dostępna jest zakładka **Magazyny i logistyka**.
 
-**Ograniczenie pierwszej wersji:** ewidencja magazynowa jest odrębnym, lokalizacyjnym podrejestrem w sandboxie. Przydziela się do niej istniejący stan produktu, ale późniejsza produkcja, sprzedaż, dostawy międzyfirmowe i zwroty nie aktualizują jeszcze automatycznie lokalizacji. Nie należy traktować tego podrejestru jako pełnego, zintegrowanego salda magazynowego do czasu zakończenia kolejnego etapu integracji. Przesunięcia nie generują kosztów ani płatności.
+**Ograniczenia:** produkcja, dostawy międzyfirmowe i zwroty nie są jeszcze automatycznie księgowane w lokalizacjach magazynowych. Dla organizacji z aktywnymi magazynami realizacja nowych zamówień klientów korzysta już z rezerwacji i rozchodu stanów lokalizacyjnych. Przesunięcia nie generują kosztów ani płatności.
