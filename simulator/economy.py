@@ -365,19 +365,32 @@ class EconomySimulator:
                         str(entry.get("side", "")),
                         str(entry.get("amount_minor", "")),
                     ))
-                if (
-                    transaction.get("transaction_type") != "DEVELOPMENT_REWARD"
-                    or transaction.get("status") != "POSTED"
-                    or transaction.get("actor_id") != "OWNER"
-                    or transaction.get("operation_id") != _reward_operation_id(contract["contract_id"])
-                    or transaction.get("reference") != contract["work_item_id"]
-                    or transaction.get("description") != f"Development reward {contract['contract_id']} for {contract['work_item_id']}"
-                    or transaction.get("timestamp") != event["occurred_at"]
-                    or transaction.get("reverses_transaction_id")
-                    or len(posted_entries) != 2
-                    or sorted(actual_entries) != expected_entries
-                ):
-                    raise EconomyError("Development reward payout does not match its approved contract.")
+                mismatches = []
+                if transaction.get("transaction_type") != "DEVELOPMENT_REWARD":
+                    mismatches.append("transaction_type")
+                if transaction.get("status") != "POSTED":
+                    mismatches.append("status")
+                if transaction.get("actor_id") != "OWNER":
+                    mismatches.append("actor_id")
+                if transaction.get("operation_id") != _reward_operation_id(contract["contract_id"]):
+                    mismatches.append("operation_id")
+                if transaction.get("reference") != contract["work_item_id"]:
+                    mismatches.append("reference")
+                if transaction.get("description") != f"Development reward {contract['contract_id']} for {contract['work_item_id']}":
+                    mismatches.append("description")
+                if transaction.get("timestamp") != event["occurred_at"]:
+                    mismatches.append("timestamp")
+                if transaction.get("reverses_transaction_id"):
+                    mismatches.append("reverses_transaction_id")
+                if len(posted_entries) != 2:
+                    mismatches.append("entry_count")
+                if sorted(actual_entries) != expected_entries:
+                    mismatches.append("journal_entries")
+                if mismatches:
+                    raise EconomyError(
+                        "Development reward payout does not match its approved contract: "
+                        + ", ".join(mismatches)
+                    )
                 transactions.append({
                     field: str(transaction.get(field, ""))
                     for field in TRANSACTION_FIELDS
