@@ -9,6 +9,10 @@ Rząd jest wspólną instytucją państwa symulacji. Nie jest częścią żadnej
 - `LAWS/BASIC_LAWS.md` — podstawowe prawo.
 - Przyszłe katalogi: parlament, rząd, ministerstwa, sądy i rejestry.
 
+## Powiązanie z polityką
+
+Działa odrębny, sandboxowy silnik wyborczy opisany w `politics/README.md`. Potrafi rejestrować partie, kandydatów i jednorazowe tokeny wyborcze oraz liczyć i certyfikować wyniki. Nie tworzy jednak parlamentu, rządu ani żadnych urzędów. Konstytucja i ustawy nadal są projektami; silnik wyborczy nie nadaje wynikom mocy prawnej.
+
 ## Ograniczenie
 Żadne stanowisko rządowe nie jest obecnie obsadzone. Nie tworzyć agentów ani nie podejmować działań w imieniu rządu bez osobnej decyzji użytkownika.
 ## Techniczny budżet sandboxowy
