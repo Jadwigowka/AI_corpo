@@ -166,6 +166,7 @@ class GovernmentExecutionSimulator:
                 created_by="OWNER",
                 work_item_id=work_item_id,
                 source_reference=source_reference,
+                owner_secret=owner_secret,
             )
         except SimulationError as exc:
             raise GovernmentExecutionError(str(exc)) from exc
