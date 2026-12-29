@@ -7,7 +7,7 @@ import unittest
 from pathlib import Path
 
 from simulator.economy import EconomySimulator
-from simulator.engine import SimulationEngine
+from simulator.engine import SimulationEngine, SimulationError
 from simulator.government import GovernmentError, GovernmentSimulator
 from simulator.government_execution import GovernmentExecutionError, GovernmentExecutionSimulator
 from simulator.legislation import LegislationSimulator
@@ -893,7 +893,7 @@ class GovernmentSimulatorTests(unittest.TestCase):
         self.assertEqual(retried["work_item_id"], work_item_id)
         self.assertEqual(len(execution._linked_items(directive["directive_id"])), 1)
 
-        with self.assertRaisesRegex(Exception, "Owner authorization failed"):
+        with self.assertRaisesRegex(SimulationError, "Owner authorization failed"):
             execution.companies.assign_work_item(
                 work_item_id,
                 "EXEC-AGENT-001",
