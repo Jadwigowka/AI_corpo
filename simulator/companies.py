@@ -347,6 +347,8 @@ class CompanySimulator:
                         training["status"] = payload["decision"]
                         training["reviewer_id"] = payload["reviewer_id"]
                         training["review_feedback"] = payload.get("feedback", "")
+                        if "criterion_results" in payload:
+                            training["review_criteria"] = deepcopy(payload["criterion_results"])
                         training["reviewed_at"] = event["occurred_at"]
                         profile = payload.get("skill_profile")
                         if profile is not None:
@@ -2349,6 +2351,29 @@ class CompanySimulator:
         )
         return deepcopy(self._get_employee_training(training_id))
 
+    def get_employee_training_review_checklist(self, training_id: str) -> dict[str, Any]:
+        """Build a stable, read-only checklist of curriculum acceptance criteria."""
+        training = self._get_employee_training(training_id)
+        program = training.get("program_snapshot")
+        criteria = []
+        if program is not None:
+            for module in program.get("modules", []):
+                for index, description in enumerate(module.get("acceptance_criteria", []), start=1):
+                    criteria.append({
+                        "criterion_id": f'{module["module_id"]}:C{index}',
+                        "module_id": module["module_id"],
+                        "module_title": module["title"],
+                        "description": description,
+                    })
+        return {
+            "training_id": training_id,
+            "status": training["status"],
+            "requires_criterion_review": bool(program and criteria),
+            "criteria": criteria,
+            "existing_results": deepcopy(training.get("review_criteria", {})),
+            "read_only": True,
+        }
+
     def review_employee_training(
         self,
         training_id: str,
@@ -2356,6 +2381,7 @@ class CompanySimulator:
         *,
         reviewer_id: str = "OWNER",
         feedback: str = "",
+        criterion_results: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         training = self._get_employee_training(training_id)
         decision = str(decision).upper()
@@ -2370,12 +2396,54 @@ class CompanySimulator:
         if not isinstance(feedback, str) or len(feedback.strip()) > 1000:
             raise SimulationError("Training review feedback must be text of at most 1000 characters.")
 
+        program = training.get("program_snapshot")
+        expected_criteria = self.get_employee_training_review_checklist(training_id)["criteria"]
+        normalized_results: dict[str, Any] = {}
+        if decision == "ACCEPTED" and program is not None and expected_criteria:
+            if not isinstance(criterion_results, dict):
+                raise SimulationError("A human decision is required for every curriculum acceptance criterion.")
+            expected_ids = {item["criterion_id"] for item in expected_criteria}
+            if set(criterion_results) != expected_ids:
+                raise SimulationError("Criterion review must contain every required criterion and no unknown IDs.")
+            for item in expected_criteria:
+                result = criterion_results[item["criterion_id"]]
+                if isinstance(result, str):
+                    status, note = result.upper(), ""
+                elif isinstance(result, dict):
+                    status = str(result.get("status", "")).upper()
+                    note = result.get("note", "")
+                else:
+                    raise SimulationError("Each criterion result must be a status or a status/note object.")
+                if status not in {"MET", "NOT_MET", "NEEDS_MORE_EVIDENCE"}:
+                    raise SimulationError("Criterion status must be MET, NOT_MET, or NEEDS_MORE_EVIDENCE.")
+                if not isinstance(note, str) or len(note.strip()) > 500:
+                    raise SimulationError("Criterion notes must be text of at most 500 characters.")
+                normalized_results[item["criterion_id"]] = {
+                    "status": status,
+                    "note": note.strip(),
+                    "description": item["description"],
+                    "module_id": item["module_id"],
+                }
+            incomplete = [
+                criterion_id for criterion_id, result in normalized_results.items()
+                if result["status"] != "MET"
+            ]
+            if incomplete:
+                raise SimulationError(
+                    "Training cannot be accepted until every criterion is marked MET: "
+                    + ", ".join(incomplete)
+                )
+        elif criterion_results is not None:
+            raise SimulationError("Criterion results are accepted only for curriculum-based training approval.")
+
         payload: dict[str, Any] = {
             "training_id": training_id,
             "decision": decision,
             "reviewer_id": reviewer_id.strip(),
             "feedback": feedback.strip(),
         }
+        if normalized_results:
+            payload["criterion_results"] = normalized_results
         if decision == "ACCEPTED":
             self._validate_training_employee(training["organization_id"], training["employee_id"])
             profile = self.get_employee_skill_profile(
