@@ -39,6 +39,9 @@ def main() -> int:
     modes.add_argument("--sandbox-economy-disburse-loan", metavar="LOAN_ID", help="Disburse an approved SRT bank loan")
     modes.add_argument("--sandbox-economy-repay-loan", nargs=3, metavar=("LOAN_ID", "PAYMENT_MINOR", "PAYMENT_REFERENCE"), help="Record a bank loan repayment with interest and principal split")
     modes.add_argument("--sandbox-economy-cancel-loan-contract", nargs=2, metavar=("LOAN_ID", "REASON"), help="Cancel an undisbursed bank loan and release reserved cash")
+    modes.add_argument("--sandbox-economy-open-bank-deposit-account", nargs=9, metavar=("DEPOSIT_ACCOUNT_ID", "BANK_ID", "BANK_CASH_ACCOUNT_ID", "BANK_DEPOSIT_LIABILITY_ACCOUNT_ID", "CUSTOMER_OWNER_TYPE", "CUSTOMER_OWNER_ID", "CUSTOMER_CASH_ACCOUNT_ID", "CUSTOMER_DEPOSIT_ASSET_ACCOUNT_ID", "APPROVAL_REFERENCE"), help="Owner-authorize a linked customer deposit asset and bank deposit liability")
+    modes.add_argument("--sandbox-economy-deposit", nargs=3, metavar=("DEPOSIT_ACCOUNT_ID", "AMOUNT_MINOR", "PAYMENT_REFERENCE"), help="Deposit customer SRT cash into a linked bank account")
+    modes.add_argument("--sandbox-economy-withdraw", nargs=3, metavar=("DEPOSIT_ACCOUNT_ID", "AMOUNT_MINOR", "PAYMENT_REFERENCE"), help="Withdraw SRT cash from a linked customer bank deposit account")
     modes.add_argument("--sandbox-economy-open-account", nargs=4, metavar=("ACCOUNT_ID", "OWNER_TYPE", "OWNER_ID", "ACTOR_ID"), help="Open a zero-balance SRT asset account in the isolated sandbox")
     modes.add_argument("--sandbox-economy-open-account-typed", nargs=5, metavar=("ACCOUNT_ID", "OWNER_TYPE", "OWNER_ID", "ACCOUNT_TYPE", "ACTOR_ID"), help="Open a typed SRT account (ASSET, LIABILITY, EQUITY, REVENUE or EXPENSE)")
     modes.add_argument("--sandbox-economy-transfer", nargs=5, metavar=("SOURCE_ID", "DESTINATION_ID", "AMOUNT_MINOR", "ACTOR_ID", "OPERATION_ID"), help="Transfer existing SRT funds in the isolated sandbox")
@@ -206,6 +209,9 @@ def main() -> int:
         or args.sandbox_economy_disburse_loan is not None
         or args.sandbox_economy_repay_loan is not None
         or args.sandbox_economy_cancel_loan_contract is not None
+        or args.sandbox_economy_open_bank_deposit_account is not None
+        or args.sandbox_economy_deposit is not None
+        or args.sandbox_economy_withdraw is not None
         or args.sandbox_economy_open_account is not None
         or args.sandbox_economy_open_account_typed is not None
         or args.sandbox_economy_transfer is not None
@@ -422,6 +428,49 @@ def main() -> int:
                 loan_id,
                 owner_secret,
                 cancellation_reason,
+            )
+        elif args.sandbox_economy_open_bank_deposit_account is not None:
+            (
+                deposit_account_id,
+                bank_id,
+                bank_cash_account_id,
+                bank_deposit_liability_account_id,
+                customer_owner_type,
+                customer_owner_id,
+                customer_cash_account_id,
+                customer_deposit_asset_account_id,
+                approval_reference,
+            ) = args.sandbox_economy_open_bank_deposit_account
+            owner_secret = getpass("Owner authorization secret: ")
+            result = EconomySimulator(engine).create_bank_deposit_account(
+                deposit_account_id,
+                bank_id,
+                bank_cash_account_id,
+                bank_deposit_liability_account_id,
+                customer_owner_type,
+                customer_owner_id,
+                customer_cash_account_id,
+                customer_deposit_asset_account_id,
+                approval_reference,
+                owner_secret,
+            )
+        elif args.sandbox_economy_deposit is not None:
+            deposit_account_id, amount_text, payment_reference = args.sandbox_economy_deposit
+            owner_secret = getpass("Owner authorization secret: ")
+            result = EconomySimulator(engine).deposit_to_bank(
+                deposit_account_id,
+                int(amount_text),
+                payment_reference,
+                owner_secret,
+            )
+        elif args.sandbox_economy_withdraw is not None:
+            deposit_account_id, amount_text, payment_reference = args.sandbox_economy_withdraw
+            owner_secret = getpass("Owner authorization secret: ")
+            result = EconomySimulator(engine).withdraw_from_bank(
+                deposit_account_id,
+                int(amount_text),
+                payment_reference,
+                owner_secret,
             )
         elif args.sandbox_economy_open_account_typed is not None:
             account_id, owner_type, owner_id, account_type, actor_id = args.sandbox_economy_open_account_typed
