@@ -58,7 +58,7 @@ class PoliticsSimulator:
         if not engine.sandbox:
             raise PoliticsError("Politics currently operates only in the isolated sandbox.")
         self.engine = engine
-        self.economy = EconomySimulator(engine)
+        self.economy = EconomySimulator(engine, eager_load=False)
 
     def _verify_owner(self, secret: str) -> None:
         try:
