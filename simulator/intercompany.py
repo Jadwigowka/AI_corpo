@@ -58,6 +58,24 @@ class IntercompanySimulator:
                         "actor_id": payload.get("actor_id", "OWNER"),
                         "note": payload.get("note", ""),
                     })
+                if kind == "company.intercompany.shipment_delivered":
+                    order = orders.get(payload["trade_order_id"])
+                    if order:
+                        order["status"] = "DELIVERED"
+                        order["updated_at"] = event["occurred_at"]
+                        order.setdefault("history", []).append({
+                            "status": "DELIVERED", "at": event["occurred_at"],
+                            "actor_id": payload.get("actor_id", "OWNER"),
+                            "reason": "",
+                        })
+                    key = f'{payload["organization_id"]}:{payload["product_id"]}'
+                    record = incoming.setdefault(key, {
+                        "organization_id": payload["organization_id"],
+                        "product_id": payload["product_id"],
+                        "product_name": payload["product_name"],
+                        "quantity_received": 0,
+                    })
+                    record["quantity_received"] += payload["quantity"]
             elif kind == "company.intercompany.inventory_received":
                 key = f'{payload["organization_id"]}:{payload["product_id"]}'
                 record = incoming.setdefault(key, {
@@ -161,20 +179,23 @@ class IntercompanySimulator:
         if shipment["status"] != "IN_TRANSIT":
             raise SimulationError("Only in-transit shipments can be delivered.")
         order = self._get_order(shipment["order_id"])
-        self.companies.deliver_customer_order(
-            order["supplier_order_id"], actor_id=actor_id, delivery_note=note,
-        )
-        self.engine.record_domain_event("company.intercompany.inventory_received", {
-            "organization_id": order["buyer_organization_id"],
-            "product_id": order["product_id"], "product_name": order["product_name"],
-            "quantity": order["quantity"], "shipment_id": shipment_id,
-        })
+        supplier_order = self.companies._get_customer_order(order["supplier_order_id"])
+        product = self.companies._get_product(order["product_id"])
+        if supplier_order["status"] != "ACCEPTED":
+            raise SimulationError("The supplier order is no longer accepted.")
+        if product.get("stock_reserved", 0) < order["quantity"] or product.get("stock_quantity", 0) < order["quantity"]:
+            raise SimulationError("Reserved finished stock is inconsistent; delivery was blocked.")
         self.engine.record_domain_event("company.intercompany.shipment_delivered", {
-            "shipment_id": shipment_id, "status": "DELIVERED",
-            "actor_id": actor_id, "note": note.strip(),
-        })
-        self.engine.record_domain_event("company.intercompany.order_delivered", {
-            "order_id": order["order_id"], "status": "DELIVERED", "actor_id": actor_id,
+            "shipment_id": shipment_id,
+            "status": "DELIVERED",
+            "actor_id": actor_id,
+            "note": note.strip(),
+            "order_id": order["supplier_order_id"],
+            "trade_order_id": order["order_id"],
+            "organization_id": order["buyer_organization_id"],
+            "product_id": order["product_id"],
+            "product_name": order["product_name"],
+            "quantity": order["quantity"],
         })
         return self._get_shipment(shipment_id)
 
