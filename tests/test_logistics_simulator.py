@@ -139,6 +139,95 @@ class LogisticsSimulatorTests(unittest.TestCase):
                 self.product_id, 1, reason="Would exceed reserved incoming capacity.",
             )
 
+    def _create_followup_production(self, quantity):
+        material = self.company.create_resource(
+            "ACME-001", "Additional steel", "MATERIAL", "pcs", quantity=quantity,
+        )
+        self.company.set_product_recipe(self.product_id, [{
+            "resource_id": material["resource_id"], "quantity_per_unit": 1,
+        }])
+        order = self.company.create_production_order(self.product_id, quantity)
+        self.company.start_production_order(order["production_order_id"])
+        return order, material
+
+    def test_completed_production_is_received_in_default_warehouse_and_replays(self):
+        order, _ = self._create_followup_production(3)
+        completed = self.company.complete_production_order(order["production_order_id"])
+        self.assertEqual(completed["status"], "COMPLETED")
+        self.assertEqual(completed["warehouse_id"], self.source["warehouse_id"])
+        inventory = self.logistics.warehouse_inventory(self.source["warehouse_id"])["items"][0]
+        self.assertEqual(inventory["quantity"], 11)
+        self.assertEqual(self.company._get_product(self.product_id)["stock_quantity"], 13)
+        movement = self.logistics.list_movements(self.source["warehouse_id"])[-1]
+        self.assertEqual(movement["movement_type"], "PRODUCTION_RECEIVED")
+        self.assertEqual(movement["quantity"], 3)
+
+        replay = SimulationEngine(self.root, self.root / "sandbox/logistics.sqlite3", sandbox=True)
+        replay_logistics = LogisticsSimulator(replay)
+        replay_inventory = replay_logistics.warehouse_inventory(self.source["warehouse_id"])["items"][0]
+        self.assertEqual(replay_inventory["quantity"], 11)
+
+    def test_completed_production_can_target_an_explicit_warehouse(self):
+        order, _ = self._create_followup_production(2)
+        completed = self.company.complete_production_order(
+            order["production_order_id"], warehouse_id=self.destination["warehouse_id"],
+        )
+        self.assertEqual(completed["warehouse_id"], self.destination["warehouse_id"])
+        self.assertEqual(
+            self.logistics.warehouse_inventory(self.destination["warehouse_id"])["items"][0]["quantity"],
+            2,
+        )
+        self.assertEqual(
+            self.logistics.warehouse_inventory(self.source["warehouse_id"])["items"][0]["quantity"],
+            8,
+        )
+
+    def test_production_receipt_rejects_foreign_or_over_capacity_warehouse(self):
+        order, material = self._create_followup_production(3)
+        foreign = self.logistics.create_warehouse("BETA-001", "Beta production warehouse", "Beta site")
+        count_before = self.engine.store.count()
+        with self.assertRaisesRegex(SimulationError, "product organization"):
+            self.company.complete_production_order(
+                order["production_order_id"], warehouse_id=foreign["warehouse_id"],
+            )
+        limited = self.logistics.create_warehouse(
+            "ACME-001", "Production overflow", "East site", capacity_units=2,
+        )
+        count_before_capacity = self.engine.store.count()
+        with self.assertRaisesRegex(SimulationError, "capacity"):
+            self.company.complete_production_order(
+                order["production_order_id"], warehouse_id=limited["warehouse_id"],
+            )
+        self.assertEqual(self.engine.store.count(), count_before_capacity)
+        self.assertEqual(self.company._get_production_order(order["production_order_id"])["status"], "IN_PROGRESS")
+        self.assertEqual(self.company._get_resource(material["resource_id"])["reserved"], 3)
+        self.assertEqual(self.company._get_product(self.product_id)["stock_quantity"], 10)
+
+    def test_production_completion_append_failure_keeps_materials_and_warehouse_unchanged(self):
+        order, material = self._create_followup_production(3)
+        count_before = self.engine.store.count()
+        original_append = self.engine.store.append
+
+        def fail_append(*args, **kwargs):
+            raise StoreError("simulated production receipt interruption")
+
+        self.engine.store.append = fail_append
+        try:
+            with self.assertRaises(SimulationError):
+                self.company.complete_production_order(order["production_order_id"])
+        finally:
+            self.engine.store.append = original_append
+
+        self.assertEqual(self.engine.store.count(), count_before)
+        self.assertEqual(self.company._get_production_order(order["production_order_id"])["status"], "IN_PROGRESS")
+        self.assertEqual(self.company._get_resource(material["resource_id"])["quantity"], 3)
+        self.assertEqual(self.company._get_resource(material["resource_id"])["reserved"], 3)
+        self.assertEqual(self.company._get_product(self.product_id)["stock_quantity"], 10)
+        self.assertEqual(
+            self.logistics.warehouse_inventory(self.source["warehouse_id"])["items"][0]["quantity"],
+            8,
+        )
+
     def test_customer_order_reserves_and_delivers_from_warehouse_atomically(self):
         order = self.company.create_customer_order(
             "ACME-001", self.product_id, 6, "Regional customer",
