@@ -323,7 +323,8 @@ class LogisticsSimulator:
                 product = self.companies._get_product(product_id)
                 customer_reserved = self._reserved_customer_quantity(state, warehouse_id, product_id)
                 transfer_reserved = self._reserved_transfer_quantity(state, warehouse_id, product_id)
-                reserved = customer_reserved + transfer_reserved
+                return_reserved = self._reserved_return_quantity(state, warehouse_id, product_id)
+                reserved = customer_reserved + transfer_reserved + return_reserved
                 rows.append({
                     "warehouse_id": warehouse_id, "warehouse_name": warehouse["name"],
                     "organization_id": warehouse["organization_id"],
@@ -331,6 +332,7 @@ class LogisticsSimulator:
                     "quantity": quantity, "reserved_quantity": reserved,
                     "customer_reserved_quantity": customer_reserved,
                     "transfer_reserved_quantity": transfer_reserved,
+                    "return_reserved_quantity": return_reserved,
                     "available_quantity": quantity - reserved,
                 })
         return sorted(rows, key=lambda row: (row["organization_id"], row["warehouse_name"], row["product_name"]))
