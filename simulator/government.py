@@ -480,7 +480,7 @@ class GovernmentSimulator:
                     for directive in state["directives"].values():
                         if (
                             directive["government_id"] == government["government_id"]
-                            and directive["status"] in {"PROPOSED", "APPROVED_PENDING_ASSIGNMENT"}
+                            and directive["status"] in {"PROPOSED", "APPROVED_AWAITING_AGENT_ASSIGNMENT"}
                         ):
                             directive["status"] = "SUSPENDED_GOVERNMENT_DISMISSED"
                             directive["suspended_at"] = event["occurred_at"]
@@ -561,7 +561,7 @@ class GovernmentSimulator:
                 )
                 if law["event_id"] != directive["legal_basis_event_id"]:
                     raise GovernmentError("Ministry directive legal basis changed before approval.")
-                directive["status"] = "APPROVED_PENDING_ASSIGNMENT"
+                directive["status"] = "APPROVED_AWAITING_AGENT_ASSIGNMENT"
                 directive["approval_reference"] = _text(payload.get("approval_reference"), "approval_reference")
                 directive["approved_at"] = event["occurred_at"]
                 directive["approval_event_id"] = event["event_id"]
@@ -799,6 +799,21 @@ class GovernmentSimulator:
             "active_government_count": sum(item["status"] == "ACTIVE" for item in governments),
             "pending_government_count": sum(item["status"] in {"PROPOSED", "CONFIDENCE_VOTING"} for item in governments),
             "governments": governments,
+            "ministry_count": sum(len(item["ministries"]) for item in governments),
+            "ministries": [
+                {
+                    **ministry,
+                    "government_status": government["status"],
+                }
+                for government in governments
+                for ministry in government["ministries"].values()
+            ],
+            "ministry_directive_count": len(self._load_state()["directives"]),
+            "pending_ministry_directive_count": sum(
+                item["status"] in {"PROPOSED", "APPROVED_AWAITING_AGENT_ASSIGNMENT"}
+                for item in self._load_state()["directives"].values()
+            ),
+            "ministry_directives": list(self._load_state()["directives"].values()),
             "member_tokens_stored_in_plaintext": False,
             "owner_secrets_stored_in_events": False,
         }
@@ -989,4 +1004,199 @@ class GovernmentSimulator:
             "result": result,
             "event_id": event.event_id,
             "official_world_modified": False,
+        }
+
+
+    def get_ministries(self, government_id: str) -> dict[str, Any]:
+        government = self.get_government(government_id)
+        ministries = [
+            {
+                **ministry,
+                "government_status": government["status"],
+                "directive_count": sum(
+                    directive["government_id"] == government_id
+                    and directive["portfolio"] == ministry["portfolio"]
+                    for directive in self._load_state()["directives"].values()
+                ),
+            }
+            for ministry in government["ministries"].values()
+        ]
+        ministries.sort(key=lambda item: (item["portfolio"] != "PRIME_MINISTER", item["portfolio"]))
+        return {
+            "government_id": government_id,
+            "government_status": government["status"],
+            "ministry_count": len(ministries),
+            "ministries": ministries,
+            "sandbox": True,
+            "official_world_modified": False,
+        }
+
+    def get_ministry_directive(self, directive_id: str) -> dict[str, Any]:
+        directive_id = _identifier(directive_id, "directive_id")
+        directive = self._load_state()["directives"].get(directive_id)
+        if directive is None:
+            raise GovernmentError(f"Unknown ministry directive: {directive_id}.")
+        return dict(directive)
+
+    def propose_ministry_directive(
+        self,
+        government_id: str,
+        portfolio: str,
+        directive_id: str,
+        title: str,
+        instruction: str,
+        target: str,
+        legal_basis_law_id: str,
+        request_reference: str,
+        minister_token: str,
+    ) -> dict[str, Any]:
+        government_id = _identifier(government_id, "government_id")
+        directive_id = _identifier(directive_id, "directive_id")
+        portfolio = str(portfolio).strip().upper()
+        if portfolio not in _PORTFOLIOS:
+            raise GovernmentError(f"Unknown ministerial portfolio: {portfolio}.")
+        title = _text(title, "directive title")
+        instruction = self._long_text(instruction, "directive instruction")
+        target = _text(target, "directive target")
+        legal_basis_law_id = _identifier(legal_basis_law_id, "legal_basis_law_id")
+        request_reference = _text(request_reference, "request_reference")
+
+        state = self._load_state()
+        government = state["governments"].get(government_id)
+        if government is None or government["status"] != "ACTIVE":
+            raise GovernmentError("Ministry directives require an ACTIVE government.")
+        ministry = government["ministries"].get(portfolio)
+        if ministry is None or portfolio == "PRIME_MINISTER":
+            raise GovernmentError("No minister has been assigned to this ministry portfolio.")
+        if directive_id in state["directives"]:
+            raise GovernmentError(f"Ministry directive already exists: {directive_id}.")
+
+        parliament = self.parliament._load_state()["parliaments"][government["parliament_id"]]
+        try:
+            token_hash = self.parliament._member_token_hash(
+                government["parliament_id"],
+                minister_token,
+            )
+        except ParliamentError as exc:
+            raise GovernmentError(str(exc)) from exc
+        authorised_member = parliament["member_token_hashes"].get(token_hash)
+        if authorised_member != ministry["minister_id"]:
+            raise GovernmentError("Only the elected minister assigned to this portfolio can propose its directive.")
+
+        event_sequence = len(self.engine.state["domain_events"]) + 1
+        legal_basis = self._require_active_law(
+            legal_basis_law_id,
+            utc_iso(self.engine.simulation_time),
+            event_sequence,
+        )
+        source = {
+            "directive_id": directive_id,
+            "government_id": government_id,
+            "ministry_id": ministry["ministry_id"],
+            "portfolio": portfolio,
+            "minister_id": ministry["minister_id"],
+            "title": title,
+            "instruction": instruction,
+            "target": target,
+            "legal_basis_law_id": legal_basis_law_id,
+            "legal_basis_event_id": legal_basis["event_id"],
+            "request_reference": request_reference,
+            "proposed_by": ministry["minister_id"],
+        }
+        event = self.engine.record_domain_event(
+            "government.ministry_directive_proposed",
+            {
+                "directive": source,
+                "member_token_hash": token_hash,
+            },
+        )
+        return {
+            **source,
+            "status": "PROPOSED",
+            "proposed_at": event.occurred_at,
+            "event_id": event.event_id,
+            "owner_approval_required": True,
+            "agent_assignment_created": False,
+            "financial_operation_created": False,
+        }
+
+    def approve_ministry_directive(
+        self,
+        directive_id: str,
+        approval_reference: str,
+        owner_secret: str,
+    ) -> dict[str, Any]:
+        self._verify_owner(owner_secret)
+        directive_id = _identifier(directive_id, "directive_id")
+        approval_reference = _text(approval_reference, "approval_reference")
+        directive = self._load_state()["directives"].get(directive_id)
+        if directive is None or directive["status"] != "PROPOSED":
+            raise GovernmentError("Only a PROPOSED ministry directive can be approved.")
+        government = self._load_state()["governments"][directive["government_id"]]
+        if government["status"] != "ACTIVE":
+            raise GovernmentError("A ministry directive cannot be approved after its government leaves office.")
+        event_sequence = len(self.engine.state["domain_events"]) + 1
+        law = self._require_active_law(
+            directive["legal_basis_law_id"],
+            utc_iso(self.engine.simulation_time),
+            event_sequence,
+        )
+        if law["event_id"] != directive["legal_basis_event_id"]:
+            raise GovernmentError("Ministry directive legal basis changed before approval.")
+        payload = self._sign(
+            "government.ministry_directive_approved",
+            {
+                "directive_id": directive_id,
+                "proposal_event_id": directive["proposal_event_id"],
+                "approved_by": "OWNER",
+                "approval_reference": approval_reference,
+            },
+            owner_secret,
+        )
+        event = self.engine.record_domain_event(
+            "government.ministry_directive_approved",
+            payload,
+        )
+        return {
+            "approved": True,
+            "directive_id": directive_id,
+            "status": "APPROVED_AWAITING_AGENT_ASSIGNMENT",
+            "approval_reference": approval_reference,
+            "event_id": event.event_id,
+            "agent_assignment_created": False,
+            "financial_operation_created": False,
+        }
+
+    def reject_ministry_directive(
+        self,
+        directive_id: str,
+        reason: str,
+        owner_secret: str,
+    ) -> dict[str, Any]:
+        self._verify_owner(owner_secret)
+        directive_id = _identifier(directive_id, "directive_id")
+        reason = self._long_text(reason, "rejection reason", 8, 1000)
+        directive = self._load_state()["directives"].get(directive_id)
+        if directive is None or directive["status"] != "PROPOSED":
+            raise GovernmentError("Only a PROPOSED ministry directive can be rejected.")
+        payload = self._sign(
+            "government.ministry_directive_rejected",
+            {
+                "directive_id": directive_id,
+                "proposal_event_id": directive["proposal_event_id"],
+                "rejected_by": "OWNER",
+                "reason": reason,
+            },
+            owner_secret,
+        )
+        event = self.engine.record_domain_event(
+            "government.ministry_directive_rejected",
+            payload,
+        )
+        return {
+            "rejected": True,
+            "directive_id": directive_id,
+            "status": "REJECTED",
+            "reason": reason,
+            "event_id": event.event_id,
         }
