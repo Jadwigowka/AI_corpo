@@ -1054,10 +1054,6 @@ class CompanySimulatorTests(unittest.TestCase):
         )
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
     def test_finished_stock_recommendations_respect_pipeline_and_material_availability(self):
         product = self.company.create_product(
             "ACME-001", "Precision pump", "PHYSICAL_PRODUCT",
@@ -1156,3 +1152,98 @@ if __name__ == "__main__":
             "STOCK_SUFFICIENT",
         )
 
+
+    def test_employee_training_changes_verified_skill_only_after_approval_and_replays(self):
+        training = self.company.create_employee_training(
+            "ACME-001", "AGENT-001", "Python", 2, "Python fundamentals",
+        )
+        self.assertEqual(training["status"], "PLANNED")
+        self.assertIsNone(self.company.get_employee_skill_profile("ACME-001", "AGENT-001"))
+
+        self.company.start_employee_training(training["training_id"])
+        submitted = self.company.submit_employee_training(
+            training["training_id"],
+            "AGENT-001",
+            "Completed exercises and passed the practical code review.",
+        )
+        self.assertEqual(submitted["status"], "SUBMITTED_FOR_REVIEW")
+        self.assertIsNone(self.company.get_employee_skill_profile("ACME-001", "AGENT-001"))
+
+        reviewed = self.company.review_employee_training(
+            training["training_id"],
+            "ACCEPTED",
+            reviewer_id="OWNER",
+            feedback="Evidence checked against the exercise requirements.",
+        )
+        self.assertEqual(reviewed["training"]["status"], "ACCEPTED")
+        skill = reviewed["skill_profile"]["skills"][0]
+        self.assertEqual((skill["name"], skill["level"], skill["verified"]), ("Python", 2, True))
+        self.assertEqual(skill["source_training_id"], training["training_id"])
+        self.assertEqual(skill["training_history"], [training["training_id"]])
+
+        replay = SimulationEngine(
+            self.root, self.root / "sandbox/company.sqlite3", sandbox=True,
+        )
+        replay_company = CompanySimulator(replay)
+        replay_training = replay_company.list_employee_trainings()[0]
+        replay_profile = replay_company.get_employee_skill_profile("ACME-001", "AGENT-001")
+        self.assertEqual(replay_training["status"], "ACCEPTED")
+        self.assertEqual(replay_profile["skills"][0]["level"], 2)
+        self.assertTrue(replay_profile["skills"][0]["verified"])
+
+    def test_rejected_training_does_not_change_skill_profile_and_requires_independent_review(self):
+        training = self.company.create_employee_training(
+            "ACME-001", "AGENT-001", "SQL", 1, "SQL basics",
+        )
+        with self.assertRaisesRegex(SimulationError, "Only submitted"):
+            self.company.review_employee_training(training["training_id"], "ACCEPTED")
+        self.company.start_employee_training(training["training_id"])
+
+        with self.assertRaisesRegex(SimulationError, "Only the employee"):
+            self.company.submit_employee_training(
+                training["training_id"], "AGENT-002", "Completed the required exercises.",
+            )
+        self.company.submit_employee_training(
+            training["training_id"], "AGENT-001", "Completed the required SQL exercises.",
+        )
+        with self.assertRaisesRegex(SimulationError, "cannot approve their own"):
+            self.company.review_employee_training(
+                training["training_id"], "ACCEPTED", reviewer_id="AGENT-001",
+            )
+
+        reviewed = self.company.review_employee_training(
+            training["training_id"], "REJECTED",
+            reviewer_id="OWNER", feedback="Evidence did not demonstrate the target level.",
+        )
+        self.assertEqual(reviewed["training"]["status"], "REJECTED")
+        self.assertIsNone(reviewed["skill_profile"])
+        self.assertIsNone(self.company.get_employee_skill_profile("ACME-001", "AGENT-001"))
+
+    def test_employee_training_rejects_duplicate_active_and_non_increasing_targets(self):
+        self.company.set_employee_skill_profile("ACME-001", "AGENT-001", [{
+            "name": "Python", "level": 3, "verified": True,
+            "evidence": "Reviewed previous code and practical tests.",
+        }])
+        with self.assertRaisesRegex(SimulationError, "higher than"):
+            self.company.create_employee_training(
+                "ACME-001", "AGENT-001", "Python", 3, "Python refresh",
+            )
+        training = self.company.create_employee_training(
+            "ACME-001", "AGENT-001", "Python", 4, "Advanced Python",
+        )
+        with self.assertRaisesRegex(SimulationError, "already exists"):
+            self.company.create_employee_training(
+                "ACME-001", "AGENT-001", " python ", 5, "Another Python course",
+            )
+        with self.assertRaisesRegex(SimulationError, "integer from 1 to 5"):
+            self.company.create_employee_training(
+                "ACME-001", "AGENT-001", "SQL", 6, "Invalid SQL course",
+            )
+        self.assertEqual(len(self.company.list_employee_trainings()), 1)
+        self.assertEqual(self.company.get_employee_skill_profile(
+            "ACME-001", "AGENT-001",
+        )["skills"][0]["level"], 3)
+
+
+if __name__ == "__main__":
+    unittest.main()
