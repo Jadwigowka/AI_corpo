@@ -38,7 +38,7 @@ Emisja SRT wymaga:
 2. określenia ilości, celu i wpływu na podaż;
 3. opinii organu odpowiedzialnego za politykę pieniężną;
 4. zatwierdzenia zgodnie z przyszłym prawem;
-5. odrębnego wpisu MINT w księdze transakcji.
+5. odrębnego wpisu `OWNER_APPROVED_ISSUANCE` w księdze, powiązanego z konkretnym eventem autoryzacji właściciela.
 
 Żaden agent, korporacja ani administrator rejestru nie może samodzielnie dopisać sobie środków. Korekty podaży muszą być jawne i audytowalne.
 
@@ -51,13 +51,13 @@ Każdy transfer wymaga:
 - identyfikatora transakcji i uzasadnienia;
 - zatwierdzenia zgodnie z limitem uprawnień.
 
-Przyszły system powinien stosować podwójny zapis: każda płatność obciąża jeden rachunek i uznaje drugi tą samą kwotą. Suma zapisów księgowych transakcji musi wynosić zero, z wyjątkiem specjalnie oznaczonej emisji lub umorzenia.
+System stosuje podwójny zapis: zwykły transfer obciąża jeden rachunek i uznaje drugi tą samą kwotą. Emisja `OWNER_APPROVED_ISSUANCE` obciąża rachunek beneficjenta i uznaje zobowiązanie podaży na `SRT-CIRCULATION` banku centralnego. Każda emisja wymaga osobnego eventu wniosku, uwierzytelnionej zgody właściciela oraz osobnego wykonania.
 
 ## 7. Budżety i podatki
 Budżet organizacji jest planem i limitem wydatków, a nie osobnym źródłem pieniądza. Podatki mogą być pobierane wyłącznie na podstawie zatwierdzonej ustawy. Stawki podatkowe pozostają nieustalone do czasu przyjęcia prawa.
 
 ## 8. Kredyty i bankowość
-Kredyty, odsetki, rezerwy bankowe, bank centralny i banki komercyjne nie są aktywne ani zdefiniowane operacyjnie. Wymagają osobnych przepisów, modeli ryzyka i procedur audytu.
+Kredyty, odsetki, rezerwy bankowe i banki komercyjne nie są aktywne ani zdefiniowane operacyjnie. W sandboxie istnieje wyłącznie techniczny rachunek zobowiązania podaży `SRT-CIRCULATION`; nie jest to pełny bank centralny. Wymagają osobnych przepisów, modeli ryzyka i procedur audytu.
 
 ## 9. Spory i korekty
 Zatwierdzonych wpisów księgi nie usuwa się ani nie nadpisuje. Błąd koryguje się nową transakcją REVERSAL lub ADJUSTMENT wskazującą wpis pierwotny. Sporne operacje pozostają w statusie PROPOSED i nie wpływają na saldo.
