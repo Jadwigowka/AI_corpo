@@ -593,6 +593,7 @@ class PayrollSimulator:
                         or net_transaction.get("reference") != f"PAYROLL-{organization_id}-{period}"
                         or net_transaction.get("description")
                         != f"Monthly salary for {employee_id}, period {period}."
+                        or net_transaction.get("reverses_transaction_id")
                     ):
                         raise SimulationError(
                             f"Payroll withholding has no matching net salary payment for {employee_id}/{period}."
