@@ -1379,6 +1379,59 @@ class CompanySimulatorTests(unittest.TestCase):
         self.assertEqual(replay_profile["skills"][0]["level"], 2)
         self.assertTrue(replay_profile["skills"][0]["verified"])
 
+    def test_curriculum_training_requires_every_human_criterion_to_be_met_and_replays(self):
+        training = self.company.create_employee_training(
+            "ACME-001", "AGENT-001", "Python", 2, "Python criterion review",
+        )
+        self.company.start_employee_training(training["training_id"])
+        for module_id in ("python-basics", "python-tests"):
+            self.company.complete_employee_training_module(
+                training["training_id"], "AGENT-001", module_id,
+                f"Evidence for completing {module_id} and its practical exercise.",
+            )
+        self.company.submit_employee_training(
+            training["training_id"], "AGENT-001",
+            "Completed the programme exercises and documented the results.",
+        )
+        checklist = self.company.get_employee_training_review_checklist(training["training_id"])
+        self.assertTrue(checklist["requires_criterion_review"])
+        self.assertGreater(len(checklist["criteria"]), 0)
+        self.assertTrue(checklist["read_only"])
+        with self.assertRaisesRegex(SimulationError, "every curriculum acceptance criterion"):
+            self.company.review_employee_training(training["training_id"], "ACCEPTED")
+
+        incomplete = {
+            item["criterion_id"]: "MET" for item in checklist["criteria"]
+        }
+        incomplete[checklist["criteria"][0]["criterion_id"]] = "NEEDS_MORE_EVIDENCE"
+        with self.assertRaisesRegex(SimulationError, "every criterion is marked MET"):
+            self.company.review_employee_training(
+                training["training_id"], "ACCEPTED",
+                criterion_results=incomplete,
+            )
+
+        accepted = self.company.review_employee_training(
+            training["training_id"], "ACCEPTED",
+            criterion_results={
+                item["criterion_id"]: {
+                    "status": "MET",
+                    "note": "Reviewer inspected the submitted evidence.",
+                }
+                for item in checklist["criteria"]
+            },
+        )
+        self.assertEqual(accepted["training"]["status"], "ACCEPTED")
+        self.assertEqual(
+            set(accepted["training"]["review_criteria"]),
+            {item["criterion_id"] for item in checklist["criteria"]},
+        )
+
+        replay = SimulationEngine(
+            self.root, self.root / "sandbox/company.sqlite3", sandbox=True,
+        )
+        replayed = CompanySimulator(replay).list_employee_trainings()[0]
+        self.assertEqual(replayed["review_criteria"], accepted["training"]["review_criteria"])
+
     def test_rejected_training_does_not_change_skill_profile_and_requires_independent_review(self):
         training = self.company.create_employee_training(
             "ACME-001", "AGENT-001", "SQL", 1, "SQL basics",
