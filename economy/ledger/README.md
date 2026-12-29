@@ -41,7 +41,11 @@ Wszystkie trzy pliki są obecnie puste i zawierają wyłącznie nagłówki.
 
 ## Wynagrodzenia za rozwój symulatora
 
-Docelowo zaakceptowane przez właściciela funkcje symulatora mogą być wynagradzane przez typ transakcji `DEVELOPMENT_REWARD`. Kwota musi być ustalona przed rozpoczęciem zadania i pochodzić z istniejącego, finansowanego rachunku budżetu rozwoju. Wypłata trafia na rachunek SRT autora i wymaga referencji do zaakceptowanej funkcji. Brak środków oznacza oczekującą należność, a nie emisję lub debet. Workflow wypłat nie jest jeszcze wdrożony ani aktywny.
+Sandbox obsługuje kontrakty nagród i wypłaty przez `DEVELOPMENT_REWARD`. Właściciel zatwierdza kwotę, rachunek agenta, rachunek budżetu i kryteria akceptacji przed rozpoczęciem pracy. Środki są rezerwowane i nie można ich wydać zwykłym przelewem. Po akceptacji zadania przez właściciela z lokalnym uwierzytelnieniem system księguje debet budżetu i uznanie rachunku agenta. Wypłata jest idempotentna i powiązana z eventem akceptacji oraz eventem kontraktu.
+
+Brak dostępnych środków pozostawia status `ACCEPTED_AWAITING_FUNDS`; nie powstaje debet ani nowa podaż SRT. Kontrakt można anulować przed akceptacją zadania, co zwalnia rezerwację. Po akceptacji nie można anulować należnej nagrody. CLI i zasady opisano w `simulator_development/REWARD_POLICY.md`.
+
+**Zakres:** mechanizm jest aktywny tylko w sandboxie. Oficjalny świat nadal nie wykonuje płatności, a w repozytorium nie ma aktywnych kont ani finansowanego budżetu rozwoju.
 
 ## Typy transakcji
 
@@ -52,7 +56,7 @@ Walidator dopuszcza następujące typy transakcji:
 - `TAX`
 - `LOAN_DISBURSEMENT`
 - `LOAN_REPAYMENT`
-- `DEVELOPMENT_REWARD` — typ przewidziany dla przyszłych wypłat z istniejącego budżetu; wykonanie jest wyłączone.
+- `DEVELOPMENT_REWARD` — wypłata sandboxowa z istniejącego, zarezerwowanego budżetu na rachunek agenta po akceptacji zadania przez właściciela.
 - `OWNER_APPROVED_ISSUANCE` — specjalny typ emisji; wymaga poprawnych wpisów na rachunku beneficjenta i zobowiązaniu `SRT-CIRCULATION`, a w silniku sandboxa dodatkowo uprzedniego wniosku i autoryzacji właściciela.
 - `REVERSAL`
 
@@ -66,6 +70,6 @@ Reguły są opisane w `economy/LABOR_AND_COST_OF_LIVING.md`, lecz kwoty nadal ma
 
 `agent_manager_v2/economy_ledger.py` udostępnia walidację, kontrolę odwróceń i chronologiczne wyliczanie sald. `simulator/economy.py` dodaje operacyjny adapter sandbox: otwieranie rachunków SRT z saldem zero, przelewy między rachunkami aktywów z lokalnym uwierzytelnieniem właściciela, wnioski emisji, zatwierdzenie hasłem lokalnego operatora i osobne wykonanie. Identyfikator `operation_id` emisji jest deterministyczny i unikalny dla wniosku. Każdy przelew jest jednym niezmiennym zdarzeniem SQLite zawierającym nagłówek transakcji i oba wpisy księgowe; przed zapisem walidowany jest cały snapshot księgi. Źródłem stanu jest dziennik zdarzeń sandboxa, a nie CSV na GitHubie. Pliki CSV w tym katalogu pozostają schematem/rejestrem referencyjnym.
 
-Nowe rachunki mają saldo 0. Przelew bez istniejących środków zostanie odrzucony. Sandbox ma już kontrolowany workflow emisji wymagający konkretnej decyzji właściciela; oficjalny świat nadal nie wykonuje emisji ani innych operacji finansowych. Wynagrodzenia, podatki, kredyty, opłaty utrzymaniowe i nagrody rozwojowe nie są jeszcze wykonywane. Wszystkie operacje finansowe pozostają wyłączone w konfiguracji świata.
+Nowe rachunki mają saldo 0. Przelew bez istniejących środków zostanie odrzucony. Sandbox ma już kontrolowany workflow emisji wymagający konkretnej decyzji właściciela; oficjalny świat nadal nie wykonuje emisji ani innych operacji finansowych. Wynagrodzenia, podatki, kredyty i opłaty utrzymaniowe pozostają wyłączone w oficjalnym świecie. Nagrody rozwojowe są wykonywane wyłącznie w sandboxie z finansowanego rachunku.
 
-Przed aktywacją księgi potrzebne będą: osobny model autoryzacji transakcji, atomowy adapter zapisu, potwierdzanie zgody właściciela dla emisji, limity, audyt, kopie zapasowe poza repo i test odtworzenia. Żaden z tych wymogów nie jest spełniony samym utworzeniem pustych plików.
+Przed aktywacją oficjalnej księgi potrzebne będą: audyt uprawnień, niezależne limity, procedura kopii zapasowych i odtworzenia, testy bezpieczeństwa oraz odrębna decyzja właściciela. Implementacja sandboxowa nie jest sama w sobie zgodą na aktywację oficjalnych finansów.
