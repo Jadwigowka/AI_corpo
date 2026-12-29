@@ -78,6 +78,10 @@ class LogisticsSimulatorTests(unittest.TestCase):
             self.source["warehouse_id"], self.destination["warehouse_id"],
             self.product_id, 5, reason="First regional replenishment.",
         )
+        inventory = self.logistics.warehouse_inventory(self.source["warehouse_id"])["items"][0]
+        self.assertEqual(inventory["reserved_quantity"], 5)
+        self.assertEqual(inventory["transfer_reserved_quantity"], 5)
+        self.assertEqual(inventory["available_quantity"], 3)
         with self.assertRaisesRegex(SimulationError, "Only 3 units"):
             self.logistics.create_transfer(
                 self.source["warehouse_id"], self.destination["warehouse_id"],
