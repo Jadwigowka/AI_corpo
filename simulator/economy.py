@@ -3472,7 +3472,7 @@ class EconomySimulator:
             legal_basis_law_id, "legal_basis_law_id"
         )
         required_category = _require_text(
-            required_category, "required legal category", 2, 80
+            required_category, "required legal category"
         ).upper()
         from .legislation import LegislationError, LegislationSimulator
 
