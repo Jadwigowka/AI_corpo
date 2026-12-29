@@ -10,6 +10,7 @@ from .bootstrap import seed_registry_snapshot
 from .companies import CompanySimulator
 from .economy import EconomySimulator
 from .government import GovernmentError, GovernmentSimulator
+from .government_execution import GovernmentExecutionSimulator
 from .engine import SimulationEngine, SimulationError
 from .intercompany import IntercompanySimulator
 from .legislation import LegislationError, LegislationSimulator
@@ -66,6 +67,9 @@ def main() -> int:
     modes.add_argument("--sandbox-parliament-certify-bill-vote", metavar="BILL_ID", help="Certify the recorded parliamentary bill vote")
     modes.add_argument("--sandbox-parliament-bill", metavar="BILL_ID", help="Show a sandbox bill and its vote status")
     modes.add_argument("--sandbox-government-report", action="store_true", help="Show sandbox cabinets and confidence vote results")
+    modes.add_argument("--sandbox-government-execution-report", action="store_true", help="Show ministry directive execution progress in the company work queue")
+    modes.add_argument("--sandbox-government-execute-directive", nargs=3, metavar=("DIRECTIVE_ID", "ORG_ID", "DEPARTMENT"), help="Create an owner-authorized company work item for an approved ministry directive")
+    modes.add_argument("--sandbox-government-assign-directive", nargs=2, metavar=("DIRECTIVE_ID", "EMPLOYEE_ID"), help="Assign an approved directive work item to an active employee of its target organization")
     modes.add_argument("--sandbox-government", metavar="GOVERNMENT_ID", help="Show a sandbox government cabinet")
     modes.add_argument("--sandbox-government-propose", nargs=5, metavar=("GOVERNMENT_ID", "PARLIAMENT_ID", "PRIME_MINISTER_ID", "MINISTERS_JSON", "APPROVAL_REFERENCE"), help="Propose an elected-member cabinet for parliamentary confidence")
     modes.add_argument("--sandbox-government-open-confidence-vote", nargs=5, metavar=("GOVERNMENT_ID", "OPENS_AT", "CLOSES_AT", "QUORUM_BPS", "PASSAGE_BPS"), help="Owner-authorize a parliamentary cabinet confidence vote")
@@ -307,6 +311,9 @@ def main() -> int:
         or args.sandbox_parliament_certify_bill_vote is not None
         or args.sandbox_parliament_bill is not None
         or args.sandbox_government_report
+        or args.sandbox_government_execution_report
+        or args.sandbox_government_execute_directive is not None
+        or args.sandbox_government_assign_directive is not None
         or args.sandbox_government is not None
         or args.sandbox_government_propose is not None
         or args.sandbox_government_open_confidence_vote is not None
@@ -627,6 +634,20 @@ def main() -> int:
             )
         elif args.sandbox_government_report:
             result = GovernmentSimulator(engine).report()
+        elif args.sandbox_government_execution_report:
+            result = GovernmentExecutionSimulator(engine).report()
+        elif args.sandbox_government_execute_directive is not None:
+            directive_id, organization_id, department = args.sandbox_government_execute_directive
+            owner_secret = getpass("Owner authorization secret: ")
+            result = GovernmentExecutionSimulator(engine).execute_directive(
+                directive_id, organization_id, department, owner_secret,
+            )
+        elif args.sandbox_government_assign_directive is not None:
+            directive_id, employee_id = args.sandbox_government_assign_directive
+            owner_secret = getpass("Owner authorization secret: ")
+            result = GovernmentExecutionSimulator(engine).assign_directive(
+                directive_id, employee_id, owner_secret,
+            )
         elif args.sandbox_government is not None:
             result = GovernmentSimulator(engine).get_government(
                 args.sandbox_government
