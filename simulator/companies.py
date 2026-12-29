@@ -1724,7 +1724,7 @@ class CompanySimulator:
                 if existing_index is not None else []
             )
             history.append(training_id)
-            skills[existing_index] = {
+            approved_skill = {
                 "name": training["skill_name"],
                 "key": training["skill_key"],
                 "level": training["target_level"],
@@ -1733,6 +1733,10 @@ class CompanySimulator:
                 "source_training_id": training_id,
                 "training_history": history,
             }
+            if existing_index is None:
+                skills.append(approved_skill)
+            else:
+                skills[existing_index] = approved_skill
             now = utc_iso(self.engine.simulation_time)
             payload["skill_profile"] = {
                 "organization_id": training["organization_id"],
