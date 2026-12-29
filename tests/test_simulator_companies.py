@@ -1307,7 +1307,7 @@ class CompanySimulatorTests(unittest.TestCase):
         self.assertEqual(policy["min_tenure_days"], 30)
 
         sequence_before = self.engine.state["sequence"]
-        recommendations = self.company.recommend_promotions(position["entity_id"])
+        recommendations = self.company.recommend_promotions(position)
         self.assertEqual(self.engine.state["sequence"], sequence_before)
         self.assertEqual(len(recommendations), 1)
         candidate = recommendations[0]
@@ -1332,7 +1332,7 @@ class CompanySimulatorTests(unittest.TestCase):
         )
         self._complete_accepted_employee_task()
         self.company.set_position_career_requirements(
-            position["entity_id"],
+            position,
             {
                 "min_tenure_days": 30,
                 "min_accepted_tasks": 1,
@@ -1347,12 +1347,12 @@ class CompanySimulatorTests(unittest.TestCase):
             self.engine.state["entities"]["employment-ACME-001-AGENT-001"]["attributes"],
         )
         proposal = self.company.create_promotion_proposal(
-            position["entity_id"], "AGENT-001", actor_id="OWNER",
+            position, "AGENT-001", actor_id="OWNER",
         )
         self.assertEqual(proposal["status"], "PROPOSED")
         self.assertEqual(proposal["target_role"], "Technical Team Manager")
         with self.assertRaisesRegex(SimulationError, "active promotion proposal"):
-            self.company.create_promotion_proposal(position["entity_id"], "AGENT-001")
+            self.company.create_promotion_proposal(position, "AGENT-001")
 
         with self.assertRaisesRegex(SimulationError, "cannot approve their own"):
             self.company.review_promotion_proposal(
@@ -1379,7 +1379,7 @@ class CompanySimulatorTests(unittest.TestCase):
         replayed_proposal = replay_company.list_promotion_proposals()[0]
         self.assertEqual(replayed_proposal["status"], "APPROVED_FOR_HR_REVIEW")
         self.assertEqual(
-            replay_company.get_position_career_requirements(position["entity_id"])["target_role"],
+            replay_company.get_position_career_requirements(position)["target_role"],
             "Technical Team Manager",
         )
         self.assertEqual(
@@ -1390,7 +1390,7 @@ class CompanySimulatorTests(unittest.TestCase):
     def test_promotion_requirements_report_ineligible_candidates_and_validate_fields(self):
         position = self._create_promotion_test_position()
         policy = self.company.set_position_career_requirements(
-            position["entity_id"],
+            position,
             {
                 "min_tenure_days": 60,
                 "min_accepted_tasks": 2,
@@ -1401,23 +1401,23 @@ class CompanySimulatorTests(unittest.TestCase):
             },
         )
         self.assertEqual(policy["required_skills"][0]["min_level"], 3)
-        recommendation = self.company.recommend_promotions(position["entity_id"])[0]
+        recommendation = self.company.recommend_promotions(position)[0]
         self.assertFalse(recommendation["eligible"])
         self.assertIn("brak wymaganego stażu", recommendation["reasons"])
         self.assertIn("zaakceptowane zadania 0/2", recommendation["reasons"])
         self.assertIn("brak kompetencji: Python", recommendation["reasons"])
         with self.assertRaisesRegex(SimulationError, "does not meet the career requirements"):
             self.company.create_promotion_proposal(
-                position["entity_id"], "AGENT-001",
+                position, "AGENT-001",
             )
 
         with self.assertRaisesRegex(SimulationError, "min_tenure_days"):
             self.company.set_position_career_requirements(
-                position["entity_id"], {"min_tenure_days": -1},
+                position, {"min_tenure_days": -1},
             )
         with self.assertRaisesRegex(SimulationError, "Duplicate value"):
             self.company.set_position_career_requirements(
-                position["entity_id"],
+                position,
                 {"eligible_source_roles": ["Programmer", " programmer "]},
             )
 
