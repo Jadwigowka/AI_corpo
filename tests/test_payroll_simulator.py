@@ -424,6 +424,14 @@ class PayrollSimulatorTests(unittest.TestCase):
             self.assertEqual(integrated_report["summary"]["payroll_net_paid_minor"], 2700)
             self.assertEqual(integrated_report["summary"]["payroll_withheld_minor"], 300)
             self.assertEqual(
+                integrated_report["summary"]["public_budget_payroll_withholding_gross_minor"],
+                300,
+            )
+            self.assertEqual(
+                integrated_report["summary"]["public_budget_payroll_withholding_reversed_minor"],
+                125,
+            )
+            self.assertEqual(
                 integrated_report["summary"]["public_budget_payroll_withholding_collected_minor"],
                 175,
             )
