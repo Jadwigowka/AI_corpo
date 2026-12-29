@@ -1542,6 +1542,7 @@ class CompanySimulator:
             return []
 
         work_items = self.list_work_items(item["organization_id"])
+        skill_profiles = self._project_work_state()["employee_skill_profiles"]
         candidates = []
         for entity in self.engine.state["entities"].values():
             if entity.get("entity_type") != "employment":
@@ -1564,7 +1565,9 @@ class CompanySimulator:
 
             employee_department = attrs.get("department") or "Unassigned"
             department_match = employee_department.casefold() == item["department"].casefold()
-            profile = self.get_employee_skill_profile(item["organization_id"], employee_id) or {}
+            profile = skill_profiles.get(
+                f'{item["organization_id"]}:{employee_id}', {},
+            )
             profile_skills = {
                 skill["key"]: skill for skill in profile.get("skills", [])
             }
