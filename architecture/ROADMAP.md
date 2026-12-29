@@ -63,7 +63,7 @@ Nie rozpoczynać równolegle wielu etapów. Najpierw zakończyć i zweryfikować
 - [x] Katalog produktów i usług z warunkiem wydania.
 - [x] Ewidencja ilościowa zasobów, rezerwacje, zużycie i zwolnienia.
 - [x] Receptury produktów fizycznych, atomowe rezerwacje materiałów i zlecenia produkcyjne z przyjęciem gotowego produktu.
-- [x] Zamówienia klientów dla dostępnych produktów fizycznych, rezerwacja gotowego stanu, dostawa i anulowanie bez płatności.
+- [x] Zamówienia klientów dla dostępnych produktów fizycznych, rezerwacja gotowego stanu, dostawa i anulowanie bez płatności.\n- [x] Backend zamówień międzyfirmowych: akceptacja/odrzucenie dostawcy, rezerwacja stanu, wysyłka, odbiór i ewidencja przyjętego towaru bez płatności.\n- [ ] Integracja zamówień międzyfirmowych z GUI i CLI oraz pełne testy odporności na przerwanie operacji.
 - [x] Integracja cykli agentów z przypisanymi zadaniami i kontekstem projektu/zasobów; bramka verified pozostaje wymagana.
 - [ ] Osobna, bezpieczna implementacja gospodarki; bez uruchamiania SRT na tym etapie.
 
