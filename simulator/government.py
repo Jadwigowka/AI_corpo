@@ -1,0 +1,496 @@
+from __future__ import annotations
+
+import json
+import re
+from typing import Any
+
+from .economy import EconomyError, EconomySimulator
+from .engine import SimulationEngine, parse_datetime
+from .parliament import ParliamentError, ParliamentSimulator
+from .store import utc_iso
+
+_IDENTIFIER = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$")
+_PORTFOLIOS = {
+    "AGRICULTURE", "CULTURE", "DEFENCE", "DIGITAL_AFFAIRS", "ECONOMY",
+    "EDUCATION", "ENERGY", "ENVIRONMENT", "FINANCE", "FOREIGN_AFFAIRS",
+    "HEALTH", "INFRASTRUCTURE", "INTERIOR", "JUSTICE", "LABOUR",
+    "SOCIAL_AFFAIRS", "TRANSPORT",
+}
+_OWNER_EVENTS = {
+    "government.cabinet_proposed",
+    "government.confidence_vote_opened",
+    "government.confidence_vote_closed",
+    "government.confidence_vote_certified",
+}
+
+
+class GovernmentError(RuntimeError):
+    pass
+
+
+def _identifier(value: Any, label: str) -> str:
+    if not isinstance(value, str) or not _IDENTIFIER.fullmatch(value):
+        raise GovernmentError(f"{label} must contain 1–128 safe characters.")
+    return value
+
+
+def _text(value: Any, label: str) -> str:
+    if not isinstance(value, str) or not 3 <= len(value.strip()) <= 240:
+        raise GovernmentError(f"{label} must contain 3–240 characters.")
+    return value.strip()
+
+
+def _canonical(value: Any) -> str:
+    return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False)
+
+
+class GovernmentSimulator:
+    """Sandbox-only cabinet formation and parliamentary confidence votes."""
+
+    def __init__(self, engine: SimulationEngine):
+        if not engine.sandbox:
+            raise GovernmentError("Government currently operates only in the isolated sandbox.")
+        self.engine = engine
+        self.economy = EconomySimulator(engine, eager_load=False)
+        self.parliament = ParliamentSimulator(engine)
+
+    def _verify_owner(self, secret: str) -> None:
+        try:
+            self.economy._verify_owner_secret(secret)
+        except EconomyError as exc:
+            raise GovernmentError(str(exc)) from exc
+
+    def _sign(self, event_type: str, payload: dict[str, Any], secret: str) -> dict[str, Any]:
+        try:
+            signed = dict(payload)
+            signed["owner_signature"] = self.economy._sign_owner_payload(event_type, signed, secret)
+            return signed
+        except EconomyError as exc:
+            raise GovernmentError(str(exc)) from exc
+
+    def _verify_event(self, event_type: str, payload: dict[str, Any]) -> None:
+        try:
+            self.economy._verify_owner_payload_signature(event_type, payload)
+        except EconomyError as exc:
+            raise GovernmentError(str(exc)) from exc
+
+    @staticmethod
+    def _active_term(parliament: dict[str, Any], at: str) -> None:
+        moment = parse_datetime(at)
+        if moment < parse_datetime(parliament["term_start"]) or moment >= parse_datetime(parliament["term_end"]):
+            raise GovernmentError("Parliament is outside its configured term.")
+
+    @staticmethod
+    def _cabinet(parliament: dict[str, Any], prime_minister_id: str, ministers: Any):
+        prime_minister_id = _identifier(prime_minister_id, "prime_minister_id")
+        members = parliament["members"]
+        if prime_minister_id not in members:
+            raise GovernmentError("The prime minister must be an elected member of this parliament.")
+        if not isinstance(ministers, list) or not 1 <= len(ministers) <= 16:
+            raise GovernmentError("A cabinet must contain 1–16 ministerial portfolios.")
+        used_members = {prime_minister_id}
+        used_portfolios: set[str] = set()
+        cabinet = []
+        parties = {members[prime_minister_id]["party_id"]}
+        for number, item in enumerate(ministers, start=1):
+            if not isinstance(item, dict):
+                raise GovernmentError(f"Minister {number} must be an object.")
+            member_id = _identifier(item.get("member_id"), f"minister {number} member_id")
+            portfolio = str(item.get("portfolio", "")).strip().upper()
+            if portfolio not in _PORTFOLIOS:
+                raise GovernmentError(f"Unknown ministerial portfolio: {portfolio}.")
+            if member_id not in members:
+                raise GovernmentError("Every minister must be an elected member of this parliament.")
+            if member_id in used_members:
+                raise GovernmentError("A parliament member cannot hold two cabinet positions.")
+            if portfolio in used_portfolios:
+                raise GovernmentError(f"Ministerial portfolio is assigned more than once: {portfolio}.")
+            used_members.add(member_id)
+            used_portfolios.add(portfolio)
+            member = members[member_id]
+            parties.add(member["party_id"])
+            cabinet.append({
+                "portfolio": portfolio,
+                "member_id": member_id,
+                "display_name": member["display_name"],
+                "party_id": member["party_id"],
+                "party_name": member["party_name"],
+            })
+        cabinet.sort(key=lambda item: item["portfolio"])
+        return cabinet, sorted(parties)
+
+    @staticmethod
+    def _confidence_result(parliament: dict[str, Any], vote: dict[str, Any], certified_at: str):
+        counts = {choice: 0 for choice in ("FOR", "AGAINST", "ABSTAIN")}
+        for choice in vote["votes"].values():
+            counts[choice] += 1
+        total = len(parliament["members"])
+        cast = sum(counts.values())
+        required = (total * vote["quorum_bps"] + 9999) // 10000
+        quorum_met = cast >= required
+        decisive = counts["FOR"] + counts["AGAINST"]
+        support = counts["FOR"] * 10000 // decisive if decisive else 0
+        if not quorum_met:
+            status = "REJECTED_NO_QUORUM"
+        elif not decisive or counts["FOR"] * 10000 < decisive * vote["passage_bps"]:
+            status = "REJECTED"
+        else:
+            status = "PASSED"
+        return {
+            "government_id": vote["government_id"],
+            "parliament_id": parliament["parliament_id"],
+            "certified_at": certified_at,
+            "total_members": total,
+            "quorum_bps": vote["quorum_bps"],
+            "quorum_required": required,
+            "quorum_met": quorum_met,
+            "votes_for": counts["FOR"],
+            "votes_against": counts["AGAINST"],
+            "abstentions": counts["ABSTAIN"],
+            "votes_cast": cast,
+            "support_bps": support,
+            "passage_bps": vote["passage_bps"],
+            "vote_status": status,
+            "government_status": "ACTIVE" if status == "PASSED" else "REJECTED",
+            "member_votes": [
+                {"member_id": member_id, "choice": choice}
+                for member_id, choice in sorted(vote["votes"].items())
+            ],
+        }
+
+    def _load_state(self) -> dict[str, Any]:
+        parliaments = self.parliament._load_state()["parliaments"]
+        state: dict[str, Any] = {"governments": {}}
+        for event in self.engine.state["domain_events"]:
+            kind, payload = event["event_type"], event["payload"]
+            if kind in _OWNER_EVENTS:
+                self._verify_event(kind, payload)
+
+            if kind == "government.cabinet_proposed":
+                source = payload.get("government")
+                if not isinstance(source, dict):
+                    raise GovernmentError("Stored government proposal is invalid.")
+                government_id = _identifier(source.get("government_id"), "government_id")
+                if government_id in state["governments"]:
+                    raise GovernmentError(f"Government already exists: {government_id}.")
+                parliament_id = _identifier(source.get("parliament_id"), "parliament_id")
+                parliament = parliaments.get(parliament_id)
+                if parliament is None:
+                    raise GovernmentError("Government references an unknown parliament.")
+                self._active_term(parliament, event["occurred_at"])
+                for current in state["governments"].values():
+                    if current["parliament_id"] != parliament_id:
+                        continue
+                    if current["status"] in {"PROPOSED", "CONFIDENCE_VOTING"}:
+                        raise GovernmentError("This parliament already has a pending government proposal.")
+                    if current["status"] == "ACTIVE" and parse_datetime(event["occurred_at"]) < parse_datetime(current["term_end"]):
+                        raise GovernmentError("An active government must leave office before another cabinet is proposed.")
+                pm_id = _identifier(source.get("prime_minister_id"), "prime_minister_id")
+                ministers, parties = self._cabinet(parliament, pm_id, source.get("ministers"))
+                if source.get("ministers") != ministers or source.get("coalition_party_ids") != parties:
+                    raise GovernmentError("Stored cabinet composition is not canonical.")
+                if source.get("proposed_by") != "OWNER":
+                    raise GovernmentError("A government proposal requires owner authorization.")
+                state["governments"][government_id] = {
+                    "government_id": government_id,
+                    "parliament_id": parliament_id,
+                    "election_id": parliament["election_id"],
+                    "prime_minister_id": pm_id,
+                    "prime_minister": dict(parliament["members"][pm_id]),
+                    "ministers": ministers,
+                    "coalition_party_ids": parties,
+                    "approval_reference": _text(source.get("approval_reference"), "approval_reference"),
+                    "proposed_by": "OWNER",
+                    "proposed_at": event["occurred_at"],
+                    "term_start": parliament["term_start"],
+                    "term_end": parliament["term_end"],
+                    "status": "PROPOSED",
+                    "confidence_vote": None,
+                }
+
+            elif kind == "government.confidence_vote_opened":
+                government = state["governments"].get(payload.get("government_id"))
+                if government is None or government["status"] != "PROPOSED":
+                    raise GovernmentError("Only a PROPOSED government can enter a confidence vote.")
+                parliament = parliaments[government["parliament_id"]]
+                opens = utc_iso(parse_datetime(payload.get("opens_at")))
+                closes = utc_iso(parse_datetime(payload.get("closes_at")))
+                if parse_datetime(closes) <= parse_datetime(opens):
+                    raise GovernmentError("Confidence vote closing time must be after opening time.")
+                if parse_datetime(opens) < parse_datetime(parliament["term_start"]) or parse_datetime(closes) > parse_datetime(parliament["term_end"]):
+                    raise GovernmentError("Confidence vote must fit entirely inside the parliamentary term.")
+                if parse_datetime(event["occurred_at"]) > parse_datetime(opens):
+                    raise GovernmentError("Confidence vote was opened after its configured opening time.")
+                quorum, passage = payload.get("quorum_bps"), payload.get("passage_bps")
+                if type(quorum) is not int or not 1 <= quorum <= 10000:
+                    raise GovernmentError("Confidence vote quorum must be between 1 and 10000 basis points.")
+                if type(passage) is not int or not 5000 <= passage <= 10000:
+                    raise GovernmentError("Confidence vote threshold must be between 5000 and 10000 basis points.")
+                member_ids = payload.get("member_ids")
+                if member_ids != list(parliament["members"]):
+                    raise GovernmentError("Confidence vote electorate does not match the formed parliament.")
+                government["confidence_vote"] = {
+                    "government_id": government["government_id"],
+                    "opens_at": opens,
+                    "closes_at": closes,
+                    "quorum_bps": quorum,
+                    "passage_bps": passage,
+                    "member_snapshot": list(member_ids),
+                    "votes": {},
+                    "status": "OPEN",
+                    "result": None,
+                }
+                government["status"] = "CONFIDENCE_VOTING"
+
+            elif kind == "government.confidence_ballot_cast":
+                government = state["governments"].get(payload.get("government_id"))
+                if government is None or government["status"] != "CONFIDENCE_VOTING":
+                    raise GovernmentError("Confidence ballots can be cast only during an OPEN confidence vote.")
+                parliament = parliaments[government["parliament_id"]]
+                vote = government["confidence_vote"]
+                token_hash = payload.get("member_token_hash")
+                member_id = parliament["member_token_hashes"].get(token_hash)
+                if member_id is None or member_id != payload.get("member_id") or member_id not in vote["member_snapshot"]:
+                    raise GovernmentError("Confidence ballot does not contain a valid elected-member credential.")
+                if member_id in vote["votes"]:
+                    raise GovernmentError("This member has already voted on the confidence motion.")
+                if payload.get("choice") not in {"FOR", "AGAINST", "ABSTAIN"}:
+                    raise GovernmentError("Confidence vote choice must be FOR, AGAINST or ABSTAIN.")
+                if parse_datetime(event["occurred_at"]) < parse_datetime(vote["opens_at"]) or parse_datetime(event["occurred_at"]) >= parse_datetime(vote["closes_at"]):
+                    raise GovernmentError("Confidence ballot was cast outside the configured voting period.")
+                self._active_term(parliament, event["occurred_at"])
+                vote["votes"][member_id] = payload["choice"]
+
+            elif kind == "government.confidence_vote_closed":
+                government = state["governments"].get(payload.get("government_id"))
+                if government is None or government["status"] != "CONFIDENCE_VOTING":
+                    raise GovernmentError("Only an OPEN confidence vote can be closed.")
+                vote = government["confidence_vote"]
+                if parse_datetime(event["occurred_at"]) < parse_datetime(vote["closes_at"]):
+                    raise GovernmentError("Confidence vote cannot close before its configured closing time.")
+                self._active_term(parliaments[government["parliament_id"]], event["occurred_at"])
+                vote["status"] = "CLOSED"
+
+            elif kind == "government.confidence_vote_certified":
+                government = state["governments"].get(payload.get("government_id"))
+                if government is None or government["status"] != "CONFIDENCE_VOTING":
+                    raise GovernmentError("Only a closed confidence vote can be certified.")
+                vote = government["confidence_vote"]
+                if vote["status"] != "CLOSED":
+                    raise GovernmentError("Confidence vote must be closed before certification.")
+                expected = self._confidence_result(
+                    parliaments[government["parliament_id"]],
+                    vote,
+                    event["occurred_at"],
+                )
+                result = payload.get("result")
+                if not isinstance(result, dict) or _canonical(result) != _canonical(expected):
+                    raise GovernmentError("Certified confidence result does not match recorded ballots.")
+                vote["status"] = "CERTIFIED"
+                vote["result"] = expected
+                government["confidence_result"] = expected
+                government["certified_at"] = event["occurred_at"]
+                government["status"] = expected["government_status"]
+
+        return state
+
+    def propose_government(
+        self,
+        government_id: str,
+        parliament_id: str,
+        prime_minister_id: str,
+        ministers: list[dict[str, str]],
+        approval_reference: str,
+        owner_secret: str,
+    ) -> dict[str, Any]:
+        self._verify_owner(owner_secret)
+        government_id = _identifier(government_id, "government_id")
+        parliament_id = _identifier(parliament_id, "parliament_id")
+        approval_reference = _text(approval_reference, "approval_reference")
+        parliament = self.parliament._load_state()["parliaments"].get(parliament_id)
+        if parliament is None:
+            raise GovernmentError(f"Unknown parliament: {parliament_id}.")
+        self._active_term(parliament, utc_iso(self.engine.simulation_time))
+        normalised, parties = self._cabinet(parliament, prime_minister_id, ministers)
+        existing = self._load_state()["governments"]
+        if government_id in existing:
+            raise GovernmentError(f"Government already exists: {government_id}.")
+        for current in existing.values():
+            if current["parliament_id"] != parliament_id:
+                continue
+            if current["status"] in {"PROPOSED", "CONFIDENCE_VOTING"}:
+                raise GovernmentError("This parliament already has a pending government proposal.")
+            if current["status"] == "ACTIVE" and self.get_government(current["government_id"])["status"] == "ACTIVE":
+                raise GovernmentError("An active government must leave office before another cabinet is proposed.")
+        source = {
+            "government_id": government_id,
+            "parliament_id": parliament_id,
+            "prime_minister_id": prime_minister_id,
+            "ministers": normalised,
+            "coalition_party_ids": parties,
+            "approval_reference": approval_reference,
+            "proposed_by": "OWNER",
+        }
+        payload = self._sign("government.cabinet_proposed", {"government": source}, owner_secret)
+        event = self.engine.record_domain_event("government.cabinet_proposed", payload)
+        return {
+            **source,
+            "status": "PROPOSED",
+            "term_start": parliament["term_start"],
+            "term_end": parliament["term_end"],
+            "proposed_at": event.occurred_at,
+            "official_world_modified": False,
+        }
+
+    def open_confidence_vote(
+        self,
+        government_id: str,
+        opens_at: str,
+        closes_at: str,
+        quorum_bps: int,
+        passage_bps: int,
+        owner_secret: str,
+    ) -> dict[str, Any]:
+        self._verify_owner(owner_secret)
+        government_id = _identifier(government_id, "government_id")
+        government = self._load_state()["governments"].get(government_id)
+        if government is None or government["status"] != "PROPOSED":
+            raise GovernmentError("Only a PROPOSED government can enter a confidence vote.")
+        parliament = self.parliament._load_state()["parliaments"][government["parliament_id"]]
+        opening, closing = parse_datetime(opens_at), parse_datetime(closes_at)
+        if opening < self.engine.simulation_time or closing <= opening:
+            raise GovernmentError("Confidence vote must open now or later and close after opening.")
+        if opening < parse_datetime(parliament["term_start"]) or closing > parse_datetime(parliament["term_end"]):
+            raise GovernmentError("Confidence vote must fit inside the parliamentary term.")
+        if type(quorum_bps) is not int or not 1 <= quorum_bps <= 10000:
+            raise GovernmentError("Confidence vote quorum must be between 1 and 10000 basis points.")
+        if type(passage_bps) is not int or not 5000 <= passage_bps <= 10000:
+            raise GovernmentError("Confidence vote threshold must be between 5000 and 10000 basis points.")
+        payload = self._sign(
+            "government.confidence_vote_opened",
+            {
+                "government_id": government_id,
+                "opens_at": utc_iso(opening),
+                "closes_at": utc_iso(closing),
+                "quorum_bps": quorum_bps,
+                "passage_bps": passage_bps,
+                "member_ids": list(parliament["members"]),
+            },
+            owner_secret,
+        )
+        event = self.engine.record_domain_event("government.confidence_vote_opened", payload)
+        return {
+            "opened": True,
+            "government_id": government_id,
+            "status": "CONFIDENCE_VOTING",
+            "opens_at": utc_iso(opening),
+            "closes_at": utc_iso(closing),
+            "event_id": event.event_id,
+        }
+
+    def cast_confidence_vote(self, government_id: str, member_token: str, choice: str) -> dict[str, Any]:
+        government_id = _identifier(government_id, "government_id")
+        choice = str(choice).strip().upper()
+        if choice not in {"FOR", "AGAINST", "ABSTAIN"}:
+            raise GovernmentError("Confidence choice must be FOR, AGAINST or ABSTAIN.")
+        government = self._load_state()["governments"].get(government_id)
+        if government is None or government["status"] != "CONFIDENCE_VOTING":
+            raise GovernmentError("Confidence ballots can be cast only during an OPEN confidence vote.")
+        vote = government["confidence_vote"]
+        now = utc_iso(self.engine.simulation_time)
+        if now < vote["opens_at"] or now >= vote["closes_at"]:
+            raise GovernmentError("Confidence voting is outside its configured period.")
+        parliament = self.parliament._load_state()["parliaments"][government["parliament_id"]]
+        try:
+            token_hash = self.parliament._member_token_hash(government["parliament_id"], member_token)
+        except ParliamentError as exc:
+            raise GovernmentError(str(exc)) from exc
+        member_id = parliament["member_token_hashes"].get(token_hash)
+        if member_id is None or member_id not in vote["member_snapshot"]:
+            raise GovernmentError("Member token is invalid or not registered in this confidence vote.")
+        if member_id in vote["votes"]:
+            raise GovernmentError("This member has already voted on the confidence motion.")
+        event = self.engine.record_domain_event(
+            "government.confidence_ballot_cast",
+            {
+                "government_id": government_id,
+                "member_id": member_id,
+                "member_token_hash": token_hash,
+                "choice": choice,
+            },
+        )
+        return {
+            "accepted": True,
+            "government_id": government_id,
+            "member_id": member_id,
+            "choice": choice,
+            "event_id": event.event_id,
+            "member_token_stored_in_plaintext": False,
+        }
+
+    def close_confidence_vote(self, government_id: str, owner_secret: str) -> dict[str, Any]:
+        self._verify_owner(owner_secret)
+        government_id = _identifier(government_id, "government_id")
+        government = self._load_state()["governments"].get(government_id)
+        if government is None or government["status"] != "CONFIDENCE_VOTING":
+            raise GovernmentError("Only an OPEN confidence vote can be closed.")
+        if self.engine.simulation_time < parse_datetime(government["confidence_vote"]["closes_at"]):
+            raise GovernmentError("Confidence vote cannot close before its configured closing time.")
+        payload = self._sign("government.confidence_vote_closed", {"government_id": government_id}, owner_secret)
+        event = self.engine.record_domain_event("government.confidence_vote_closed", payload)
+        return {"closed": True, "government_id": government_id, "closed_at": event.occurred_at}
+
+    def certify_confidence_vote(self, government_id: str, owner_secret: str) -> dict[str, Any]:
+        self._verify_owner(owner_secret)
+        government_id = _identifier(government_id, "government_id")
+        government = self._load_state()["governments"].get(government_id)
+        if government is None or government["status"] != "CONFIDENCE_VOTING":
+            raise GovernmentError("Only a closed confidence vote can be certified.")
+        if government["confidence_vote"]["status"] != "CLOSED":
+            raise GovernmentError("Confidence vote must be closed before certification.")
+        parliament = self.parliament._load_state()["parliaments"][government["parliament_id"]]
+        result = self._confidence_result(
+            parliament,
+            government["confidence_vote"],
+            utc_iso(self.engine.simulation_time),
+        )
+        payload = self._sign(
+            "government.confidence_vote_certified",
+            {"government_id": government_id, "result": result},
+            owner_secret,
+        )
+        event = self.engine.record_domain_event("government.confidence_vote_certified", payload)
+        return {
+            "certified": True,
+            "government_id": government_id,
+            "status": result["government_status"],
+            "result": result,
+            "event_id": event.event_id,
+            "official_world_modified": False,
+        }
+
+    def get_government(self, government_id: str) -> dict[str, Any]:
+        government_id = _identifier(government_id, "government_id")
+        government = self._load_state()["governments"].get(government_id)
+        if government is None:
+            raise GovernmentError(f"Unknown government: {government_id}.")
+        result = dict(government)
+        if result["status"] == "ACTIVE" and self.engine.simulation_time >= parse_datetime(result["term_end"]):
+            result["status"] = "EXPIRED"
+        return result
+
+    def report(self) -> dict[str, Any]:
+        governments = [
+            self.get_government(government_id)
+            for government_id in self._load_state()["governments"]
+        ]
+        return {
+            "sandbox": True,
+            "official_world_modified": False,
+            "government_count": len(governments),
+            "active_government_count": sum(item["status"] == "ACTIVE" for item in governments),
+            "pending_government_count": sum(item["status"] in {"PROPOSED", "CONFIDENCE_VOTING"} for item in governments),
+            "governments": governments,
+            "member_tokens_stored_in_plaintext": False,
+            "owner_secrets_stored_in_events": False,
+        }
