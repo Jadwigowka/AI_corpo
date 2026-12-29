@@ -396,8 +396,8 @@ class TransportSimulatorTests(unittest.TestCase):
         self.assertEqual(buyer_after_dispatch["quantity"], 1)
         self.engine.advance_time(hours=2)
         self.transport.report_incident(
-            return_freight["shipment_id"], damaged_quantity=1,
-            note="One returned valve arrived damaged.",
+            return_freight["shipment_id"], damaged_quantity=1, lost_quantity=1,
+            note="One returned valve arrived damaged and one was lost.",
         )
         count_before_return = self.engine.store.count()
         self.engine.store.append = fail_append
@@ -422,9 +422,9 @@ class TransportSimulatorTests(unittest.TestCase):
         supplier_after_return = logistics.warehouse_inventory(supplier_warehouse["warehouse_id"])["items"][0]
         self.assertEqual(
             (supplier_after_return["quantity"], supplier_after_return["damaged_quantity"], supplier_after_return["total_quantity"]),
-            (4, 1, 5),
+            (3, 1, 4),
         )
-        self.assertEqual(company._get_product(product["product_id"])["stock_quantity"], 4)
+        self.assertEqual(company._get_product(product["product_id"])["stock_quantity"], 3)
         self.engine.store.verify()
 
         replay = SimulationEngine(
@@ -437,9 +437,9 @@ class TransportSimulatorTests(unittest.TestCase):
         self.assertEqual(replay_trade._get_order(order["order_id"])["status"], "DELIVERED")
         self.assertEqual(replay_trade._get_return(returned["return_id"])["status"], "DELIVERED")
         self.assertEqual(replay_trade.incoming_inventory("BUY-001")[0]["quantity_received"], 2)
-        self.assertEqual(replay_company._get_product(product["product_id"])["stock_quantity"], 4)
+        self.assertEqual(replay_company._get_product(product["product_id"])["stock_quantity"], 3)
         self.assertEqual(replay_transport._shipment(return_freight["shipment_id"])["status"], "DELIVERED_WITH_ISSUE")
         replay_supplier_item = replay_logistics.warehouse_inventory(supplier_warehouse["warehouse_id"])["items"][0]
-        self.assertEqual((replay_supplier_item["quantity"], replay_supplier_item["damaged_quantity"]), (4, 1))
+        self.assertEqual((replay_supplier_item["quantity"], replay_supplier_item["damaged_quantity"]), (3, 1))
         replay_buyer_item = replay_logistics.warehouse_inventory(buyer_warehouse["warehouse_id"])["items"][0]
         self.assertEqual((replay_buyer_item["quantity"], replay_buyer_item["damaged_quantity"]), (1, 1))
