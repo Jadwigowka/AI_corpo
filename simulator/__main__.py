@@ -70,6 +70,14 @@ def main() -> int:
     modes.add_argument("--sandbox-dispatch-intercompany-shipment", metavar="SHIPMENT_ID", help="Dispatch a prepared inter-company shipment")
     modes.add_argument("--sandbox-deliver-intercompany-shipment", metavar="SHIPMENT_ID", help="Confirm receipt of an in-transit shipment")
     modes.add_argument("--sandbox-list-incoming-inventory", action="store_true", help="List received inter-company inventory")
+    modes.add_argument("--sandbox-list-intercompany-returns", action="store_true", help="List inter-company return requests")
+    modes.add_argument("--sandbox-create-intercompany-return", nargs=3, metavar=("ORDER_ID", "QUANTITY", "REASON"), help="Request a non-financial return")
+    modes.add_argument("--sandbox-accept-intercompany-return", metavar="RETURN_ID", help="Accept a return request")
+    modes.add_argument("--sandbox-reject-intercompany-return", metavar="RETURN_ID", help="Reject a return request")
+    modes.add_argument("--sandbox-list-intercompany-return-shipments", action="store_true", help="List return shipments")
+    modes.add_argument("--sandbox-create-intercompany-return-shipment", metavar="RETURN_ID", help="Prepare an accepted return shipment")
+    modes.add_argument("--sandbox-dispatch-intercompany-return-shipment", metavar="SHIPMENT_ID", help="Dispatch a prepared return shipment")
+    modes.add_argument("--sandbox-deliver-intercompany-return-shipment", metavar="SHIPMENT_ID", help="Confirm supplier receipt of a return")
     parser.add_argument("--sandbox", action="store_true", help="Use isolated sandbox database")
     parser.add_argument("--department", default="General", help="Department for a new work item")
     parser.add_argument("--project-id", default=None, help="Optional project link for a new work item")
@@ -285,6 +293,23 @@ def main() -> int:
                 result = trade.dispatch_shipment(args.sandbox_dispatch_intercompany_shipment, note=args.result)
             elif args.sandbox_deliver_intercompany_shipment is not None:
                 result = trade.deliver_shipment(args.sandbox_deliver_intercompany_shipment, note=args.result)
+            elif args.sandbox_list_intercompany_returns:
+                result = {"returns": trade.list_returns()}
+            elif args.sandbox_create_intercompany_return is not None:
+                order_id, quantity_text, reason = args.sandbox_create_intercompany_return
+                result = trade.create_return(order_id, int(quantity_text), reason)
+            elif args.sandbox_accept_intercompany_return is not None:
+                result = trade.decide_return(args.sandbox_accept_intercompany_return, True)
+            elif args.sandbox_reject_intercompany_return is not None:
+                result = trade.decide_return(args.sandbox_reject_intercompany_return, False, args.reason)
+            elif args.sandbox_list_intercompany_return_shipments:
+                result = {"return_shipments": trade.list_return_shipments()}
+            elif args.sandbox_create_intercompany_return_shipment is not None:
+                result = trade.create_return_shipment(args.sandbox_create_intercompany_return_shipment)
+            elif args.sandbox_dispatch_intercompany_return_shipment is not None:
+                result = trade.dispatch_return_shipment(args.sandbox_dispatch_intercompany_return_shipment, note=args.result)
+            elif args.sandbox_deliver_intercompany_return_shipment is not None:
+                result = trade.deliver_return_shipment(args.sandbox_deliver_intercompany_return_shipment, note=args.result)
             elif args.sandbox_list_incoming_inventory:
                 result = {"incoming_inventory": trade.incoming_inventory()}
             elif args.sandbox_list_resources:
