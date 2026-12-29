@@ -209,6 +209,23 @@ class TransportSimulator:
         self.engine.record_domain_event("company.transport.shipment_created", {"shipment": item})
         return deepcopy(self._state()["shipments"][item["shipment_id"]])
 
+    @staticmethod
+    def _validate_route_endpoints(route: dict[str, Any], origin: str, destination: str) -> None:
+        if route["origin"].strip().casefold() != origin.strip().casefold():
+            raise SimulationError(
+                f"Route origin must match the source location '{origin}'."
+            )
+        if route["destination"].strip().casefold() != destination.strip().casefold():
+            raise SimulationError(
+                f"Route destination must match the destination location '{destination}'."
+            )
+
+    def _route_for_carrier(self, route_id: str, carrier_id: str) -> dict[str, Any]:
+        route = self._state()["routes"].get(route_id)
+        if route is None or route["carrier_id"] != carrier_id or route["status"] != "ACTIVE":
+            raise SimulationError("An active route belonging to the selected carrier is required.")
+        return route
+
     def create_warehouse_transfer_shipment(
         self, transfer_id: str, carrier_id: str, vehicle_id: str, route_id: str,
         *, created_by: str = "OWNER",
@@ -217,6 +234,10 @@ class TransportSimulator:
         transfer = logistics._transfer(transfer_id)
         if transfer["status"] != "PREPARING":
             raise SimulationError("Only prepared warehouse transfers can be assigned to transport.")
+        route = self._route_for_carrier(route_id, carrier_id)
+        source = logistics._warehouse(transfer["source_warehouse_id"])
+        destination = logistics._warehouse(transfer["destination_warehouse_id"])
+        self._validate_route_endpoints(route, source["location"], destination["location"])
         state = self._state()
         if any(
             item["reference_type"] == "WAREHOUSE_TRANSFER"
@@ -251,6 +272,20 @@ class TransportSimulator:
         order = trade._get_order(linked["order_id"])
         if order["status"] != "ACCEPTED":
             raise SimulationError("The intercompany order must be accepted before transport assignment.")
+        logistics = LogisticsSimulator(self.engine)
+        warehouse_state = logistics._state()
+        allocations = warehouse_state["customer_reservations"].get(
+            order["supplier_order_id"], {}
+        ).get("allocations", [])
+        buyer_warehouses = [
+            warehouse for warehouse in warehouse_state["warehouses"].values()
+            if warehouse["organization_id"] == order["buyer_organization_id"]
+            and warehouse["status"] == "ACTIVE"
+        ]
+        route = self._route_for_carrier(route_id, carrier_id)
+        if allocations and buyer_warehouses:
+            source = logistics._warehouse(allocations[0]["warehouse_id"])
+            self._validate_route_endpoints(route, source["location"], buyer_warehouses[0]["location"])
         return self.create_shipment(
             carrier_id, vehicle_id, route_id,
             order["product_name"], order["quantity"],
@@ -277,6 +312,20 @@ class TransportSimulator:
         returned = trade._get_return(linked["return_id"])
         if returned["status"] != "ACCEPTED":
             raise SimulationError("The intercompany return must be accepted before transport assignment.")
+        logistics = LogisticsSimulator(self.engine)
+        warehouse_state = logistics._state()
+        allocations = warehouse_state["return_reservations"].get(
+            returned["return_id"], {}
+        ).get("allocations", [])
+        supplier_warehouses = [
+            warehouse for warehouse in warehouse_state["warehouses"].values()
+            if warehouse["organization_id"] == returned["supplier_organization_id"]
+            and warehouse["status"] == "ACTIVE"
+        ]
+        route = self._route_for_carrier(route_id, carrier_id)
+        if allocations and supplier_warehouses:
+            source = logistics._warehouse(allocations[0]["warehouse_id"])
+            self._validate_route_endpoints(route, source["location"], supplier_warehouses[0]["location"])
         return self.create_shipment(
             carrier_id, vehicle_id, route_id,
             returned["product_name"], returned["quantity"],
