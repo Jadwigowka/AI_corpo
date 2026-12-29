@@ -228,13 +228,19 @@ class EconomySimulator:
     owner operation and credits the central-bank circulation liability account.
     """
 
-    def __init__(self, engine: SimulationEngine):
+    def __init__(
+        self,
+        engine: SimulationEngine,
+        *,
+        eager_load: bool = True,
+    ):
         if not isinstance(engine, SimulationEngine):
             raise EconomyError("EconomySimulator requires a SimulationEngine.")
         if not engine.sandbox:
             raise EconomyError("The economy ledger is restricted to the isolated sandbox.")
         self.engine = engine
-        self._load_snapshot()
+        if eager_load:
+            self._load_snapshot()
 
     def _load_snapshot(self) -> tuple[
         list[dict[str, str]],
