@@ -9,6 +9,9 @@ from pathlib import Path
 from unittest.mock import patch
 
 from simulator.__main__ import main
+from simulator.companies import CompanySimulator
+from simulator.engine import SimulationEngine
+from simulator.economy import EconomySimulator
 
 
 class EconomyCliTests(unittest.TestCase):
@@ -191,6 +194,161 @@ class EconomyCliTests(unittest.TestCase):
         )
         self.assertEqual(code, 2)
         self.assertIn("APPROVED request", output)
+
+
+    def test_cli_reward_contract_pays_only_after_owner_acceptance(self):
+        owner_secret = "cli-reward-owner-secret-long-enough"
+        code, _ = self.run_cli(
+            "--sandbox-configure-owner-auth",
+            owner_passwords=[owner_secret, owner_secret],
+        )
+        self.assertEqual(code, 0)
+
+        engine = SimulationEngine(
+            self.root,
+            self.root / "agent_manager_data/simulator/sandbox.sqlite3",
+            sandbox=True,
+        )
+        economy = EconomySimulator(engine)
+        budget = {
+            "account_id": "DEV-BUDGET",
+            "owner_type": "ORGANIZATION",
+            "owner_id": "ACME-CLI",
+            "currency": "SRT",
+            "account_type": "ASSET",
+            "normal_side": "DEBIT",
+            "status": "ACTIVE",
+            "closed_at": "",
+        }
+        agent_account = {
+            "account_id": "AGENT-CLI-SRT",
+            "owner_type": "AGENT",
+            "owner_id": "AGENT-CLI",
+            "currency": "SRT",
+            "account_type": "ASSET",
+            "normal_side": "DEBIT",
+            "status": "ACTIVE",
+            "closed_at": "",
+        }
+        equity = {
+            "account_id": "EQUITY-CLI-001",
+            "owner_type": "SYSTEM",
+            "owner_id": "TREASURY-EQUITY",
+            "currency": "SRT",
+            "account_type": "EQUITY",
+            "normal_side": "CREDIT",
+            "status": "ACTIVE",
+            "closed_at": "",
+        }
+        for account in (budget, agent_account, equity):
+            engine.record_domain_event(
+                "economy.account_opened",
+                {"account": account, "actor_id": "OWNER"},
+            )
+        transaction = {
+            "transaction_id": "TXN-CLI-FUND-001",
+            "operation_id": "OP-CLI-FUND-001",
+            "actor_id": "OWNER",
+            "timestamp": "2026-01-01T00:00:00.000000Z",
+            "transaction_type": "INTERNAL_TRANSFER",
+            "status": "POSTED",
+            "reference": "CLI-TEST-FUNDING",
+            "description": "Test-only funded reward budget.",
+            "reverses_transaction_id": "",
+        }
+        entries = [
+            {
+                "entry_id": "ENT-CLI-FUND-001",
+                "transaction_id": transaction["transaction_id"],
+                "account_id": "DEV-BUDGET",
+                "side": "DEBIT",
+                "amount_minor": "1000",
+            },
+            {
+                "entry_id": "ENT-CLI-FUND-002",
+                "transaction_id": transaction["transaction_id"],
+                "account_id": "EQUITY-CLI-001",
+                "side": "CREDIT",
+                "amount_minor": "1000",
+            },
+        ]
+        engine.record_domain_event(
+            "economy.transaction_posted",
+            {"transaction": transaction, "entries": entries},
+        )
+        engine.create_entity("org-ACME-CLI", "organization", {
+            "organization_id": "ACME-CLI",
+            "name": "CLI Reward Test",
+            "type": "CORPORATION",
+            "status": "EXISTING",
+            "agents_enabled": "true",
+            "financial_operations_enabled": "false",
+        }, status="EXISTING")
+        engine.create_entity("agent-AGENT-CLI", "person", {
+            "agent_id": "AGENT-CLI",
+            "runtime_status": "verified",
+        }, status="REGISTERED")
+        engine.create_entity("employment-ACME-CLI-AGENT-CLI", "employment", {
+            "employee_id": "AGENT-CLI",
+            "employment_status": "active_working_assignment",
+            "department": "Technical",
+            "role": "Programmer",
+        }, status="active_working_assignment")
+        company = CompanySimulator(engine)
+        item = company.create_work_item(
+            "ACME-CLI",
+            "Deliver CLI feature",
+            "Implement and test the requested CLI feature.",
+            "Technical",
+            created_by="OWNER",
+        )
+        company.assign_work_item(item["work_item_id"], "AGENT-CLI")
+
+        code, contract_output = self.run_cli(
+            "--sandbox-economy-create-reward-contract",
+            item["work_item_id"],
+            "AGENT-CLI",
+            "AGENT-CLI-SRT",
+            "DEV-BUDGET",
+            "600",
+            "Owner verifies the feature and its test evidence.",
+            "CLI-OWNER-REWARD-001",
+            owner_passwords=[owner_secret],
+        )
+        contract = json.loads(contract_output)
+        self.assertEqual(code, 0)
+        self.assertEqual(contract["status"], "CONTRACT_APPROVED")
+        self.assertTrue(contract["funds_reserved"])
+
+        code, _ = self.run_cli("--sandbox-start-work-item", item["work_item_id"])
+        self.assertEqual(code, 0)
+        code, _ = self.run_cli(
+            "--sandbox-complete-work-item",
+            item["work_item_id"],
+            "AGENT-CLI",
+        )
+        self.assertEqual(code, 0)
+
+        code, review_output = self.run_cli(
+            "--sandbox-review-work-item",
+            item["work_item_id"],
+            "ACCEPTED",
+            owner_passwords=[owner_secret],
+        )
+        reviewed = json.loads(review_output)
+        self.assertEqual(code, 0)
+        self.assertEqual(reviewed["status"], "ACCEPTED")
+        self.assertEqual(reviewed["development_reward"]["status"], "PAID")
+        self.assertEqual(reviewed["development_reward"]["amount_minor"], 600)
+
+        code, report_output = self.run_cli("--sandbox-economy-report")
+        report = json.loads(report_output)
+        self.assertEqual(code, 0)
+        self.assertEqual(report["development_reward_contracts"][0]["status"], "PAID")
+        balances = {item["account_id"]: item["balance_minor"] for item in report["accounts"]}
+        self.assertEqual(balances["AGENT-CLI-SRT"], 600)
+        self.assertEqual(balances["DEV-BUDGET"], 400)
+        self.assertFalse(report["official_world_modified"])
 
 if __name__ == "__main__":
     unittest.main()
