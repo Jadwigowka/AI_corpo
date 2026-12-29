@@ -24,6 +24,7 @@ class IntercompanySimulator:
         incoming: dict[str, dict[str, Any]] = {}
         returns: dict[str, dict[str, Any]] = {}
         return_shipments: dict[str, dict[str, Any]] = {}
+        transport_links: dict[str, tuple[str, str]] = {}
         for event in self.engine.state["domain_events"]:
             kind = event["event_type"]
             payload = event["payload"]
@@ -105,16 +106,29 @@ class IntercompanySimulator:
                     order["shipment_id"] = payload["shipment"]["shipment_id"]
             elif kind == "company.transport.shipment_created":
                 freight = payload.get("shipment", {})
+                freight_id = freight.get("shipment_id", "")
                 reference_type = freight.get("reference_type")
                 reference_id = freight.get("reference_id")
+                if reference_type in {"INTERCOMPANY_SHIPMENT", "INTERCOMPANY_RETURN"}:
+                    transport_links[freight_id] = (reference_type, reference_id)
                 if reference_type == "INTERCOMPANY_SHIPMENT":
                     linked = shipments.get(reference_id)
                     if linked is not None and linked["status"] == "PREPARING":
-                        linked["transport_shipment_id"] = freight.get("shipment_id", "")
+                        linked["transport_shipment_id"] = freight_id
                 elif reference_type == "INTERCOMPANY_RETURN":
                     linked = return_shipments.get(reference_id)
                     if linked is not None and linked["status"] == "PREPARING":
-                        linked["transport_shipment_id"] = freight.get("shipment_id", "")
+                        linked["transport_shipment_id"] = freight_id
+            elif kind == "company.transport.shipment_cancelled":
+                reference = transport_links.get(payload.get("shipment_id"))
+                if reference:
+                    reference_type, reference_id = reference
+                    if reference_type == "INTERCOMPANY_SHIPMENT":
+                        linked = shipments.get(reference_id)
+                    else:
+                        linked = return_shipments.get(reference_id)
+                    if linked is not None and linked.get("transport_shipment_id") == payload.get("shipment_id"):
+                        linked.pop("transport_shipment_id", None)
             elif kind in {
                 "company.intercompany.shipment_dispatched",
                 "company.intercompany.shipment_delivered",
