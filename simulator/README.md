@@ -741,4 +741,4 @@ Dziennik zdarzeń sandboxa jest źródłem prawdy. CSV w economy/ledger/ pozosta
 
 ### Zintegrowany raport świata sandbox
 
-`--sandbox-world-report` zwraca jeden, tylko do odczytu raport obejmujący firmy i zatrudnienie, księgę SRT, rynek, partie i wybory, parlament, rząd, ministerstwa oraz akty prawne. Raport nie wykonuje cykli, nie przesuwa zegara i nie zmienia oficjalnego świata. Jest przeznaczony do sprawdzania zależności między modułami przed dalszym rozwijaniem automatycznych procesów gospodarczych i administracyjnych.
+`--sandbox-world-report` zwraca jeden, tylko do odczytu raport obejmujący firmy i zatrudnienie, payroll i wypłacone wynagrodzenia, księgę SRT, rynek, partie i wybory, parlament, rząd, ministerstwa oraz akty prawne. Raport nie wykonuje cykli, nie przesuwa zegara i nie zmienia oficjalnego świata. Jest przeznaczony do sprawdzania zależności między modułami przed dalszym rozwijaniem automatycznych procesów gospodarczych i administracyjnych.
