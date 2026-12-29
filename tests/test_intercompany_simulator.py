@@ -129,6 +129,56 @@ class IntercompanySimulatorTests(unittest.TestCase):
         stock = self.company._get_product(self.product_id)
         self.assertEqual((stock["stock_quantity"], stock["stock_reserved"]), (8, 3))
 
+    def test_return_flow_restores_supplier_stock_and_reduces_buyer_receipts(self):
+        order = self.trade.create_order("ACME-001", "BETA-001", self.product_id, 5)
+        self.trade.accept_order(order["order_id"])
+        shipment = self.trade.create_shipment(order["order_id"])
+        self.trade.dispatch_shipment(shipment["shipment_id"])
+        self.trade.deliver_shipment(shipment["shipment_id"])
+
+        returned = self.trade.create_return(order["order_id"], 2, "Two units were damaged.")
+        self.assertEqual(returned["status"], "REQUESTED")
+        self.assertEqual(self.trade.decide_return(returned["return_id"], True)["status"], "ACCEPTED")
+        return_shipment = self.trade.create_return_shipment(returned["return_id"])
+        self.assertEqual(return_shipment["status"], "PREPARING")
+        self.trade.dispatch_return_shipment(return_shipment["shipment_id"], note="Return sent.")
+        self.trade.deliver_return_shipment(return_shipment["shipment_id"], note="Supplier received return.")
+
+        self.assertEqual(self.trade.list_returns()[0]["status"], "DELIVERED")
+        self.assertEqual(self.trade.list_return_shipments()[0]["status"], "DELIVERED")
+        inventory = self.trade.incoming_inventory("ACME-001")[0]
+        self.assertEqual(inventory["quantity_received"], 3)
+        self.assertEqual(inventory["quantity_returned"], 2)
+        stock = self.company._get_product(self.product_id)
+        self.assertEqual((stock["stock_quantity"], stock["stock_reserved"]), (5, 0))
+
+        replayed = SimulationEngine(self.root, self.root / "sandbox/company.sqlite3", sandbox=True)
+        replay_trade = IntercompanySimulator(replayed)
+        self.assertEqual(replay_trade.incoming_inventory("ACME-001")[0]["quantity_received"], 3)
+        self.assertEqual(CompanySimulator(replayed)._get_product(self.product_id)["stock_quantity"], 5)
+        self.assertEqual(replay_trade.list_returns()[0]["status"], "DELIVERED")
+
+    def test_return_quantity_cannot_exceed_unreturned_delivery(self):
+        order = self.trade.create_order("ACME-001", "BETA-001", self.product_id, 3)
+        self.trade.accept_order(order["order_id"])
+        shipment = self.trade.create_shipment(order["order_id"])
+        self.trade.dispatch_shipment(shipment["shipment_id"])
+        self.trade.deliver_shipment(shipment["shipment_id"])
+        self.trade.create_return(order["order_id"], 2, "Damaged components.")
+        with self.assertRaisesRegex(SimulationError, "exceeds the delivered quantity"):
+            self.trade.create_return(order["order_id"], 2, "Additional damaged components.")
+
+    def test_rejected_return_does_not_change_inventory_or_supplier_stock(self):
+        order = self.trade.create_order("ACME-001", "BETA-001", self.product_id, 2)
+        self.trade.accept_order(order["order_id"])
+        shipment = self.trade.create_shipment(order["order_id"])
+        self.trade.dispatch_shipment(shipment["shipment_id"])
+        self.trade.deliver_shipment(shipment["shipment_id"])
+        returned = self.trade.create_return(order["order_id"], 1, "Wrong specification.")
+        self.trade.decide_return(returned["return_id"], False, "Inspection confirms correct specification.")
+        self.assertEqual(self.trade.incoming_inventory("ACME-001")[0]["quantity_received"], 2)
+        self.assertEqual(self.company._get_product(self.product_id)["stock_quantity"], 6)
+
     def test_shipment_cannot_be_delivered_twice(self):
         order = self.trade.create_order("ACME-001", "BETA-001", self.product_id, 2)
         self.trade.accept_order(order["order_id"])
