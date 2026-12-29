@@ -106,13 +106,13 @@ class CommunicationWindow:
 
     def _current_messages(self) -> list[dict]:
         agent_id = self.agent_var.get()
-        return self.service.inbox(agent_id) if agent_id else []
+        return self.service.admin_inbox(agent_id) if agent_id else []
 
     def refresh(self) -> None:
         agent_id = self.agent_var.get()
         if self.sender_var.get() != agent_id:
             self.sender_var.set(agent_id)
-        incoming = self.service.inbox(agent_id) if agent_id else []
+        incoming = self.service.admin_inbox(agent_id) if agent_id else []
         outgoing = self.service.sent(agent_id) if agent_id else []
         query = self.search_var.get().strip().casefold()
         kind = self.filter_var.get()
