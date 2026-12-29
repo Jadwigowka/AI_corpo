@@ -1276,7 +1276,19 @@ class CompanySimulatorTests(unittest.TestCase):
         self.assertEqual(training["status"], "PLANNED")
         self.assertIsNone(self.company.get_employee_skill_profile("ACME-001", "AGENT-001"))
 
+        self.assertEqual(training["program_id"], "python-foundations")
+        self.assertEqual(len(training["program_snapshot"]["modules"]), 2)
         self.company.start_employee_training(training["training_id"])
+        with self.assertRaisesRegex(SimulationError, "every programme module"):
+            self.company.submit_employee_training(
+                training["training_id"], "AGENT-001",
+                "Completed exercises and passed the practical code review.",
+            )
+        for module_id in ("python-basics", "python-tests"):
+            training = self.company.complete_employee_training_module(
+                training["training_id"], "AGENT-001", module_id,
+                f"Evidence for completing the {module_id} practical exercise.",
+            )
         submitted = self.company.submit_employee_training(
             training["training_id"],
             "AGENT-001",
@@ -1314,10 +1326,14 @@ class CompanySimulatorTests(unittest.TestCase):
         with self.assertRaisesRegex(SimulationError, "Only submitted"):
             self.company.review_employee_training(training["training_id"], "ACCEPTED")
         self.company.start_employee_training(training["training_id"])
-
         with self.assertRaisesRegex(SimulationError, "Only the employee"):
             self.company.submit_employee_training(
                 training["training_id"], "AGENT-002", "Completed the required exercises.",
+            )
+        for module_id in ("sql-queries", "sql-integrity"):
+            self.company.complete_employee_training_module(
+                training["training_id"], "AGENT-001", module_id,
+                f"Evidence for completing {module_id} with verified SQL results.",
             )
         self.company.submit_employee_training(
             training["training_id"], "AGENT-001", "Completed the required SQL exercises.",
@@ -1590,6 +1606,11 @@ class CompanySimulatorTests(unittest.TestCase):
             "ACME-001", "AGENT-001", "SQL", 1, "SQL fundamentals",
         )
         self.company.start_employee_training(training["training_id"])
+        for module_id in ("sql-queries", "sql-integrity"):
+            self.company.complete_employee_training_module(
+                training["training_id"], "AGENT-001", module_id,
+                f"Evidence for completing {module_id} and documenting query results.",
+            )
         self.company.submit_employee_training(
             training["training_id"], "AGENT-001",
             "Completed SQL exercises and documented query results.",
