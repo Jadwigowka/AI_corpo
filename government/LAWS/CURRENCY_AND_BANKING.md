@@ -33,6 +33,11 @@ Repozytorium zawiera techniczny, właścicielsko zatwierdzany mechanizm podatku 
 
 Sandbox umożliwia tworzenie kontraktów wydatków z aktywnego rachunku `GOVERNMENT`, rezerwowanie środków przed realizacją oraz osobną wypłatę po potwierdzeniu odbioru rezultatu przez właściciela. Księgowanie używa typu `PUBLIC_EXPENDITURE` i podwójnego zapisu. Nie jest to uchwalony budżet, nie nadaje kompetencji urzędom i nie oznacza wejścia ustawy w życie.
 
+### Bankowość techniczna w sandboxie
+
+Kod sandboxa zawiera rachunki depozytowe, wpłaty, wypłaty, kredyty i spłaty. Depozyty są księgowane jako roszczenie klienta i odpowiadające mu zobowiązanie banku. Kredyty zapisują portfel banku i zobowiązanie klienta; spłaty rozdzielają kapitał i odsetki. Nie oznacza to utworzenia banku centralnego, uruchomienia rezerw obowiązkowych, przyjęcia niniejszego projektu ustawy ani aktywacji oficjalnego systemu bankowego.
+
+Depozyty nie są oprocentowane; lokaty, opłaty, automatyczna windykacja, kary za zwłokę i kapitalizacja odsetek nie są zaimplementowane.
 ## 5. Ochrona i audyt
 1. Każda transakcja musi mieć identyfikator, uzasadnienie i ślad zatwierdzenia.
 2. Zatwierdzonych zapisów nie usuwa się; błędy koryguje się przez jawne wpisy odwracające.
