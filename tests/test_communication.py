@@ -133,6 +133,36 @@ class CommunicationServiceTests(unittest.TestCase):
         self.assertEqual(updated_original["replied_by"], "AGENT-B")
         self.assertEqual(self.mailbox_b.get(original["message_id"])["status"], "REPLIED")
 
+    def test_reply_cannot_add_a_nonparticipant_to_the_original_thread(self):
+        original = self._send()
+        with self.assertRaisesRegex(CommunicationError, "participants in the original conversation"):
+            self.mailbox_b.send(
+                ["AGENT-C"],
+                "Thread hijack attempt",
+                "A third party must not be added to this thread.",
+                reply_to=original["message_id"],
+            )
+        self.assertEqual(self.mailbox_c.inbox(), [])
+        self.assertEqual(self.mailbox_a.get(original["message_id"])["status"], "DELIVERED")
+
+    def test_original_sender_follow_up_can_only_target_original_recipients(self):
+        original = self._send()
+        with self.assertRaisesRegex(CommunicationError, "participants in the original conversation"):
+            self.mailbox_a.send(
+                ["AGENT-C"],
+                "Follow-up",
+                "This recipient was not in the original conversation.",
+                reply_to=original["message_id"],
+            )
+        follow_up = self.mailbox_a.send(
+            ["AGENT-B"],
+            "Follow-up",
+            "A follow-up to the original recipient is allowed.",
+            reply_to=original["message_id"],
+        )
+        self.assertEqual(follow_up["thread_id"], original["thread_id"])
+        self.assertEqual(self.mailbox_a.get(original["message_id"])["status"], "DELIVERED")
+
     def test_agent_mailbox_cannot_choose_sender_identity(self):
         sent = self.mailbox_b.send(
             ["AGENT-A"],
