@@ -706,6 +706,35 @@ class CompanySimulatorTests(unittest.TestCase):
         self.assertEqual(current["stock_reserved"], 0)
         self.assertEqual(self.company._get_customer_order(order["order_id"])["status"], "CANCELLED")
 
+    def test_skill_gap_report_compares_open_task_requirements_with_verified_profiles_read_only(self):
+        item = self.create_item()
+        self.company.set_work_item_required_skills(item["work_item_id"], [
+            {"name": "Python", "min_level": 3},
+            {"name": "SQL", "min_level": 2},
+        ])
+        self.company.set_employee_skill_profile("ACME-001", "AGENT-001", [
+            {"name": "Python", "level": 4, "verified": True, "evidence": "Reviewed Python project"},
+            {"name": "SQL", "level": 1, "verified": True, "evidence": "Reviewed SQL exercise"},
+        ])
+        self.company.set_employee_skill_profile("ACME-001", "AGENT-002", [
+            {"name": "Python", "level": 5, "verified": False, "evidence": ""},
+        ])
+        sequence_before = self.engine.state["sequence"]
+        report = self.company.get_skill_gap_report("ACME-001")
+        self.assertEqual(self.engine.state["sequence"], sequence_before)
+        self.assertTrue(report["read_only"])
+        self.assertEqual(report["open_task_count"], 1)
+        skills = {row["skill"]: row for row in report["by_skill"]}
+        self.assertEqual(skills["Python"]["qualified_employee_ids"], ["AGENT-001"])
+        self.assertEqual(skills["Python"]["unverified_employee_ids"], ["AGENT-002"])
+        self.assertEqual(skills["SQL"]["insufficient_level_employees"], [
+            {"employee_id": "AGENT-001", "current_level": 1, "required_level": 2},
+        ])
+        employees = {row["employee_id"]: row for row in report["by_employee"]}
+        self.assertEqual(employees["AGENT-001"]["gap_count"], 1)
+        self.assertEqual(employees["AGENT-002"]["skill_gaps"][0]["status"], "MISSING")
+
+
     def test_finished_stock_recommendations_respect_pipeline_and_material_availability(self):
         product = self.company.create_product(
             "ACME-001", "Precision pump", "PHYSICAL_PRODUCT",
