@@ -43,6 +43,7 @@ TRANSACTION_TYPES = {
     "LOAN_DISBURSEMENT",
     "LOAN_REPAYMENT",
     "DEVELOPMENT_REWARD",
+    "OWNER_APPROVED_ISSUANCE",
     "REVERSAL",
 }
 _ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{2,127}$")
@@ -292,6 +293,39 @@ def validate_economy_ledger(files: Mapping[str, str]) -> LedgerReport:
     account_debits: dict[str, int] = defaultdict(int)
     account_credits: dict[str, int] = defaultdict(int)
 
+    for transaction_id, transaction in transactions.items():
+        lines = grouped.get(transaction_id, [])
+        if transaction.transaction_type == "OWNER_APPROVED_ISSUANCE":
+            if transaction.actor_id != "OWNER" or len(lines) != 2:
+                raise LedgerValidationError(
+                    f"{transaction_id}: owner-approved issuance requires exactly two journal entries and actor OWNER."
+                )
+            debit_lines = [entry for entry in lines if entry.side == "DEBIT"]
+            credit_lines = [entry for entry in lines if entry.side == "CREDIT"]
+            if len(debit_lines) != 1 or len(credit_lines) != 1:
+                raise LedgerValidationError(
+                    f"{transaction_id}: owner-approved issuance must debit one beneficiary and credit circulation."
+                )
+            beneficiary = accounts[debit_lines[0].account_id]
+            circulation = accounts[credit_lines[0].account_id]
+            if beneficiary.account_type != "ASSET":
+                raise LedgerValidationError(
+                    f"{transaction_id}: issuance beneficiary must be an ASSET account."
+                )
+            if (
+                circulation.account_id != "SRT-CIRCULATION"
+                or circulation.owner_type != "BANK"
+                or circulation.owner_id != "CENTRAL_BANK"
+                or circulation.account_type != "LIABILITY"
+                or circulation.normal_side != "CREDIT"
+            ):
+                raise LedgerValidationError(
+                    f"{transaction_id}: issuance must credit the canonical central-bank circulation liability account."
+                )
+            if debit_lines[0].amount_minor != credit_lines[0].amount_minor:
+                raise LedgerValidationError(
+                    f"{transaction_id}: issuance beneficiary and circulation amounts must match."
+                )
     for transaction_id, transaction in transactions.items():
         lines = grouped.get(transaction_id, [])
         if len(lines) < 2:
