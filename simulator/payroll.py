@@ -470,6 +470,203 @@ class PayrollSimulator:
         ]
         return max(candidates, key=lambda item: item["effective_month"]) if candidates else None
 
+    def withholding_receipts(self) -> dict[str, Any]:
+        """Reconcile payroll withholding receipts against signed SRT ledger entries."""
+        state = self._load_state()
+        accounts, transactions, entries, _ = self.economy._load_snapshot()
+        account_index = {item["account_id"]: item for item in accounts}
+        transactions_by_operation = {
+            item["operation_id"]: item for item in transactions
+        }
+        entries_by_transaction: dict[str, list[dict[str, str]]] = {}
+        for entry in entries:
+            entries_by_transaction.setdefault(entry["transaction_id"], []).append(entry)
+
+        organization_ids = sorted({
+            item["organization_id"] for item in state["tax_policies"].values()
+        })
+        salary_employee_ids: dict[str, set[str]] = {}
+        for organization_id, employee_id, _ in state["salary_policies"]:
+            salary_employee_ids.setdefault(organization_id, set()).add(employee_id)
+
+        receipts = []
+        for tax_transaction in transactions:
+            operation_id = tax_transaction["operation_id"]
+            if not operation_id.startswith("PAYROLLTAX-"):
+                continue
+
+            matched = False
+            reference = tax_transaction["reference"]
+            for organization_id in organization_ids:
+                prefix = f"PAYROLL-TAX-{organization_id}-"
+                if not reference.startswith(prefix):
+                    continue
+                period = reference[len(prefix):]
+                if not _MONTH.fullmatch(period):
+                    continue
+                policy = self._tax_policy_for(state, organization_id, period)
+                if policy is None:
+                    continue
+
+                for employee_id in sorted(salary_employee_ids.get(organization_id, set())):
+                    if operation_id != self._tax_operation_id(
+                        organization_id, employee_id, period,
+                    ):
+                        continue
+                    matched = True
+                    salary = self._salary_for(
+                        state, organization_id, employee_id, period,
+                    )
+                    if salary is None:
+                        raise SimulationError(
+                            f"Payroll withholding transaction has no effective salary for {employee_id}."
+                        )
+                    gross = salary["monthly_salary_minor"]
+                    withheld = gross * policy["rate_bps"] // 10000
+                    net = gross - withheld
+                    if withheld <= 0 or net <= 0:
+                        raise SimulationError(
+                            f"Payroll withholding transaction has an invalid calculated amount for {employee_id}."
+                        )
+
+                    expected_tax_description = (
+                        f"Payroll withholding for {employee_id}, period {period}, "
+                        f"policy {policy['policy_id']}."
+                    )
+                    if (
+                        tax_transaction.get("actor_id") != "OWNER"
+                        or tax_transaction.get("status") != "POSTED"
+                        or tax_transaction.get("transaction_type") != "INTERNAL_TRANSFER"
+                        or reference != f"PAYROLL-TAX-{organization_id}-{period}"
+                        or tax_transaction.get("description") != expected_tax_description
+                        or tax_transaction.get("reverses_transaction_id")
+                    ):
+                        raise SimulationError(
+                            f"Payroll withholding transaction metadata is inconsistent for {employee_id}/{period}."
+                        )
+
+                    tax_entries = entries_by_transaction.get(
+                        tax_transaction["transaction_id"], [],
+                    )
+                    tax_credits = [item for item in tax_entries if item["side"] == "CREDIT"]
+                    tax_debits = [item for item in tax_entries if item["side"] == "DEBIT"]
+                    if (
+                        len(tax_entries) != 2
+                        or len(tax_credits) != 1
+                        or len(tax_debits) != 1
+                        or tax_credits[0]["amount_minor"] != str(withheld)
+                        or tax_debits[0]["amount_minor"] != str(withheld)
+                        or tax_debits[0]["account_id"] != policy["government_account_id"]
+                    ):
+                        raise SimulationError(
+                            f"Payroll withholding ledger entries do not match policy for {employee_id}/{period}."
+                        )
+                    source_account_id = tax_credits[0]["account_id"]
+                    source_account = account_index.get(source_account_id)
+                    tax_account = account_index.get(policy["government_account_id"])
+                    if (
+                        source_account is None
+                        or source_account["owner_type"] != "ORGANIZATION"
+                        or source_account["owner_id"] != organization_id
+                        or source_account["account_type"] != "ASSET"
+                        or source_account["currency"] != "SRT"
+                        or tax_account is None
+                        or tax_account["owner_type"] != "GOVERNMENT"
+                        or tax_account["account_type"] != "ASSET"
+                        or tax_account["currency"] != "SRT"
+                    ):
+                        raise SimulationError(
+                            f"Payroll withholding accounts are inconsistent for {employee_id}/{period}."
+                        )
+
+                    net_transaction = transactions_by_operation.get(
+                        self._operation_id(organization_id, employee_id, period),
+                    )
+                    expected_payee = self._payee_account_id(
+                        organization_id, employee_id,
+                    )
+                    if (
+                        net_transaction is None
+                        or net_transaction.get("actor_id") != "OWNER"
+                        or net_transaction.get("status") != "POSTED"
+                        or net_transaction.get("transaction_type") != "PAYROLL"
+                        or net_transaction.get("reference") != f"PAYROLL-{organization_id}-{period}"
+                        or net_transaction.get("description")
+                        != f"Monthly salary for {employee_id}, period {period}."
+                    ):
+                        raise SimulationError(
+                            f"Payroll withholding has no matching net salary payment for {employee_id}/{period}."
+                        )
+                    net_entries = entries_by_transaction.get(
+                        net_transaction["transaction_id"], [],
+                    )
+                    net_credits = [item for item in net_entries if item["side"] == "CREDIT"]
+                    net_debits = [item for item in net_entries if item["side"] == "DEBIT"]
+                    payee_account = account_index.get(expected_payee)
+                    if (
+                        len(net_entries) != 2
+                        or len(net_credits) != 1
+                        or len(net_debits) != 1
+                        or net_credits[0]["account_id"] != source_account_id
+                        or net_credits[0]["amount_minor"] != str(net)
+                        or net_debits[0]["account_id"] != expected_payee
+                        or net_debits[0]["amount_minor"] != str(net)
+                        or payee_account is None
+                        or payee_account["owner_type"] != "AGENT"
+                        or payee_account["owner_id"] != employee_id
+                        or payee_account["account_type"] != "ASSET"
+                        or payee_account["currency"] != "SRT"
+                    ):
+                        raise SimulationError(
+                            f"Payroll net and withholding transactions do not reconcile for {employee_id}/{period}."
+                        )
+
+                    receipts.append({
+                        "organization_id": organization_id,
+                        "employee_id": employee_id,
+                        "period": period,
+                        "policy_id": policy["policy_id"],
+                        "source_account_id": source_account_id,
+                        "government_account_id": policy["government_account_id"],
+                        "gross_salary_minor": gross,
+                        "net_paid_minor": net,
+                        "withheld_minor": withheld,
+                        "transaction_id": tax_transaction["transaction_id"],
+                        "timestamp": tax_transaction["timestamp"],
+                        "status": "COLLECTED",
+                    })
+                    break
+
+            if not matched:
+                raise SimulationError(
+                    f"Unrecognized payroll withholding transaction: {tax_transaction['operation_id']}."
+                )
+
+        receipts.sort(
+            key=lambda item: (
+                item["period"], item["organization_id"],
+                item["employee_id"], item["transaction_id"],
+            )
+        )
+        by_account: dict[str, int] = {}
+        for receipt in receipts:
+            account_id = receipt["government_account_id"]
+            by_account[account_id] = by_account.get(account_id, 0) + receipt["withheld_minor"]
+        return {
+            "mode": "SANDBOX",
+            "receipt_count": len(receipts),
+            "total_collected_minor": sum(item["withheld_minor"] for item in receipts),
+            "by_government_account": [
+                {
+                    "government_account_id": account_id,
+                    "collected_minor": amount,
+                }
+                for account_id, amount in sorted(by_account.items())
+            ],
+            "receipts": receipts,
+            "official_world_modified": False,
+        }
+
     def preview(
         self,
         organization_id: str,
