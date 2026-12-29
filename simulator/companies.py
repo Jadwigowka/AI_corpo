@@ -1812,6 +1812,66 @@ class CompanySimulator:
         )
         return deepcopy(self._get_customer_order(order_id))
 
+    def _work_item_metrics(
+        self,
+        items: list[dict[str, Any]],
+        *,
+        all_items: list[dict[str, Any]] | None = None,
+        actor_id: str | None = None,
+    ) -> dict[str, Any]:
+        now = self.engine.simulation_time
+        accepted = [item for item in items if item["status"] == "ACCEPTED"]
+        lead_times = []
+        completed_on_time = 0
+        completed_late = 0
+        for item in accepted:
+            accepted_at = item.get("accepted_at")
+            if accepted_at:
+                lead_times.append(
+                    max(
+                        0.0,
+                        (parse_datetime(accepted_at) - parse_datetime(item["created_at"])).total_seconds() / 3600,
+                    )
+                )
+                if item.get("due_at"):
+                    if parse_datetime(accepted_at) <= parse_datetime(item["due_at"]):
+                        completed_on_time += 1
+                    else:
+                        completed_late += 1
+        overdue = sum(
+            1 for item in items
+            if item.get("due_at")
+            and parse_datetime(item["due_at"]) < now
+            and item["status"] not in {"ACCEPTED", "CANCELLED"}
+        )
+        history_items = all_items if all_items is not None else items
+        failed_attempts = sum(
+            1
+            for item in history_items
+            for entry in item.get("history", [])
+            if entry.get("status") == "FAILED"
+            and (actor_id is None or entry.get("actor_id") == actor_id)
+        )
+        rework_requests = sum(
+            1 for item in items
+            for entry in item.get("history", [])
+            if entry.get("status") == "CHANGES_REQUESTED"
+        )
+        return {
+            "tasks_assigned": len(items),
+            "tasks_accepted": len(accepted),
+            "tasks_in_progress": sum(item["status"] == "IN_PROGRESS" for item in items),
+            "tasks_pending_review": sum(item["status"] == "SUBMITTED_FOR_REVIEW" for item in items),
+            "tasks_failed": sum(item["status"] == "FAILED" for item in items),
+            "tasks_cancelled": sum(item["status"] == "CANCELLED" for item in items),
+            "tasks_overdue": overdue,
+            "failed_attempts": failed_attempts,
+            "rework_requests": rework_requests,
+            "completed_on_time": completed_on_time,
+            "completed_late": completed_late,
+            "average_cycle_hours": round(sum(lead_times) / len(lead_times), 2) if lead_times else None,
+        }
+
     def report(self) -> dict[str, Any]:
         organizations = [
             entity for entity in self.engine.state["entities"].values()
@@ -2007,6 +2067,43 @@ class CompanySimulator:
                             f"({available} available; reorder point {reorder_point})"
                         ),
                     })
+            employee_performance = []
+            for employee in employees:
+                employee_id = employee["attributes"].get("employee_id")
+                if not employee_id:
+                    continue
+                assigned_items = [
+                    item for item in org_work
+                    if item.get("assignee_id") == employee_id
+                ]
+                metrics = self._work_item_metrics(
+                    assigned_items, all_items=org_work, actor_id=employee_id,
+                )
+                if metrics["tasks_assigned"] or metrics["failed_attempts"]:
+                    person = self.engine.state["entities"].get(f"agent-{employee_id}", {})
+                    person_attrs = person.get("attributes", {})
+                    employee_performance.append({
+                        "employee_id": employee_id,
+                        "display_name": (
+                            person_attrs.get("display_name")
+                            or person_attrs.get("name")
+                            or employee_id
+                        ),
+                        "department": employee["attributes"].get("department") or "Unassigned",
+                        "employment_status": employee["attributes"].get("employment_status", ""),
+                        **metrics,
+                    })
+            department_performance = []
+            department_names = sorted({item.get("department") or "Unassigned" for item in org_work})
+            for department in department_names:
+                department_items = [
+                    item for item in org_work
+                    if (item.get("department") or "Unassigned") == department
+                ]
+                department_performance.append({
+                    "department": department,
+                    **self._work_item_metrics(department_items),
+                })
             alerts.sort(
                 key=lambda item: (
                     {"HIGH": 0, "MEDIUM": 1, "INFO": 2}.get(item["severity"], 3),
@@ -2064,6 +2161,10 @@ class CompanySimulator:
                 "work_items_total": len(org_work),
                 "work_items_by_status": dict(sorted(task_counts.items())),
                 "work_items_overdue": overdue,
+                "employee_performance": sorted(
+                    employee_performance, key=lambda item: (item["department"], item["employee_id"]),
+                ),
+                "department_performance": department_performance,
                 "alerts": alerts,
             })
         all_alerts = [
