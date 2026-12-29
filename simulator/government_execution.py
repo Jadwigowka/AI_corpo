@@ -130,6 +130,11 @@ class GovernmentExecutionSimulator:
             if (
                 item["organization_id"] != organization_id
                 or item["department"] != department.strip()
+                or item["priority"] != str(priority).upper()
+                or item["due_at"] != (
+                    parse_datetime(due_at).isoformat().replace("+00:00", "Z")
+                    if due_at is not None else None
+                )
                 or item.get("source_reference") != source_reference
             ):
                 raise GovernmentExecutionError(
