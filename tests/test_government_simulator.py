@@ -343,5 +343,158 @@ class GovernmentSimulatorTests(unittest.TestCase):
         with self.assertRaisesRegex(GovernmentError, "valid elected-member credential"):
             self.government.report()
 
+
+    def test_passed_no_confidence_vote_dismisses_cabinet_and_allows_replacement(self):
+        _formed, tokens = self._create_elected_parliament()
+        self._propose_government("GOV-INCUMBENT")
+        self._pass_confidence_vote("GOV-INCUMBENT", tokens)
+
+        opened = self.government.open_no_confidence_vote(
+            "GOV-INCUMBENT",
+            "NO-CONFIDENCE-001",
+            "2026-01-03T00:00:00Z",
+            "2026-01-04T00:00:00Z",
+            5000,
+            5001,
+            self.owner_secret,
+        )
+        self.assertTrue(opened["opened"])
+        for member_id, choice in (
+            ("C-A1", "FOR"),
+            ("C-A2", "FOR"),
+            ("C-B1", "FOR"),
+            ("C-B2", "AGAINST"),
+        ):
+            self.government.cast_no_confidence_vote(
+                "GOV-INCUMBENT",
+                "NO-CONFIDENCE-001",
+                tokens[member_id],
+                choice,
+            )
+        self.engine.advance_time(days=1)
+        self.government.close_no_confidence_vote(
+            "GOV-INCUMBENT",
+            "NO-CONFIDENCE-001",
+            self.owner_secret,
+        )
+        certified = self.government.certify_no_confidence_vote(
+            "GOV-INCUMBENT",
+            "NO-CONFIDENCE-001",
+            self.owner_secret,
+        )
+        self.assertEqual(certified["status"], "DISMISSED")
+        self.assertEqual(certified["result"]["vote_status"], "PASSED")
+        self.assertEqual(certified["result"]["votes_for"], 3)
+        dismissed = self.government.get_government("GOV-INCUMBENT")
+        self.assertEqual(dismissed["status"], "DISMISSED")
+        self.assertEqual(len(dismissed["no_confidence_votes"]), 1)
+        self.assertEqual(self.government.report()["active_government_count"], 0)
+
+        replacement = self.government.propose_government(
+            "GOV-REPLACEMENT",
+            "PARLIAMENT-GOV",
+            "C-B2",
+            [
+                {"portfolio": "FINANCE", "member_id": "C-B1"},
+                {"portfolio": "JUSTICE", "member_id": "C-A2"},
+            ],
+            "GOV-REPLACEMENT-APPROVAL",
+            self.owner_secret,
+        )
+        self.assertEqual(replacement["status"], "PROPOSED")
+        self.assertEqual(
+            self.government.report()["pending_government_count"],
+            1,
+        )
+        replayed = SimulationEngine(self.root, self.database, sandbox=True)
+        replay_government = GovernmentSimulator(replayed)
+        self.assertEqual(
+            replay_government.get_government("GOV-INCUMBENT")["status"],
+            "DISMISSED",
+        )
+        self.assertEqual(
+            replay_government.get_government("GOV-REPLACEMENT")["status"],
+            "PROPOSED",
+        )
+        self.assertTrue(replayed.audit()["ok"])
+
+    def test_failed_no_confidence_vote_keeps_cabinet_in_office(self):
+        _formed, tokens = self._create_elected_parliament()
+        self._propose_government("GOV-RETAINED")
+        self._pass_confidence_vote("GOV-RETAINED", tokens)
+        self.government.open_no_confidence_vote(
+            "GOV-RETAINED",
+            "NO-CONFIDENCE-FAILED",
+            "2026-01-03T00:00:00Z",
+            "2026-01-04T00:00:00Z",
+            5000,
+            5001,
+            self.owner_secret,
+        )
+        for member_id, choice in (
+            ("C-A1", "FOR"),
+            ("C-A2", "AGAINST"),
+            ("C-B1", "AGAINST"),
+            ("C-B2", "ABSTAIN"),
+        ):
+            self.government.cast_no_confidence_vote(
+                "GOV-RETAINED",
+                "NO-CONFIDENCE-FAILED",
+                tokens[member_id],
+                choice,
+            )
+        self.engine.advance_time(days=1)
+        self.government.close_no_confidence_vote(
+            "GOV-RETAINED",
+            "NO-CONFIDENCE-FAILED",
+            self.owner_secret,
+        )
+        result = self.government.certify_no_confidence_vote(
+            "GOV-RETAINED",
+            "NO-CONFIDENCE-FAILED",
+            self.owner_secret,
+        )
+        self.assertEqual(result["status"], "ACTIVE")
+        self.assertEqual(result["result"]["vote_status"], "REJECTED")
+        self.assertEqual(self.government.get_government("GOV-RETAINED")["status"], "ACTIVE")
+        self.assertEqual(self.government.report()["active_government_count"], 1)
+
+    def test_no_confidence_vote_requires_an_active_government_and_one_ballot_per_member(self):
+        _formed, tokens = self._create_elected_parliament()
+        self._propose_government("GOV-NOT-ACTIVE")
+        with self.assertRaisesRegex(GovernmentError, "only an ACTIVE government"):
+            self.government.open_no_confidence_vote(
+                "GOV-NOT-ACTIVE",
+                "NO-CONFIDENCE-TOO-EARLY",
+                "2026-01-02T00:00:00Z",
+                "2026-01-03T00:00:00Z",
+                5000,
+                5001,
+                self.owner_secret,
+            )
+        self._pass_confidence_vote("GOV-NOT-ACTIVE", tokens)
+        self.government.open_no_confidence_vote(
+            "GOV-NOT-ACTIVE",
+            "NO-CONFIDENCE-DUPLICATE",
+            "2026-01-03T00:00:00Z",
+            "2026-01-04T00:00:00Z",
+            5000,
+            5001,
+            self.owner_secret,
+        )
+        self.government.cast_no_confidence_vote(
+            "GOV-NOT-ACTIVE",
+            "NO-CONFIDENCE-DUPLICATE",
+            tokens["C-A1"],
+            "AGAINST",
+        )
+        with self.assertRaisesRegex(GovernmentError, "already voted"):
+            self.government.cast_no_confidence_vote(
+                "GOV-NOT-ACTIVE",
+                "NO-CONFIDENCE-DUPLICATE",
+                tokens["C-A1"],
+                "FOR",
+            )
+
 if __name__ == "__main__":
     unittest.main()
