@@ -202,6 +202,7 @@ class GovernmentExecutionSimulator:
                 item["work_item_id"],
                 employee_id,
                 actor_id="OWNER",
+                owner_secret=owner_secret,
             )
         except SimulationError as exc:
             raise GovernmentExecutionError(str(exc)) from exc
@@ -217,6 +218,10 @@ class GovernmentExecutionSimulator:
         work_status = item.get("status") if item else None
         if directive["status"] == "SUSPENDED_GOVERNMENT_DISMISSED":
             execution_status = "SUSPENDED"
+        elif directive["status"] == "PROPOSED":
+            execution_status = "AWAITING_APPROVAL"
+        elif directive["status"] in {"REJECTED"}:
+            execution_status = "NOT_EXECUTABLE"
         elif item is None:
             execution_status = "AWAITING_WORK_ITEM"
         else:
