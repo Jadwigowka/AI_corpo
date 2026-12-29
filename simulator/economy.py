@@ -1372,12 +1372,13 @@ class EconomySimulator:
                     raise EconomyError("Unsupported transaction type for a normal economy posting.")
                 if (
                     transaction.get("status") != "POSTED"
-                    or transaction.get("actor_id") != "OWNER"
                     or transaction.get("timestamp") != event["occurred_at"]
                     or transaction.get("reverses_transaction_id")
                 ):
                     raise EconomyError("Stored economy transaction metadata is invalid.")
                 if transaction.get("transaction_type") == "PAYROLL":
+                    if transaction.get("actor_id") != "OWNER":
+                        raise EconomyError("PAYROLL transactions require OWNER authorization.")
                     if len(posted_entries) != 2:
                         raise EconomyError("A payroll payment must contain exactly two journal entries.")
                     payroll_rows = []
