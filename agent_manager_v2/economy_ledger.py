@@ -42,6 +42,8 @@ TRANSACTION_TYPES = {
     "TAX",
     "LOAN_DISBURSEMENT",
     "LOAN_REPAYMENT",
+    "BANK_DEPOSIT",
+    "BANK_WITHDRAWAL",
     "DEVELOPMENT_REWARD",
     "OWNER_APPROVED_ISSUANCE",
     "PUBLIC_EXPENDITURE",
@@ -329,6 +331,117 @@ def validate_economy_ledger(files: Mapping[str, str]) -> LedgerReport:
                 )
     for transaction_id, transaction in transactions.items():
         lines = grouped.get(transaction_id, [])
+        if transaction.transaction_type in {"BANK_DEPOSIT", "BANK_WITHDRAWAL"}:
+            if transaction.actor_id != "OWNER" or len(lines) != 4:
+                raise LedgerValidationError(
+                    f"{transaction_id}: bank deposit/withdrawal requires four journal entries and actor OWNER."
+                )
+            bank_cash_debits = [
+                entry for entry in lines
+                if entry.side == "DEBIT"
+                and accounts[entry.account_id].owner_type == "BANK"
+                and accounts[entry.account_id].account_type == "ASSET"
+            ]
+            bank_cash_credits = [
+                entry for entry in lines
+                if entry.side == "CREDIT"
+                and accounts[entry.account_id].owner_type == "BANK"
+                and accounts[entry.account_id].account_type == "ASSET"
+            ]
+            bank_liability_credits = [
+                entry for entry in lines
+                if entry.side == "CREDIT"
+                and accounts[entry.account_id].owner_type == "BANK"
+                and accounts[entry.account_id].account_type == "LIABILITY"
+            ]
+            bank_liability_debits = [
+                entry for entry in lines
+                if entry.side == "DEBIT"
+                and accounts[entry.account_id].owner_type == "BANK"
+                and accounts[entry.account_id].account_type == "LIABILITY"
+            ]
+            customer_cash_credits = [
+                entry for entry in lines
+                if entry.side == "CREDIT"
+                and accounts[entry.account_id].owner_type in {"AGENT", "ORGANIZATION"}
+                and accounts[entry.account_id].account_type == "ASSET"
+            ]
+            customer_cash_debits = [
+                entry for entry in lines
+                if entry.side == "DEBIT"
+                and accounts[entry.account_id].owner_type in {"AGENT", "ORGANIZATION"}
+                and accounts[entry.account_id].account_type == "ASSET"
+            ]
+            customer_deposit_debits = [
+                entry for entry in lines
+                if entry.side == "DEBIT"
+                and accounts[entry.account_id].owner_type in {"AGENT", "ORGANIZATION"}
+                and accounts[entry.account_id].account_type == "ASSET"
+            ]
+            customer_deposit_credits = [
+                entry for entry in lines
+                if entry.side == "CREDIT"
+                and accounts[entry.account_id].owner_type in {"AGENT", "ORGANIZATION"}
+                and accounts[entry.account_id].account_type == "ASSET"
+            ]
+            if transaction.transaction_type == "BANK_DEPOSIT":
+                if (
+                    len(bank_cash_debits) != 1
+                    or len(bank_liability_credits) != 1
+                    or len(customer_cash_credits) != 1
+                    or len(customer_deposit_debits) != 1
+                ):
+                    raise LedgerValidationError(
+                        f"{transaction_id}: bank deposit must debit bank cash and customer deposit asset, then credit customer cash and bank deposit liability."
+                    )
+                entries_by_role = [
+                    bank_cash_debits[0],
+                    bank_liability_credits[0],
+                    customer_cash_credits[0],
+                    customer_deposit_debits[0],
+                ]
+            else:
+                if (
+                    len(bank_cash_credits) != 1
+                    or len(bank_liability_debits) != 1
+                    or len(customer_cash_debits) != 1
+                    or len(customer_deposit_credits) != 1
+                ):
+                    raise LedgerValidationError(
+                        f"{transaction_id}: bank withdrawal must debit customer cash and bank deposit liability, then credit bank cash and customer deposit asset."
+                    )
+                entries_by_role = [
+                    bank_cash_credits[0],
+                    bank_liability_debits[0],
+                    customer_cash_debits[0],
+                    customer_deposit_credits[0],
+                ]
+            bank_owner_ids = {
+                accounts[entry.account_id].owner_id
+                for entry in entries_by_role
+                if accounts[entry.account_id].owner_type == "BANK"
+            }
+            customer_owners = {
+                (
+                    accounts[entry.account_id].owner_type,
+                    accounts[entry.account_id].owner_id,
+                )
+                for entry in entries_by_role
+                if accounts[entry.account_id].owner_type in {"AGENT", "ORGANIZATION"}
+            }
+            if len(bank_owner_ids) != 1 or len(customer_owners) != 1:
+                raise LedgerValidationError(
+                    f"{transaction_id}: bank deposit/withdrawal entries must belong to one bank and one customer."
+                )
+            if len({entry.account_id for entry in entries_by_role}) != 4:
+                raise LedgerValidationError(
+                    f"{transaction_id}: bank deposit/withdrawal requires four distinct accounts."
+                )
+            if len({entry.amount_minor for entry in entries_by_role}) != 1:
+                raise LedgerValidationError(
+                    f"{transaction_id}: all four deposit/withdrawal entries must have the same amount."
+                )
+
         if transaction.transaction_type == "LOAN_DISBURSEMENT":
             if transaction.actor_id != "OWNER" or len(lines) != 4:
                 raise LedgerValidationError(
