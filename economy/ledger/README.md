@@ -58,6 +58,7 @@ Walidator dopuszcza następujące typy transakcji:
 - `LOAN_REPAYMENT` — spłata dzielona na kapitał i odsetki, księgowana po obu stronach banku i klienta.
 - `BANK_DEPOSIT` — wpłata klienta na powiązany rachunek depozytowy banku.
 - `BANK_WITHDRAWAL` — wypłata z powiązanego rachunku depozytowego klienta.
+- `BANK_CAPITAL_CONTRIBUTION` — wkład istniejących środków inwestora do banku, księgowany jako gotówka i equity banku oraz aktywo inwestora.
 - `PUBLIC_EXPENDITURE` — wypłata z zatwierdzonego i zarezerwowanego rachunku budżetowego `GOVERNMENT` do organizacji lub agenta.
 - `DEVELOPMENT_REWARD` — wypłata sandboxowa z istniejącego, zarezerwowanego budżetu na rachunek agenta po akceptacji zadania przez właściciela.
 - `OWNER_APPROVED_ISSUANCE` — specjalny typ emisji; wymaga poprawnych wpisów na rachunku beneficjenta i zobowiązaniu `SRT-CIRCULATION`, a w silniku sandboxa dodatkowo uprzedniego wniosku i autoryzacji właściciela.
