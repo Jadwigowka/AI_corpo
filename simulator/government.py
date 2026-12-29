@@ -152,7 +152,9 @@ class GovernmentSimulator:
                 event_sequence=event_sequence,
             )
         except LegislationError as exc:
-            raise GovernmentError(str(exc)) from exc
+            raise GovernmentError(
+                f"A ministry directive requires an ACTIVE promulgated legal basis: {exc}"
+            ) from exc
         if law["status"] != "ACTIVE":
             raise GovernmentError("A ministry directive requires an ACTIVE promulgated legal basis.")
         return law
