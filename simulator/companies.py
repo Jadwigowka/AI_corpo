@@ -2267,6 +2267,56 @@ class CompanySimulator:
         )
         return deepcopy(self._get_employee_training(training_id))
 
+    def get_employee_training_assessment(self, training_id: str) -> dict[str, Any]:
+        """Return a read-only evidence-completeness checklist, never a semantic grade."""
+        training = self._get_employee_training(training_id)
+        program = training.get("program_snapshot")
+        completed = training.get("completed_modules", {})
+        modules = []
+        required = list(program.get("modules", [])) if program else []
+        for module in required:
+            record = completed.get(module["module_id"])
+            evidence = record.get("evidence", "") if record else ""
+            modules.append({
+                "module_id": module["module_id"],
+                "title": module["title"],
+                "completed": record is not None,
+                "evidence_present": bool(evidence.strip()),
+                "evidence_characters": len(evidence),
+                "acceptance_criteria": list(module.get("acceptance_criteria", [])),
+                "criteria_count": len(module.get("acceptance_criteria", [])),
+            })
+        total = len(modules)
+        completed_count = sum(1 for module in modules if module["completed"])
+        progress = round(completed_count / total * 100) if total else None
+        final_evidence = training.get("evidence", "")
+        if total and completed_count < total:
+            readiness = "MODULES_INCOMPLETE"
+        elif training["status"] != "SUBMITTED_FOR_REVIEW":
+            readiness = "FINAL_SUBMISSION_REQUIRED"
+        else:
+            readiness = "READY_FOR_HUMAN_REVIEW"
+        return {
+            "training_id": training_id,
+            "status": training["status"],
+            "program_id": training.get("program_id"),
+            "module_count": total,
+            "completed_module_count": completed_count,
+            "module_progress_percent": progress,
+            "modules": modules,
+            "final_evidence_present": bool(final_evidence.strip()),
+            "final_evidence_characters": len(final_evidence),
+            "readiness": readiness,
+            "semantic_quality_assessed": False,
+            "review_required": True,
+            "read_only": True,
+            "assessment_note": (
+                "This report checks record completeness only. It does not verify that evidence "
+                "is correct, authentic, sufficient, or that acceptance criteria were actually met. "
+                "A human reviewer must inspect the evidence before accepting the training."
+            ),
+        }
+
     def submit_employee_training(
         self, training_id: str, employee_id: str, evidence: str,
     ) -> dict[str, Any]:
