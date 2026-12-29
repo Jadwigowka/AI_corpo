@@ -6,6 +6,7 @@ from typing import Any
 
 from .economy import EconomyError, EconomySimulator
 from .engine import SimulationEngine, parse_datetime
+from .legislation import LegislationError, LegislationSimulator
 from .parliament import ParliamentError, ParliamentSimulator
 from .store import utc_iso
 
@@ -16,6 +17,25 @@ _PORTFOLIOS = {
     "HEALTH", "INFRASTRUCTURE", "INTERIOR", "JUSTICE", "LABOUR",
     "SOCIAL_AFFAIRS", "TRANSPORT",
 }
+_PORTFOLIO_MANDATES = {
+    "AGRICULTURE": "Agricultural policy, food supply resilience and rural development.",
+    "CULTURE": "Cultural institutions, heritage and public cultural programmes.",
+    "DEFENCE": "Defence policy, civil preparedness and national resilience planning.",
+    "DIGITAL_AFFAIRS": "Digital public services, interoperability and public data standards.",
+    "ECONOMY": "Enterprise policy, market oversight and economic development.",
+    "EDUCATION": "Education policy, school systems and lifelong learning.",
+    "ENERGY": "Energy policy, security of supply and energy transition.",
+    "ENVIRONMENT": "Environmental protection, conservation and climate adaptation.",
+    "FINANCE": "Fiscal planning, public budget monitoring and treasury policy; no independent payment authority.",
+    "FOREIGN_AFFAIRS": "External relations, diplomacy and international cooperation.",
+    "HEALTH": "Public health policy, healthcare system planning and preparedness.",
+    "INFRASTRUCTURE": "Public infrastructure planning, asset standards and investment priorities.",
+    "INTERIOR": "Internal administration, civil protection and public safety coordination.",
+    "JUSTICE": "Justice policy, legal system administration and access to justice.",
+    "LABOUR": "Employment policy, labour standards and workforce development.",
+    "SOCIAL_AFFAIRS": "Social protection, inclusion and public welfare programmes.",
+    "TRANSPORT": "Transport policy, mobility systems and logistics infrastructure.",
+}
 _OWNER_EVENTS = {
     "government.cabinet_proposed",
     "government.confidence_vote_opened",
@@ -24,6 +44,8 @@ _OWNER_EVENTS = {
     "government.no_confidence_vote_opened",
     "government.no_confidence_vote_closed",
     "government.no_confidence_vote_certified",
+    "government.ministry_directive_approved",
+    "government.ministry_directive_rejected",
 }
 
 
@@ -82,6 +104,58 @@ class GovernmentSimulator:
         moment = parse_datetime(at)
         if moment < parse_datetime(parliament["term_start"]) or moment >= parse_datetime(parliament["term_end"]):
             raise GovernmentError("Parliament is outside its configured term.")
+
+    @staticmethod
+    def _long_text(value: Any, label: str, minimum: int = 12, maximum: int = 5000) -> str:
+        if not isinstance(value, str) or not minimum <= len(value.strip()) <= maximum:
+            raise GovernmentError(f"{label} must contain {minimum}–{maximum} characters.")
+        return value.strip()
+
+    @staticmethod
+    def _build_ministries(
+        government_id: str,
+        prime_minister_id: str,
+        prime_minister: dict[str, Any],
+        ministers: list[dict[str, Any]],
+    ) -> dict[str, dict[str, Any]]:
+        ministries = {
+            "PRIME_MINISTER": {
+                "ministry_id": f"MIN-{government_id}-PRIME-MINISTER",
+                "government_id": government_id,
+                "portfolio": "PRIME_MINISTER",
+                "minister_id": prime_minister_id,
+                "minister_name": prime_minister["display_name"],
+                "party_id": prime_minister["party_id"],
+                "party_name": prime_minister["party_name"],
+                "mandate": "Coordinate cabinet policy, parliamentary accountability and inter-ministerial priorities.",
+            }
+        }
+        for minister in ministers:
+            portfolio = minister["portfolio"]
+            ministries[portfolio] = {
+                "ministry_id": f"MIN-{government_id}-{portfolio}",
+                "government_id": government_id,
+                "portfolio": portfolio,
+                "minister_id": minister["member_id"],
+                "minister_name": minister["display_name"],
+                "party_id": minister["party_id"],
+                "party_name": minister["party_name"],
+                "mandate": _PORTFOLIO_MANDATES[portfolio],
+            }
+        return ministries
+
+    def _require_active_law(self, law_id: str, at: str, event_sequence: int):
+        try:
+            law = LegislationSimulator(self.engine).get_law(
+                law_id,
+                at=at,
+                event_sequence=event_sequence,
+            )
+        except LegislationError as exc:
+            raise GovernmentError(str(exc)) from exc
+        if law["status"] != "ACTIVE":
+            raise GovernmentError("A ministry directive requires an ACTIVE promulgated legal basis.")
+        return law
 
     @staticmethod
     def _cabinet(parliament: dict[str, Any], prime_minister_id: str, ministers: Any):
@@ -163,10 +237,10 @@ class GovernmentSimulator:
 
     def _load_state(self) -> dict[str, Any]:
         parliaments = self.parliament._load_state()["parliaments"]
-        state: dict[str, Any] = {"governments": {}}
+        state: dict[str, Any] = {"governments": {}, "directives": {}}
         formed_parliaments: set[str] = set()
         issued_tokens: dict[str, dict[str, str]] = {}
-        for event in self.engine.state["domain_events"]:
+        for event_sequence, event in enumerate(self.engine.state["domain_events"], start=1):
             kind, payload = event["event_type"], event["payload"]
             if kind == "politics.parliament_created":
                 source = payload.get("parliament")
@@ -213,13 +287,21 @@ class GovernmentSimulator:
                     raise GovernmentError("Stored cabinet composition is not canonical.")
                 if source.get("proposed_by") != "OWNER":
                     raise GovernmentError("A government proposal requires owner authorization.")
+                prime_minister = dict(parliament["members"][pm_id])
+                ministries = self._build_ministries(
+                    government_id,
+                    pm_id,
+                    prime_minister,
+                    ministers,
+                )
                 state["governments"][government_id] = {
                     "government_id": government_id,
                     "parliament_id": parliament_id,
                     "election_id": parliament["election_id"],
                     "prime_minister_id": pm_id,
-                    "prime_minister": dict(parliament["members"][pm_id]),
+                    "prime_minister": prime_minister,
                     "ministers": ministers,
+                    "ministries": ministries,
                     "coalition_party_ids": parties,
                     "approval_reference": _text(source.get("approval_reference"), "approval_reference"),
                     "proposed_by": "OWNER",
