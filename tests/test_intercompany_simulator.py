@@ -138,8 +138,7 @@ class IntercompanySimulatorTests(unittest.TestCase):
         buyer_warehouse = logistics.create_warehouse(
             "ACME-001", "Buyer return warehouse", "Buyer industrial area",
         )
-        logistics.initialize_stock(supplier_warehouse["warehouse_id"], self.product_id, 2)
-        logistics.initialize_stock(buyer_warehouse["warehouse_id"], self.product_id, 5)
+        logistics.initialize_stock(supplier_warehouse["warehouse_id"], self.product_id, 8)
 
         order = self.trade.create_order("ACME-001", "BETA-001", self.product_id, 5)
         self.trade.accept_order(order["order_id"])
@@ -158,7 +157,7 @@ class IntercompanySimulatorTests(unittest.TestCase):
 
         self.trade.deliver_return_shipment(return_shipment["shipment_id"])
         supplier_stock = logistics.warehouse_inventory(supplier_warehouse["warehouse_id"])["items"][0]
-        self.assertEqual(supplier_stock["quantity"], 5)
+        self.assertEqual(supplier_stock["quantity"], 6)
         self.assertEqual(
             logistics.list_movements(buyer_warehouse["warehouse_id"])[-1]["movement_type"],
             "INTERCOMPANY_RETURN_DISPATCHED",
@@ -176,7 +175,7 @@ class IntercompanySimulatorTests(unittest.TestCase):
         )
         self.assertEqual(
             replay_logistics.warehouse_inventory(supplier_warehouse["warehouse_id"])["items"][0]["quantity"],
-            5,
+            6,
         )
 
     def test_rejection_releases_supplier_stock(self):
