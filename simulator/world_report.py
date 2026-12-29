@@ -26,7 +26,9 @@ class WorldReportSimulator:
     def report(self) -> dict[str, Any]:
         status = self.engine.status()
         company = CompanySimulator(self.engine).report()
-        economy = EconomySimulator(self.engine).report()
+        economy_simulator = EconomySimulator(self.engine)
+        economy = economy_simulator.report()
+        public_budget = economy_simulator.public_budget_report()
         politics = PoliticsSimulator(self.engine).report()
         parliament = ParliamentSimulator(self.engine).report()
         government = GovernmentSimulator(self.engine).report()
@@ -68,10 +70,15 @@ class WorldReportSimulator:
                 "government_directives": government_execution["ministry_directive_count"],
                 "government_execution_work_items": government_execution["execution_work_item_count"],
                 "government_overdue_executions": government_execution["overdue_execution_count"],
+                "public_budget_accounts": public_budget["government_budget_account_count"],
+                "public_budget_available_minor": public_budget["totals"]["available_minor"],
+                "public_budget_sales_tax_collected_minor": public_budget["totals"]["sales_tax_collected_minor"],
+                "public_budget_payroll_withholding_collected_minor": public_budget["totals"]["payroll_withholding_collected_minor"],
             },
             "domains": {
                 "companies": company,
                 "economy": economy,
+                "public_budget": public_budget,
                 "politics": politics,
                 "parliament": parliament,
                 "government": government,
