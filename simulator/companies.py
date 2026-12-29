@@ -103,6 +103,7 @@ class CompanySimulator:
             elif event_type in {
                 "company.customer_order_accepted",
                 "company.customer_order_delivered",
+                "company.customer_order_settled",
                 "company.intercompany.shipment_delivered",
                 "company.transport.intercompany_shipment_arrived",
                 "company.customer_order_cancelled",
@@ -117,9 +118,12 @@ class CompanySimulator:
                             product["stock_reserved"] = product.get("stock_reserved", 0) + order["quantity"]
                     elif event_type in {
                         "company.customer_order_delivered",
+                        "company.customer_order_settled",
                         "company.intercompany.shipment_delivered",
                         "company.transport.intercompany_shipment_arrived",
                     }:
+                        if event_type == "company.customer_order_settled":
+                            order["settlement"] = deepcopy(payload["settlement"])
                         order["status"] = "DELIVERED"
                         order["delivered_at"] = event["occurred_at"]
                         if product is not None:
