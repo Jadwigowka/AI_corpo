@@ -143,3 +143,23 @@ python -m simulator --sandbox-cancel-intercompany-order ORDER_ID --reason "Powó
 ```
 
 Dostawa zmniejsza stan magazynowy dostawcy i zwiększa ewidencję przyjęć kupującego. Po wysłaniu przesyłki anulowanie jest blokowane; zwroty i wyjątki transportowe wymagają osobnego procesu. Moduł nie obsługuje cen, faktur, płatności ani SRT.
+
+
+### Zwroty międzyfirmowe — sandbox
+
+Po potwierdzeniu dostawy kupujący może zgłosić zwrot całej lub części dostawy. Dostawca jawnie akceptuje albo odrzuca zgłoszenie. Zaakceptowany zwrot przechodzi przez przygotowanie przesyłki, wysłanie i potwierdzenie odbioru przez dostawcę. Odbiór jest pojedynczym zdarzeniem: zwiększa stan magazynowy dostawcy i zmniejsza ilość netto przyjętą przez kupującego. Nie są wykonywane płatności, zwroty pieniędzy ani korekty finansowe.
+
+CLI:
+
+```bash
+python -m simulator --sandbox-list-intercompany-returns
+python -m simulator --sandbox-create-intercompany-return ORDER_ID 2 "Uszkodzone elementy"
+python -m simulator --sandbox-accept-intercompany-return RETURN_ID
+python -m simulator --sandbox-reject-intercompany-return RETURN_ID --reason "Odrzucono po inspekcji"
+python -m simulator --sandbox-create-intercompany-return-shipment RETURN_ID
+python -m simulator --sandbox-list-intercompany-return-shipments
+python -m simulator --sandbox-dispatch-intercompany-return-shipment SHIPMENT_ID
+python -m simulator --sandbox-deliver-intercompany-return-shipment SHIPMENT_ID
+```
+
+Limit zgłaszanych zwrotów uwzględnia już otwarte i zakończone zwroty, aby nie można było zwrócić większej ilości niż pierwotnie dostarczono. Operacje działają wyłącznie w izolowanym sandboxie.
