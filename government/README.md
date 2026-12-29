@@ -53,3 +53,21 @@ python -m simulator --sandbox-government GOV-001
 Silnik gospodarczy ma techniczny mechanizm rachunków `GOVERNMENT`, rezerwowania kontraktów wydatków publicznych i podpisanych wypłat po potwierdzeniu odbioru usługi. Jest to mechanika testowa w odizolowanym sandboxie — nie oznacza obsadzenia rządu, przyjęcia budżetu, aktywacji ministerstw ani uruchomienia oficjalnych operacji.
 
 Wydatki mogą być dokonywane wyłącznie z wcześniej zasilonego rachunku SRT `GOVERNMENT`. Kontrakty rezerwują kwotę przed realizacją; pobór wymaga późniejszego, osobnego potwierdzenia właściciela. Opis CLI znajduje się w `economy/README.md`.
+
+## Ministerstwa i dyrektywy — działający zakres sandboxa
+
+Po certyfikacji wotum zaufania silnik wyprowadza rejestr ministerstw z przypisanych portfolio gabinetu oraz osobny Urząd Premiera. Portfolio nie są tworzone dowolnie: minister musi być wybranym posłem przypisanym do danego stanowiska. Rejestr zawiera mandat odpowiedzialności, ale nie daje samodzielnych uprawnień finansowych.
+
+Minister może złożyć dyrektywę tylko dla swojego portfolio, używając własnego jednorazowego tokenu parlamentarnego. Wniosek musi wskazywać ustawę o statusie `ACTIVE`. Właściciel może go zatwierdzić lub odrzucić:
+
+```bash
+python -m simulator --sandbox-government-ministries GOV-001
+python -m simulator --sandbox-government-propose-ministry-directive GOV-001 FINANCE DIRECTIVE-001 'Quarterly budget review' 'Prepare the report and compare approved spending with the active public administration act.' 'Government treasury' LAW-001 FINANCE-REQUEST-001
+python -m simulator --sandbox-government-approve-ministry-directive DIRECTIVE-001 OWNER-APPROVAL-001
+python -m simulator --sandbox-government-ministry-directive DIRECTIVE-001
+python -m simulator --sandbox-government-reject-ministry-directive DIRECTIVE-002 'Reason for rejection'
+```
+
+Status `PROPOSED` oznacza oczekiwanie na decyzję właściciela, a `APPROVED_AWAITING_AGENT_ASSIGNMENT` — zatwierdzoną dyrektywę czekającą na obsadę wykonawczą. Uchylenie podstawy prawnej przed zatwierdzeniem blokuje dyrektywę. Dymisja gabinetu zawiesza jego niezamknięte dyrektywy.
+
+**Granice:** silnik nie przydziela jeszcze agentów do ministerstw, nie przekształca dyrektywy w zadanie agenta, nie wydaje poleceń wykonawczych i nie tworzy płatności. To kolejny etap integracji z rejestrem zatrudnienia i kolejką zadań. Rząd i ministerstwa działają wyłącznie w `sandbox.sqlite3`.
