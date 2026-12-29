@@ -64,6 +64,7 @@ class CompanySimulationWindow:
         company_tab = ttk.Frame(tabs, padding=8)
         performance_tab = ttk.Frame(tabs, padding=8)
         work_tab = ttk.Frame(tabs, padding=8)
+        training_tab = ttk.Frame(tabs, padding=8)
         project_tab = ttk.Frame(tabs, padding=8)
         resource_tab = ttk.Frame(tabs, padding=8)
         product_tab = ttk.Frame(tabs, padding=8)
@@ -77,6 +78,7 @@ class CompanySimulationWindow:
         tabs.add(company_tab, text="Firmy i zatrudnienie")
         tabs.add(performance_tab, text="Wydajność")
         tabs.add(work_tab, text="Zadania firmowe")
+        tabs.add(training_tab, text="Szkolenia")
         tabs.add(project_tab, text="Projekty")
         tabs.add(resource_tab, text="Zasoby")
         tabs.add(product_tab, text="Produkty i usługi")
@@ -206,6 +208,35 @@ class CompanySimulationWindow:
         self.work_tree.configure(yscrollcommand=work_scroll.set)
         self.work_tree.pack(side="left", fill="both", expand=True)
         work_scroll.pack(side="right", fill="y")
+
+        training_toolbar = ttk.Frame(training_tab)
+        training_toolbar.pack(fill="x", pady=(0, 6))
+        ttk.Button(training_toolbar, text="Nowe szkolenie", command=self.create_employee_training).pack(side="left", padx=(0, 4))
+        ttk.Button(training_toolbar, text="Rozpocznij", command=self.start_employee_training).pack(side="left", padx=4)
+        ttk.Button(training_toolbar, text="Zgłoś ukończenie", command=self.submit_employee_training).pack(side="left", padx=4)
+        ttk.Button(training_toolbar, text="Oceń wynik", command=self.review_employee_training).pack(side="left", padx=4)
+        self.training_tree = ttk.Treeview(
+            training_tab,
+            columns=("id", "organization", "employee", "skill", "level", "title", "status"),
+            show="headings",
+            height=16,
+        )
+        training_columns = {
+            "id": ("ID", 150),
+            "organization": ("Organizacja", 120),
+            "employee": ("Pracownik", 125),
+            "skill": ("Kompetencja", 140),
+            "level": ("Poziom docelowy", 100),
+            "title": ("Szkolenie", 260),
+            "status": ("Status", 150),
+        }
+        for column, (heading, width) in training_columns.items():
+            self.training_tree.heading(column, text=heading)
+            self.training_tree.column(column, width=width, minwidth=60, anchor="w")
+        training_scroll = ttk.Scrollbar(training_tab, orient="vertical", command=self.training_tree.yview)
+        self.training_tree.configure(yscrollcommand=training_scroll.set)
+        self.training_tree.pack(side="left", fill="both", expand=True)
+        training_scroll.pack(side="right", fill="y")
 
         project_toolbar = ttk.Frame(project_tab)
         project_toolbar.pack(fill="x", pady=(0, 6))
@@ -765,6 +796,23 @@ class CompanySimulationWindow:
                         row["status"],
                         row["assignee_id"] or "—",
                         row["due_at"] or "—",
+                    ),
+                )
+            for item in self.training_tree.get_children():
+                self.training_tree.delete(item)
+            for training in self.company.list_employee_trainings():
+                self.training_tree.insert(
+                    "",
+                    "end",
+                    iid=training["training_id"],
+                    values=(
+                        training["training_id"],
+                        training["organization_id"],
+                        training["employee_id"],
+                        training["skill_name"],
+                        training["target_level"],
+                        training["title"],
+                        training["status"],
                     ),
                 )
             for item in self.project_tree.get_children():
@@ -2716,6 +2764,127 @@ class CompanySimulationWindow:
             self.refresh()
         except SimulationError as exc:
             messagebox.showerror("Nie wygenerowano rekomendacji", str(exc), parent=self.window)
+
+    def _selected_employee_training_id(self) -> str | None:
+        selection = self.training_tree.selection()
+        return selection[0] if selection else None
+
+    def create_employee_training(self) -> None:
+        organization_id = simpledialog.askstring(
+            "Nowe szkolenie", "ID organizacji:", parent=self.window,
+        )
+        if not organization_id:
+            return
+        employee_id = simpledialog.askstring(
+            "Nowe szkolenie", "ID aktywnego pracownika:", parent=self.window,
+        )
+        if not employee_id:
+            return
+        skill_name = simpledialog.askstring(
+            "Nowe szkolenie", "Nazwa kompetencji:", parent=self.window,
+        )
+        if not skill_name:
+            return
+        target_level = simpledialog.askinteger(
+            "Nowe szkolenie", "Docelowy poziom kompetencji (1–5):",
+            minvalue=1, maxvalue=5, parent=self.window,
+        )
+        if target_level is None:
+            return
+        title = simpledialog.askstring(
+            "Nowe szkolenie", "Nazwa szkolenia:", parent=self.window,
+        )
+        if not title:
+            return
+        try:
+            training = self.company.create_employee_training(
+                organization_id.strip(), employee_id.strip(), skill_name.strip(),
+                target_level, title.strip(),
+            )
+            self.refresh()
+            messagebox.showinfo(
+                "Szkolenie utworzone",
+                f'Szkolenie {training["training_id"]} zapisano jako PLANNED. '
+                "Nie uruchomiono agenta ani kursu.",
+                parent=self.window,
+            )
+        except SimulationError as exc:
+            messagebox.showerror("Nie utworzono szkolenia", str(exc), parent=self.window)
+
+    def start_employee_training(self) -> None:
+        training_id = self._selected_employee_training_id()
+        if not training_id:
+            messagebox.showwarning("Wybór szkolenia", "Najpierw wybierz szkolenie.", parent=self.window)
+            return
+        try:
+            self.company.start_employee_training(training_id)
+            self.refresh()
+        except SimulationError as exc:
+            messagebox.showerror("Nie rozpoczęto szkolenia", str(exc), parent=self.window)
+
+    def submit_employee_training(self) -> None:
+        training_id = self._selected_employee_training_id()
+        if not training_id:
+            messagebox.showwarning("Wybór szkolenia", "Najpierw wybierz szkolenie.", parent=self.window)
+            return
+        training = self.company._get_employee_training(training_id)
+        evidence = simpledialog.askstring(
+            "Zgłoszenie ukończenia",
+            "Opisz wykonane ćwiczenia i dowody osiągnięcia poziomu (8–1000 znaków):",
+            parent=self.window,
+        )
+        if evidence is None:
+            return
+        try:
+            self.company.submit_employee_training(
+                training_id, training["employee_id"], evidence,
+            )
+            self.refresh()
+        except SimulationError as exc:
+            messagebox.showerror("Nie zgłoszono ukończenia", str(exc), parent=self.window)
+
+    def review_employee_training(self) -> None:
+        training_id = self._selected_employee_training_id()
+        if not training_id:
+            messagebox.showwarning("Wybór szkolenia", "Najpierw wybierz szkolenie.", parent=self.window)
+            return
+        decision = simpledialog.askstring(
+            "Ocena szkolenia", "Wpisz ACCEPTED albo REJECTED:",
+            parent=self.window,
+        )
+        if not decision:
+            return
+        decision = decision.strip().upper()
+        if decision not in {"ACCEPTED", "REJECTED"}:
+            messagebox.showerror(
+                "Nieprawidłowa decyzja", "Dozwolone decyzje: ACCEPTED lub REJECTED.",
+                parent=self.window,
+            )
+            return
+        if decision == "ACCEPTED" and not messagebox.askyesno(
+            "Potwierdź akceptację",
+            "Akceptacja podniesie poziom kompetencji i oznaczy ją jako zweryfikowaną. Kontynuować?",
+            parent=self.window,
+        ):
+            return
+        feedback = simpledialog.askstring(
+            "Ocena szkolenia", "Uwagi recenzenta (opcjonalnie):",
+            parent=self.window,
+        )
+        if feedback is None:
+            return
+        try:
+            self.company.review_employee_training(
+                training_id, decision, reviewer_id="OWNER", feedback=feedback,
+            )
+            self.refresh()
+            messagebox.showinfo(
+                "Ocena zapisana",
+                f"Wynik szkolenia: {decision}.",
+                parent=self.window,
+            )
+        except SimulationError as exc:
+            messagebox.showerror("Nie oceniono szkolenia", str(exc), parent=self.window)
 
     def assign_work_item(self) -> None:
         work_item_id = self._selected_work_item_id()
