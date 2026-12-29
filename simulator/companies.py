@@ -2423,7 +2423,7 @@ class CompanySimulator:
                 accepted_task_ids.add(work_item_id)
                 due_at = due_dates.get(work_item_id)
                 if due_at:
-                    accepted_with_deadline += 1
+                    deadline_task_ids.add(work_item_id)
                     if occurred_at <= parse_datetime(due_at):
                         on_time_task_ids.add(work_item_id)
                     else:
@@ -2439,8 +2439,8 @@ class CompanySimulator:
             if decision_count else None
         )
         on_time_rate = (
-            round(len(on_time_task_ids) * 100 / accepted_with_deadline, 1)
-            if accepted_with_deadline else None
+            round(len(on_time_task_ids) * 100 / len(deadline_task_ids), 1)
+            if deadline_task_ids else None
         )
 
         previous_levels: dict[str, tuple[int, str]] = {}
