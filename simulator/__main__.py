@@ -38,6 +38,7 @@ def main() -> int:
     modes.add_argument("--sandbox-training-program-catalog", nargs="?", const="", metavar="SKILL", help="List read-only training programmes, optionally filtered by skill")
     modes.add_argument("--sandbox-create-employee-training", nargs=5, metavar=("ORG_ID", "EMPLOYEE_ID", "SKILL", "TARGET_LEVEL", "TITLE"), help="Create a planned employee training record")
     modes.add_argument("--sandbox-start-employee-training", metavar="TRAINING_ID", help="Start a planned employee training")
+    modes.add_argument("--sandbox-complete-employee-training-module", nargs=4, metavar=("TRAINING_ID", "EMPLOYEE_ID", "MODULE_ID", "EVIDENCE"), help="Record evidence for one training module")
     modes.add_argument("--sandbox-submit-employee-training", nargs=3, metavar=("TRAINING_ID", "EMPLOYEE_ID", "EVIDENCE"), help="Submit completed training evidence for review")
     modes.add_argument("--sandbox-review-employee-training", nargs=2, metavar=("TRAINING_ID", "DECISION"), help="Review employee training: ACCEPTED or REJECTED")
     modes.add_argument("--sandbox-list-performance-reviews", action="store_true", help="List sandbox employee performance reviews")
@@ -174,6 +175,7 @@ def main() -> int:
         or args.sandbox_training_program_catalog is not None
         or args.sandbox_create_employee_training is not None
         or args.sandbox_start_employee_training is not None
+        or args.sandbox_complete_employee_training_module is not None
         or args.sandbox_submit_employee_training is not None
         or args.sandbox_review_employee_training is not None
         or args.sandbox_list_performance_reviews
@@ -318,6 +320,11 @@ def main() -> int:
                 )
             elif args.sandbox_start_employee_training is not None:
                 result = company.start_employee_training(args.sandbox_start_employee_training)
+            elif args.sandbox_complete_employee_training_module is not None:
+                training_id, employee_id, module_id, evidence = args.sandbox_complete_employee_training_module
+                result = company.complete_employee_training_module(
+                    training_id, employee_id, module_id, evidence,
+                )
             elif args.sandbox_submit_employee_training is not None:
                 training_id, employee_id, evidence = args.sandbox_submit_employee_training
                 result = company.submit_employee_training(training_id, employee_id, evidence)
