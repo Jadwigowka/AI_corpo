@@ -431,16 +431,16 @@ class TransportSimulator:
                 and warehouse["status"] == "ACTIVE"
             ]
             destination_warehouse_id = buyer_warehouses[0]["warehouse_id"] if buyer_warehouses else None
+            received_quantity = item["quantity"] - item["lost_quantity"]
+            saleable_quantity = received_quantity - item["damaged_quantity"]
             if destination_warehouse_id:
                 warehouse_state = logistics._state()
                 warehouse = logistics._warehouse(destination_warehouse_id)
                 capacity = warehouse.get("capacity_units")
                 if capacity is not None and logistics._warehouse_occupancy(
                     warehouse_state, destination_warehouse_id
-                ) + order["quantity"] > capacity:
+                ) + received_quantity > capacity:
                     raise SimulationError("Buyer warehouse capacity would be exceeded; delivery was blocked.")
-            received_quantity = item["quantity"] - item["lost_quantity"]
-            saleable_quantity = received_quantity - item["damaged_quantity"]
             event_type = "company.transport.intercompany_shipment_arrived"
             payload = {
                 "shipment_id": shipment_id, "trade_shipment_id": linked["shipment_id"],
@@ -474,16 +474,16 @@ class TransportSimulator:
                 and warehouse["status"] == "ACTIVE"
             ]
             destination_warehouse_id = supplier_warehouses[0]["warehouse_id"] if supplier_warehouses else None
+            received_quantity = item["quantity"] - item["lost_quantity"]
+            saleable_quantity = received_quantity - item["damaged_quantity"]
             if destination_warehouse_id:
                 warehouse_state = logistics._state()
                 warehouse = logistics._warehouse(destination_warehouse_id)
                 capacity = warehouse.get("capacity_units")
                 if capacity is not None and logistics._warehouse_occupancy(
                     warehouse_state, destination_warehouse_id
-                ) + returned["quantity"] > capacity:
+                ) + received_quantity > capacity:
                     raise SimulationError("Supplier warehouse capacity would be exceeded; return receipt was blocked.")
-            received_quantity = item["quantity"] - item["lost_quantity"]
-            saleable_quantity = received_quantity - item["damaged_quantity"]
             event_type = "company.transport.intercompany_return_arrived"
             payload = {
                 "shipment_id": shipment_id, "trade_return_shipment_id": linked["shipment_id"],
