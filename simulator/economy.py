@@ -540,6 +540,7 @@ class EconomySimulator:
                 self._require_active_tax_law(
                     legal_basis_law_id,
                     event["occurred_at"],
+                    event_sequence,
                 )
                 sales_tax_policies[policy_id] = {
                     "policy_id": policy_id,
@@ -1967,6 +1968,7 @@ class EconomySimulator:
                 self._require_active_tax_law(
                     policy["legal_basis_law_id"],
                     sale["settled_at"],
+                    sale["event_sequence"],
                 )
             except EconomyError:
                 policy = None
@@ -3452,6 +3454,7 @@ class EconomySimulator:
         self,
         legal_basis_law_id: str,
         at: str,
+        event_sequence: int | None = None,
     ) -> dict[str, Any]:
         legal_basis_law_id = _require_identifier(
             legal_basis_law_id, "legal_basis_law_id"
@@ -3462,6 +3465,7 @@ class EconomySimulator:
             law = LegislationSimulator(self.engine).get_law(
                 legal_basis_law_id,
                 at=at,
+                event_sequence=event_sequence,
             )
         except LegislationError as exc:
             raise EconomyError(
@@ -3498,6 +3502,7 @@ class EconomySimulator:
         legal_basis = self._require_active_tax_law(
             legal_basis_law_id,
             utc_iso(self.engine.simulation_time),
+            self.engine.state["sequence"] + 1,
         )
         if policy_id in self._sales_tax_policies:
             raise EconomyError(f"Sales tax policy already exists: {policy_id}")
