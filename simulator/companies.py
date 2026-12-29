@@ -39,6 +39,7 @@ class CompanySimulator:
             "resource_movements": [],
             "work_items": {},
             "employee_skill_profiles": {},
+            "employee_trainings": {},
             "daily_cycles": [],
         }
         for event in self.engine.state["domain_events"]:
@@ -310,6 +311,38 @@ class CompanySimulator:
                 profile = deepcopy(payload["profile"])
                 key = f'{profile["organization_id"]}:{profile["employee_id"]}'
                 state["employee_skill_profiles"][key] = profile
+            elif event_type == "company.employee_training_created":
+                training = deepcopy(payload["training"])
+                state["employee_trainings"][training["training_id"]] = training
+            elif event_type in {
+                "company.employee_training_started",
+                "company.employee_training_submitted",
+                "company.employee_training_reviewed",
+            }:
+                training = state["employee_trainings"].get(payload["training_id"])
+                if training is not None:
+                    if event_type == "company.employee_training_started":
+                        training["status"] = "IN_PROGRESS"
+                        training["started_at"] = event["occurred_at"]
+                    elif event_type == "company.employee_training_submitted":
+                        training["status"] = "SUBMITTED_FOR_REVIEW"
+                        training["evidence"] = payload["evidence"]
+                        training["submitted_at"] = event["occurred_at"]
+                    else:
+                        training["status"] = payload["decision"]
+                        training["reviewer_id"] = payload["reviewer_id"]
+                        training["review_feedback"] = payload.get("feedback", "")
+                        training["reviewed_at"] = event["occurred_at"]
+                        profile = payload.get("skill_profile")
+                        if profile is not None:
+                            key = f'{profile["organization_id"]}:{profile["employee_id"]}'
+                            state["employee_skill_profiles"][key] = deepcopy(profile)
+                    training["updated_at"] = event["occurred_at"]
+                    training.setdefault("history", []).append({
+                        "status": training["status"],
+                        "at": event["occurred_at"],
+                        "actor_id": payload.get("actor_id", payload.get("reviewer_id", "SYSTEM")),
+                    })
             elif event_type == "company.work_item_required_skills_set":
                 item = state["work_items"].get(payload["work_item_id"])
                 if item is not None:
@@ -1507,6 +1540,216 @@ class CompanySimulator:
         return sorted(
             results, key=lambda profile: (profile["organization_id"], profile["employee_id"]),
         )
+
+    def _get_employee_training(self, training_id: str) -> dict[str, Any]:
+        training = self._project_work_state()["employee_trainings"].get(training_id)
+        if training is None:
+            raise SimulationError(f"Unknown employee training: {training_id}")
+        return training
+
+    def _validate_training_employee(self, organization_id: str, employee_id: str) -> None:
+        self._organization(organization_id)
+        employment = self.engine.state["entities"].get(
+            f"employment-{organization_id}-{employee_id}"
+        )
+        if employment is None or employment.get("entity_type") != "employment":
+            raise SimulationError(f"Unknown employee: {employee_id} in {organization_id}.")
+        if employment["attributes"].get("employment_status") != "active_working_assignment":
+            raise SimulationError("Training is available only for active employees.")
+        person = self.engine.state["entities"].get(f"agent-{employee_id}")
+        if person is None or person.get("entity_type") != "person":
+            raise SimulationError("A Society person record is required for employee training.")
+
+    def create_employee_training(
+        self,
+        organization_id: str,
+        employee_id: str,
+        skill_name: str,
+        target_level: int,
+        title: str,
+        *,
+        created_by: str = "OWNER",
+    ) -> dict[str, Any]:
+        self._validate_training_employee(organization_id, employee_id)
+        if not isinstance(skill_name, str) or not 2 <= len(skill_name.strip()) <= 80:
+            raise SimulationError("Training skill names must contain 2–80 characters.")
+        if type(target_level) is not int or not 1 <= target_level <= 5:
+            raise SimulationError("Training target level must be an integer from 1 to 5.")
+        if not isinstance(title, str) or not 4 <= len(title.strip()) <= 120:
+            raise SimulationError("Training title must contain 4–120 characters.")
+        if not isinstance(created_by, str) or not created_by.strip():
+            raise SimulationError("created_by must be a non-empty actor ID.")
+
+        key = self._normalize_skill_key(skill_name.strip())
+        profile = self.get_employee_skill_profile(organization_id, employee_id) or {"skills": []}
+        current_skill = next(
+            (skill for skill in profile["skills"] if skill["key"] == key), None,
+        )
+        current_level = current_skill["level"] if current_skill else 0
+        if target_level <= current_level:
+            raise SimulationError("Training must target a level higher than the employee's current level.")
+
+        active_training = next((
+            training for training in self.list_employee_trainings(organization_id, employee_id)
+            if training["skill_key"] == key
+            and training["status"] in {"PLANNED", "IN_PROGRESS", "SUBMITTED_FOR_REVIEW"}
+        ), None)
+        if active_training is not None:
+            raise SimulationError("An active training for this employee and skill already exists.")
+
+        now = utc_iso(self.engine.simulation_time)
+        training_id = f"training-{uuid.uuid4().hex[:16]}"
+        training = {
+            "training_id": training_id,
+            "organization_id": organization_id,
+            "employee_id": employee_id,
+            "skill_name": skill_name.strip(),
+            "skill_key": key,
+            "current_level_at_creation": current_level,
+            "target_level": target_level,
+            "title": title.strip(),
+            "status": "PLANNED",
+            "evidence": "",
+            "created_by": created_by.strip(),
+            "created_at": now,
+            "updated_at": now,
+            "history": [{"status": "PLANNED", "at": now, "actor_id": created_by.strip()}],
+        }
+        self.engine.record_domain_event(
+            "company.employee_training_created", {"training": training},
+        )
+        return deepcopy(self._get_employee_training(training_id))
+
+    def list_employee_trainings(
+        self,
+        organization_id: str | None = None,
+        employee_id: str | None = None,
+        status: str | None = None,
+    ) -> list[dict[str, Any]]:
+        trainings = self._project_work_state()["employee_trainings"].values()
+        results = [
+            deepcopy(training) for training in trainings
+            if (organization_id is None or training["organization_id"] == organization_id)
+            and (employee_id is None or training["employee_id"] == employee_id)
+            and (status is None or training["status"] == status.upper())
+        ]
+        return sorted(
+            results, key=lambda training: (training["created_at"], training["training_id"]),
+        )
+
+    def start_employee_training(
+        self, training_id: str, *, actor_id: str = "OWNER",
+    ) -> dict[str, Any]:
+        training = self._get_employee_training(training_id)
+        if training["status"] != "PLANNED":
+            raise SimulationError("Only planned employee training can be started.")
+        self._validate_training_employee(training["organization_id"], training["employee_id"])
+        self.engine.record_domain_event(
+            "company.employee_training_started",
+            {"training_id": training_id, "actor_id": actor_id},
+        )
+        return deepcopy(self._get_employee_training(training_id))
+
+    def submit_employee_training(
+        self, training_id: str, employee_id: str, evidence: str,
+    ) -> dict[str, Any]:
+        training = self._get_employee_training(training_id)
+        if training["status"] != "IN_PROGRESS":
+            raise SimulationError("Only in-progress employee training can be submitted.")
+        if employee_id != training["employee_id"]:
+            raise SimulationError("Only the employee assigned to this training may submit it.")
+        if not isinstance(evidence, str) or not 8 <= len(evidence.strip()) <= 1000:
+            raise SimulationError("Training evidence must contain 8–1000 characters.")
+        self.engine.record_domain_event(
+            "company.employee_training_submitted",
+            {
+                "training_id": training_id,
+                "employee_id": employee_id,
+                "evidence": evidence.strip(),
+            },
+        )
+        return deepcopy(self._get_employee_training(training_id))
+
+    def review_employee_training(
+        self,
+        training_id: str,
+        decision: str,
+        *,
+        reviewer_id: str = "OWNER",
+        feedback: str = "",
+    ) -> dict[str, Any]:
+        training = self._get_employee_training(training_id)
+        decision = str(decision).upper()
+        if training["status"] != "SUBMITTED_FOR_REVIEW":
+            raise SimulationError("Only submitted employee training can be reviewed.")
+        if decision not in {"ACCEPTED", "REJECTED"}:
+            raise SimulationError("Training review decision must be ACCEPTED or REJECTED.")
+        if not isinstance(reviewer_id, str) or not reviewer_id.strip():
+            raise SimulationError("A reviewer ID is required.")
+        if reviewer_id.strip() == training["employee_id"]:
+            raise SimulationError("The employee cannot approve their own training.")
+        if not isinstance(feedback, str) or len(feedback.strip()) > 1000:
+            raise SimulationError("Training review feedback must be text of at most 1000 characters.")
+
+        payload: dict[str, Any] = {
+            "training_id": training_id,
+            "decision": decision,
+            "reviewer_id": reviewer_id.strip(),
+            "feedback": feedback.strip(),
+        }
+        if decision == "ACCEPTED":
+            self._validate_training_employee(training["organization_id"], training["employee_id"])
+            profile = self.get_employee_skill_profile(
+                training["organization_id"], training["employee_id"],
+            ) or {
+                "organization_id": training["organization_id"],
+                "employee_id": training["employee_id"],
+                "skills": [],
+            }
+            skills = deepcopy(profile["skills"])
+            existing_index = next(
+                (index for index, skill in enumerate(skills)
+                 if skill["key"] == training["skill_key"]),
+                None,
+            )
+            previous_level = (
+                skills[existing_index]["level"] if existing_index is not None else 0
+            )
+            if training["target_level"] <= previous_level:
+                raise SimulationError(
+                    "The training target is no longer above the employee's current skill level."
+                )
+            history = (
+                list(skills[existing_index].get("training_history", []))
+                if existing_index is not None else []
+            )
+            history.append(training_id)
+            skills[existing_index] = {
+                "name": training["skill_name"],
+                "key": training["skill_key"],
+                "level": training["target_level"],
+                "verified": True,
+                "evidence": f'Approved training "{training["title"]}": {training["evidence"]}'[:1000],
+                "source_training_id": training_id,
+                "training_history": history,
+            }
+            now = utc_iso(self.engine.simulation_time)
+            payload["skill_profile"] = {
+                "organization_id": training["organization_id"],
+                "employee_id": training["employee_id"],
+                "skills": skills,
+                "updated_at": now,
+                "updated_by": reviewer_id.strip(),
+            }
+        self.engine.record_domain_event("company.employee_training_reviewed", payload)
+        return {
+            "training": deepcopy(self._get_employee_training(training_id)),
+            "skill_profile": (
+                self.get_employee_skill_profile(
+                    training["organization_id"], training["employee_id"],
+                ) if decision == "ACCEPTED" else None
+            ),
+        }
 
     def set_work_item_required_skills(
         self,
