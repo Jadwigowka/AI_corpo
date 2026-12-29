@@ -224,8 +224,10 @@ class IntercompanySimulator:
         shipment = self._get_shipment(shipment_id)
         if shipment["status"] != "PREPARING":
             raise SimulationError("Only shipments being prepared can be dispatched.")
+        order = self._get_order(shipment["order_id"])
         self.engine.record_domain_event("company.intercompany.shipment_dispatched", {
             "shipment_id": shipment_id, "status": "IN_TRANSIT",
+            "supplier_order_id": order["supplier_order_id"],
             "actor_id": actor_id, "note": note.strip(),
         })
         return self._get_shipment(shipment_id)
@@ -243,6 +245,22 @@ class IntercompanySimulator:
             raise SimulationError("The supplier order is no longer accepted.")
         if product.get("stock_reserved", 0) < order["quantity"] or product.get("stock_quantity", 0) < order["quantity"]:
             raise SimulationError("Reserved finished stock is inconsistent; delivery was blocked.")
+        from .logistics import LogisticsSimulator
+        logistics = LogisticsSimulator(self.engine)
+        buyer_warehouses = [
+            warehouse for warehouse in logistics._state()["warehouses"].values()
+            if warehouse["organization_id"] == order["buyer_organization_id"]
+            and warehouse["status"] == "ACTIVE"
+        ]
+        destination_warehouse_id = buyer_warehouses[0]["warehouse_id"] if buyer_warehouses else None
+        if destination_warehouse_id:
+            warehouse_state = logistics._state()
+            warehouse = logistics._warehouse(destination_warehouse_id)
+            capacity = warehouse.get("capacity_units")
+            if capacity is not None and logistics._warehouse_occupancy(
+                warehouse_state, destination_warehouse_id
+            ) + order["quantity"] > capacity:
+                raise SimulationError("Buyer warehouse capacity would be exceeded; delivery was blocked.")
         self.engine.record_domain_event("company.intercompany.shipment_delivered", {
             "shipment_id": shipment_id,
             "status": "DELIVERED",
@@ -254,6 +272,7 @@ class IntercompanySimulator:
             "product_id": order["product_id"],
             "product_name": order["product_name"],
             "quantity": order["quantity"],
+            "destination_warehouse_id": destination_warehouse_id,
         })
         return self._get_shipment(shipment_id)
 
