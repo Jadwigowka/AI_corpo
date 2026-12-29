@@ -3083,7 +3083,11 @@ class CompanySimulationWindow:
         scrollbar.pack(side="right", fill="y")
         recommendations = {}
         for index, item in enumerate(report["recommendations"]):
-            action_label = "Utwórz szkolenie" if item["action"] == "PROPOSE_TRAINING" else "Zweryfikuj dowody"
+            action_label = {
+                "PROPOSE_TRAINING": "Utwórz szkolenie",
+                "VERIFY_EXISTING_SKILL": "Zweryfikuj dowody",
+                "TRAINING_ALREADY_ACTIVE": "Szkolenie aktywne",
+            }.get(item["action"], item["action"])
             tree.insert("", "end", iid=str(index), values=(
                 action_label,
                 f'{item["display_name"]} ({item["employee_id"]})',
@@ -3115,6 +3119,14 @@ class CompanySimulationWindow:
                 messagebox.showwarning("Wybór propozycji", "Najpierw zaznacz propozycję.", parent=dialog)
                 return
             item = recommendations[selected[0]]
+            if item["action"] == "TRAINING_ALREADY_ACTIVE":
+                messagebox.showinfo(
+                    "Szkolenie już istnieje",
+                    f'Aktywne szkolenie {item["active_training_id"]} ma status '
+                    f'{item["active_training_status"]}. Nie twórz duplikatu.',
+                    parent=dialog,
+                )
+                return
             if item["action"] != "PROPOSE_TRAINING":
                 messagebox.showinfo(
                     "Wymagana weryfikacja",
