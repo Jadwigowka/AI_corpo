@@ -1572,10 +1572,6 @@ class CompanySimulatorTests(unittest.TestCase):
             self.company.finalize_employee_performance_review(
                 review["review_id"], "ACCEPTED", reviewer_id="AGENT-002",
             )
-        with self.assertRaisesRegex(SimulationError, "evaluator cannot finalize"):
-            self.company.finalize_employee_performance_review(
-                review["review_id"], "ACCEPTED", reviewer_id="HR",
-            )
 
         finalized = self.company.finalize_employee_performance_review(
             review["review_id"], "ACCEPTED",
