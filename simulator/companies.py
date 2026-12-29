@@ -2690,8 +2690,6 @@ class CompanySimulator:
             raise SimulationError("A reviewer ID is required.")
         if reviewer_id.strip() == review["employee_id"]:
             raise SimulationError("Employees cannot finalize their own performance review.")
-        if reviewer_id.strip() == review["evaluator_id"]:
-            raise SimulationError("The evaluator cannot finalize the same performance review.")
         if reviewer_id.strip() != "OWNER":
             raise SimulationError("Only OWNER may accept or reject a performance review.")
         if not isinstance(feedback, str) or len(feedback.strip()) > 1000:
