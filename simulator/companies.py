@@ -3003,7 +3003,23 @@ class CompanySimulator:
         for employee in report["by_employee"]:
             for gap in employee["skill_gaps"]:
                 status = gap["status"]
-                if status == "UNVERIFIED":
+                skill_key = self._normalize_skill_key(gap["skill"])
+                active_training = next((
+                    training for training in self.list_employee_trainings(
+                        employee["organization_id"], employee["employee_id"],
+                    )
+                    if training["skill_key"] == skill_key
+                    and training["status"] in {"PLANNED", "IN_PROGRESS", "SUBMITTED_FOR_REVIEW"}
+                ), None)
+                if active_training is not None:
+                    action = "TRAINING_ALREADY_ACTIVE"
+                    target_level = active_training["target_level"]
+                    title = active_training["title"]
+                    rationale = (
+                        f'Istnieje już aktywne szkolenie {active_training["training_id"]} '
+                        f'o statusie {active_training["status"]}; nie twórz duplikatu.'
+                    )
+                elif status == "UNVERIFIED":
                     action = "VERIFY_EXISTING_SKILL"
                     target_level = gap.get("current_level")
                     title = f'Weryfikacja kompetencji: {gap["skill"]}'
@@ -3031,8 +3047,10 @@ class CompanySimulator:
                     "required_level": gap["required_level"],
                     "suggested_target_level": target_level,
                     "suggested_title": title,
+                    "active_training_id": active_training["training_id"] if active_training else None,
+                    "active_training_status": active_training["status"] if active_training else None,
                     "rationale": rationale,
-                    "requires_operator_approval": True,
+                    "requires_operator_approval": action != "TRAINING_ALREADY_ACTIVE",
                 })
         recommendations.sort(key=lambda row: (
             row["organization_id"], row["department"], row["employee_id"],
@@ -3047,6 +3065,9 @@ class CompanySimulator:
             ),
             "verification_proposals": sum(
                 row["action"] == "VERIFY_EXISTING_SKILL" for row in recommendations
+            ),
+            "already_training": sum(
+                row["action"] == "TRAINING_ALREADY_ACTIVE" for row in recommendations
             ),
             "interpretation_note": (
                 "Suggestions are read-only. No training record is created and no employee profile, "
