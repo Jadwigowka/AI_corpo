@@ -1347,10 +1347,12 @@ class EconomySimulator:
                     "budget_account_id": budget_id,
                     "reserved_minor": amount,
                     "reserved_srt": _format_srt(amount),
+                    "development_reward_reserved_minor": self._development_reward_reserved.get(budget_id, 0),
+                    "public_expenditure_reserved_minor": self._public_expenditure_reserved.get(budget_id, 0),
                     "balance_minor": ledger.balances_minor.get(budget_id, 0),
                     "available_minor": ledger.balances_minor.get(budget_id, 0) - amount,
                 }
-                for budget_id, amount in sorted(self._development_reward_reserved.items())
+                for budget_id, amount in sorted(self._reserved_funds_by_account.items())
             ],
             "development_reward_contracts": [
                 {
@@ -1359,6 +1361,23 @@ class EconomySimulator:
                 }
                 for contract in self._development_reward_contracts.values()
             ],
+            "public_expenditure_contracts": [
+                {
+                    **contract,
+                    "amount_srt": _format_srt(contract["amount_minor"]),
+                }
+                for contract in self._public_expenditure_contracts.values()
+            ],
+            "public_expenditure_committed_minor": sum(
+                contract["amount_minor"]
+                for contract in self._public_expenditure_contracts.values()
+                if contract["status"] == "APPROVED"
+            ),
+            "public_expenditure_paid_minor": sum(
+                contract["amount_minor"]
+                for contract in self._public_expenditure_contracts.values()
+                if contract["status"] == "PAID"
+            ),
             "product_prices": [
                 {
                     **price,
@@ -1552,7 +1571,7 @@ class EconomySimulator:
             raise EconomyError("Internal transfers require two asset accounts.")
         if actor_id not in {source["owner_id"], "OWNER"}:
             raise EconomyError("Only the source account owner or sandbox owner may transfer these funds.")
-        reserved_minor = self._development_reward_reserved.get(source_account_id, 0)
+        reserved_minor = self._reserved_funds_by_account.get(source_account_id, 0)
         available_minor = ledger.balances_minor.get(source_account_id, 0) - reserved_minor
         if amount_minor > available_minor:
             raise EconomyError(
@@ -1948,7 +1967,7 @@ class EconomySimulator:
         ):
             raise EconomyError("SYSTEM reward funding must use the designated development budget or treasury account.")
 
-        reserved_minor = self._development_reward_reserved.get(budget_account_id, 0)
+        reserved_minor = self._reserved_funds_by_account.get(budget_account_id, 0)
         balance_minor = ledger.balances_minor.get(budget_account_id, 0)
         available_minor = balance_minor - reserved_minor
         if amount_minor > available_minor:
@@ -2038,7 +2057,7 @@ class EconomySimulator:
             raise EconomyError("Owner acceptance event for the contracted work item is missing.")
 
         budget_balance = ledger.balances_minor.get(contract["budget_account_id"], 0)
-        reserved_minor = self._development_reward_reserved.get(contract["budget_account_id"], 0)
+        reserved_minor = self._reserved_funds_by_account.get(contract["budget_account_id"], 0)
         if budget_balance < reserved_minor:
             if work_item_id not in self._development_reward_waiting:
                 self.engine.record_domain_event(
@@ -2350,7 +2369,7 @@ class EconomySimulator:
         ):
             raise EconomyError("Customer seller account is not an active asset account owned by the seller organization.")
 
-        reserved_minor = self._development_reward_reserved.get(buyer_account_id, 0)
+        reserved_minor = self._reserved_funds_by_account.get(buyer_account_id, 0)
         buyer_balance = ledger.balances_minor.get(buyer_account_id, 0)
         available_minor = buyer_balance - reserved_minor
         if total_price_minor > available_minor:
@@ -2603,7 +2622,7 @@ class EconomySimulator:
             raise EconomyError("Sales tax destination must be an ACTIVE GOVERNMENT SRT asset account.")
 
         amount_minor = assessment["amount_minor"]
-        reserved_minor = self._development_reward_reserved.get(
+        reserved_minor = self._reserved_funds_by_account.get(
             assessment["seller_account_id"], 0
         )
         seller_balance = ledger.balances_minor.get(assessment["seller_account_id"], 0)
