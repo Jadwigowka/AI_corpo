@@ -8,6 +8,7 @@ from typing import Any
 
 from .engine import SimulationEngine, SimulationError, parse_datetime
 from .store import utc_iso
+from .training_catalog import get_training_program, list_training_programs
 
 
 WORK_ITEM_PRIORITIES = {"LOW", "NORMAL", "HIGH", "URGENT"}
@@ -2994,6 +2995,19 @@ class CompanySimulator:
             "read_only": True,
         }
 
+    def get_training_program_catalog(self, skill_name: str | None = None) -> dict[str, Any]:
+        """Return read-only training curricula with exercises and acceptance criteria."""
+        programs = list_training_programs(skill_name)
+        return {
+            "programs": programs,
+            "program_count": len(programs),
+            "read_only": True,
+            "interpretation_note": (
+                "Catalogue entries are templates only. Listing them does not create, start, "
+                "assign or complete training and does not change employee profiles."
+            ),
+        }
+
     def get_skill_training_recommendations(
         self, organization_id: str | None = None,
     ) -> dict[str, Any]:
@@ -3035,7 +3049,9 @@ class CompanySimulator:
                         "Wymaganie otwartych zadań nie jest spełnione przez zweryfikowany profil. "
                         "Proponowany poziom docelowy odpowiada najwyższemu wymaganiu w dziale."
                     )
+                matched_programs = list_training_programs(gap["skill"])
                 recommendations.append({
+                    "training_program": matched_programs[0] if matched_programs else None,
                     "organization_id": employee["organization_id"],
                     "department": employee["department"],
                     "employee_id": employee["employee_id"],
