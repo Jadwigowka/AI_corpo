@@ -1,0 +1,60 @@
+from __future__ import annotations
+
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+from simulator.engine import SimulationEngine, SimulationError
+from simulator.world_report import WorldReportSimulator
+
+
+class WorldReportSimulatorTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.root = Path(self.temp.name)
+        (self.root / "core").mkdir()
+        (self.root / "core/WORLD_CONFIG.json").write_text(json.dumps({
+            "world_id": "AI-SOCIETY-WORLD-REPORT-TEST",
+            "name": "World Report Test",
+            "runtime_status": "STOPPED",
+            "simulation_time": "2026-01-01T00:00:00Z",
+        }), encoding="utf-8")
+        self.engine = SimulationEngine(
+            self.root,
+            self.root / "sandbox/world-report.sqlite3",
+            sandbox=True,
+        )
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def test_report_combines_all_simulation_domains_without_mutation(self):
+        before = self.engine.status()
+        report = WorldReportSimulator(self.engine).report()
+        after = self.engine.status()
+
+        self.assertEqual(report["mode"], "SANDBOX")
+        self.assertFalse(report["official_world_modified"])
+        self.assertEqual(
+            set(report["domains"]),
+            {"companies", "economy", "politics", "parliament", "government", "legislation"},
+        )
+        self.assertEqual(report["summary"]["organizations"], 0)
+        self.assertEqual(report["summary"]["economy_accounts"], 0)
+        self.assertEqual(report["summary"]["political_parties"], 0)
+        self.assertEqual(before["sequence"], after["sequence"])
+        self.assertEqual(before["simulation_time"], after["simulation_time"])
+
+    def test_report_refuses_official_world_engine(self):
+        official = SimulationEngine(
+            self.root,
+            self.root / "world/world.sqlite3",
+            sandbox=False,
+        )
+        with self.assertRaises(SimulationError):
+            WorldReportSimulator(official)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,63 @@
+from __future__ import annotations
+
+from typing import Any
+
+from .companies import CompanySimulator
+from .economy import EconomySimulator
+from .government import GovernmentSimulator
+from .legislation import LegislationSimulator
+from .parliament import ParliamentSimulator
+from .politics import PoliticsSimulator
+from .engine import SimulationEngine, SimulationError
+
+
+class WorldReportSimulator:
+    """Read-only cross-domain dashboard for the isolated simulation sandbox."""
+
+    def __init__(self, engine: SimulationEngine):
+        if not isinstance(engine, SimulationEngine):
+            raise SimulationError("WorldReportSimulator requires a SimulationEngine.")
+        if not engine.sandbox:
+            raise SimulationError("Integrated world reports are restricted to the isolated sandbox.")
+        self.engine = engine
+
+    def report(self) -> dict[str, Any]:
+        status = self.engine.status()
+        company = CompanySimulator(self.engine).report()
+        economy = EconomySimulator(self.engine).report()
+        politics = PoliticsSimulator(self.engine).report()
+        parliament = ParliamentSimulator(self.engine).report()
+        government = GovernmentSimulator(self.engine).report()
+        legislation = LegislationSimulator(self.engine).report()
+
+        return {
+            "mode": "SANDBOX",
+            "official_world_modified": False,
+            "simulation": status,
+            "summary": {
+                "organizations": company["totals"]["organizations"],
+                "employees": company["totals"]["employees"],
+                "active_employees": company["totals"]["active_employees"],
+                "projects": company["totals"]["projects"],
+                "open_work_items": company["totals"]["work_items"],
+                "economy_accounts": economy["account_count"],
+                "economy_transactions": economy["transaction_count"],
+                "market_sales": economy["market_sales_count"],
+                "political_parties": politics["party_count"],
+                "elections": politics["election_count"],
+                "parliaments": parliament["parliament_count"],
+                "bills": parliament["bill_count"],
+                "governments": government["government_count"],
+                "active_governments": government["active_government_count"],
+                "ministries": government["ministry_count"],
+                "laws": legislation["law_count"],
+            },
+            "domains": {
+                "companies": company,
+                "economy": economy,
+                "politics": politics,
+                "parliament": parliament,
+                "government": government,
+                "legislation": legislation,
+            },
+        }

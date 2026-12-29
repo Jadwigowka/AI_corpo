@@ -17,6 +17,7 @@ from .logistics import LogisticsSimulator
 from .politics import PoliticsError, PoliticsSimulator
 from .parliament import ParliamentError, ParliamentSimulator
 from .transport import TransportSimulator
+from .world_report import WorldReportSimulator
 from .store import IntegrityError, utc_iso
 
 
@@ -35,6 +36,7 @@ def main() -> int:
     modes.add_argument("--sandbox-seed-registries", action="store_true", help="Import read-only registry snapshots into the isolated sandbox")
     modes.add_argument("--gui", action="store_true", help="Open the local company simulation window in an isolated sandbox")
     modes.add_argument("--sandbox-company-report", action="store_true", help="Show company, workforce and work-queue reports")
+    modes.add_argument("--sandbox-world-report", action="store_true", help="Show one read-only report across companies, economy, politics, parliament, government and laws")
     modes.add_argument("--sandbox-configure-owner-auth", action="store_true", help="Configure the local owner secret for treasury and issuance approvals")
     modes.add_argument("--sandbox-economy-report", action="store_true", help="Show SRT accounts and balances in the isolated sandbox")
     modes.add_argument("--sandbox-public-budget-report", action="store_true", help="Show government SRT budget balances, reservations, tax receipts and expenditures")
@@ -246,6 +248,7 @@ def main() -> int:
     sandbox_mode = (
         args.sandbox_seed_registries
         or args.sandbox_company_report
+        or args.sandbox_world_report
         or args.sandbox_configure_owner_auth
         or args.sandbox_economy_report
         or args.sandbox_public_budget_report
@@ -1024,7 +1027,9 @@ def main() -> int:
             trade = IntercompanySimulator(engine)
             logistics = LogisticsSimulator(engine)
             transport = TransportSimulator(engine)
-            if args.sandbox_company_report:
+            if args.sandbox_world_report:
+                result = WorldReportSimulator(engine).report()
+            elif args.sandbox_company_report:
                 result = company.report()
             elif args.sandbox_run_days is not None:
                 result = company.run_days(args.sandbox_run_days)
