@@ -4263,6 +4263,10 @@ class EconomySimulator:
                 loan for loan in report["bank_loans"]
                 if loan["bank_id"] == bank_id
             ]
+            deposit_accounts = [
+                deposit for deposit in report["bank_deposit_accounts"]
+                if deposit["bank_id"] == bank_id
+            ]
             banks.append({
                 "bank_id": bank_id,
                 "account_count": len(accounts),
@@ -4274,7 +4278,16 @@ class EconomySimulator:
                 "deposit_liability_minor": sum(
                     item["balance_minor"] for item in accounts
                     if item["account_type"] == "LIABILITY"
+                    and item["account_id"] in {
+                        deposit["bank_deposit_liability_account_id"]
+                        for deposit in deposit_accounts
+                    }
                 ),
+                "deposit_account_count": len(deposit_accounts),
+                "customer_deposit_claims_minor": sum(
+                    item["balance_minor"] for item in deposit_accounts
+                ),
+                "deposit_accounts": deposit_accounts,
                 "equity_minor": sum(
                     item["balance_minor"] for item in accounts
                     if item["account_type"] == "EQUITY"
@@ -4304,6 +4317,8 @@ class EconomySimulator:
             "official_world_modified": False,
             "bank_count": len(banks),
             "banks": banks,
+            "deposit_account_count": len(report["bank_deposit_accounts"]),
+            "deposit_balance_total_minor": report["bank_deposit_balance_total_minor"],
             "loan_count": len(report["bank_loans"]),
             "loan_committed_minor": report["bank_loan_committed_minor"],
             "loan_outstanding_principal_minor": report["bank_loan_outstanding_principal_minor"],
