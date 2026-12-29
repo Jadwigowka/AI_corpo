@@ -41,6 +41,7 @@ def main() -> int:
     modes.add_argument("--sandbox-economy-execute-issuance", nargs=2, metavar=("REQUEST_ID", "EXECUTION_CONFIRMATION"), help="Execute a previously approved SRT issuance as the local owner operator")
     modes.add_argument("--sandbox-economy-create-reward-contract", nargs=7, metavar=("WORK_ITEM_ID", "AGENT_ID", "AGENT_ACCOUNT_ID", "BUDGET_ACCOUNT_ID", "AMOUNT_MINOR", "ACCEPTANCE_CRITERIA", "APPROVAL_REFERENCE"), help="Approve and reserve a fixed development reward before the assigned agent starts work")
     modes.add_argument("--sandbox-economy-pay-development-reward", metavar="WORK_ITEM_ID", help="Retry an owner-approved reward payout after the contracted task was accepted")
+    modes.add_argument("--sandbox-economy-set-product-price", nargs=4, metavar=("PRODUCT_ID", "SELLER_ACCOUNT_ID", "UNIT_PRICE_MINOR", "APPROVAL_REFERENCE"), help="Set an owner-approved SRT price for an available company product")
     modes.add_argument("--sandbox-economy-cancel-reward-contract", nargs=2, metavar=("WORK_ITEM_ID", "REASON"), help="Cancel an unpaid reward contract and release its reserved funds")
     modes.add_argument("--sandbox-run-days", type=int, metavar="DAYS", help="Run deterministic company-day cycles in the isolated sandbox")
     modes.add_argument("--sandbox-list-work-items", action="store_true", help="List sandbox work items")
@@ -107,6 +108,7 @@ def main() -> int:
     modes.add_argument("--sandbox-cancel-production-order", metavar="ORDER_ID", help="Cancel production and release material reservations")
     modes.add_argument("--sandbox-list-customer-orders", action="store_true", help="List sandbox customer orders")
     modes.add_argument("--sandbox-create-customer-order", nargs=3, metavar=("PRODUCT_ID", "QUANTITY", "BUYER"), help="Create a non-financial customer order")
+    modes.add_argument("--sandbox-create-priced-customer-order", nargs=4, metavar=("PRODUCT_ID", "QUANTITY", "BUYER", "BUYER_ACCOUNT_ID"), help="Create an SRT-priced customer order using the current frozen product price")
     modes.add_argument("--sandbox-accept-customer-order", metavar="ORDER_ID", help="Accept order and reserve finished stock")
     modes.add_argument("--sandbox-deliver-customer-order", metavar="ORDER_ID", help="Deliver accepted order and deduct finished stock")
     modes.add_argument("--sandbox-cancel-customer-order", metavar="ORDER_ID", help="Cancel a requested or accepted customer order")
@@ -194,6 +196,7 @@ def main() -> int:
         or args.sandbox_economy_create_reward_contract is not None
         or args.sandbox_economy_pay_development_reward is not None
         or args.sandbox_economy_cancel_reward_contract is not None
+        or args.sandbox_economy_set_product_price is not None
         or args.sandbox_run_days is not None
         or args.sandbox_list_work_items
         or args.sandbox_suggest_work_item_assignees is not None
@@ -254,6 +257,7 @@ def main() -> int:
         or args.sandbox_cancel_production_order is not None
         or args.sandbox_list_customer_orders
         or args.sandbox_create_customer_order is not None
+        or args.sandbox_create_priced_customer_order is not None
         or args.sandbox_accept_customer_order is not None
         or args.sandbox_deliver_customer_order is not None
         or args.sandbox_cancel_customer_order is not None
@@ -380,6 +384,16 @@ def main() -> int:
                 request_id,
                 owner_secret,
                 confirmation,
+            )
+        elif args.sandbox_economy_set_product_price is not None:
+            product_id, seller_account_id, amount_text, approval_reference = args.sandbox_economy_set_product_price
+            owner_secret = getpass("Owner authorization secret: ")
+            result = EconomySimulator(engine).set_product_price(
+                product_id,
+                seller_account_id,
+                int(amount_text),
+                approval_reference,
+                owner_secret,
             )
         elif args.sandbox_economy_create_reward_contract is not None:
             work_item_id, agent_id, agent_account_id, budget_account_id, amount_text, criteria, approval_reference = args.sandbox_economy_create_reward_contract
@@ -659,12 +673,33 @@ def main() -> int:
                     product["organization_id"], product_id, int(quantity_text), buyer,
                     due_at=due_at,
                 )
+            elif args.sandbox_create_priced_customer_order is not None:
+                product_id, quantity_text, buyer, buyer_account_id = args.sandbox_create_priced_customer_order
+                due_at = None
+                if args.due_hours is not None:
+                    if args.due_hours <= 0:
+                        raise SimulationError("--due-hours must be positive.")
+                    due_at = utc_iso(engine.simulation_time + timedelta(hours=args.due_hours))
+                product = company._get_product(product_id)
+                result = company.create_customer_order(
+                    product["organization_id"],
+                    product_id,
+                    int(quantity_text),
+                    buyer,
+                    due_at=due_at,
+                    buyer_account_id=buyer_account_id,
+                )
             elif args.sandbox_accept_customer_order is not None:
                 result = company.accept_customer_order(args.sandbox_accept_customer_order)
             elif args.sandbox_deliver_customer_order is not None:
+                order = company._get_customer_order(args.sandbox_deliver_customer_order)
+                owner_secret = None
+                if order.get("buyer_account_id"):
+                    owner_secret = getpass("Owner authorization secret to settle SRT customer sale: ")
                 result = company.deliver_customer_order(
                     args.sandbox_deliver_customer_order,
                     delivery_note=args.result,
+                    owner_secret=owner_secret,
                 )
             elif args.sandbox_cancel_customer_order is not None:
                 result = company.cancel_customer_order(
