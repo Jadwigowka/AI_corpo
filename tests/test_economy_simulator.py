@@ -663,7 +663,7 @@ class EconomySimulatorTests(unittest.TestCase):
             budget_amount=3000,
         )
         self._complete_reward_task(company, work_item_id)
-        with self.assertRaisesRegex(EconomyError, "Owner authorization secret is required"):
+        with self.assertRaisesRegex(SimulationError, "Owner authorization secret is required"):
             company.review_work_item(work_item_id, "ACCEPTED")
         reviewed = company.review_work_item(
             work_item_id,
