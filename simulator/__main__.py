@@ -80,7 +80,7 @@ def main() -> int:
     modes.add_argument("--sandbox-economy-create-reward-contract", nargs=7, metavar=("WORK_ITEM_ID", "AGENT_ID", "AGENT_ACCOUNT_ID", "BUDGET_ACCOUNT_ID", "AMOUNT_MINOR", "ACCEPTANCE_CRITERIA", "APPROVAL_REFERENCE"), help="Approve and reserve a fixed development reward before the assigned agent starts work")
     modes.add_argument("--sandbox-economy-pay-development-reward", metavar="WORK_ITEM_ID", help="Retry an owner-approved reward payout after the contracted task was accepted")
     modes.add_argument("--sandbox-economy-set-product-price", nargs=4, metavar=("PRODUCT_ID", "SELLER_ACCOUNT_ID", "UNIT_PRICE_MINOR", "APPROVAL_REFERENCE"), help="Set an owner-approved SRT price for an available company product")
-    modes.add_argument("--sandbox-economy-set-sales-tax-policy", nargs=4, metavar=("POLICY_ID", "RATE_BPS", "GOVERNMENT_ACCOUNT_ID", "APPROVAL_REFERENCE"), help="Set an owner-approved SRT sales tax rate for future settled sales")
+    modes.add_argument("--sandbox-economy-set-sales-tax-policy", nargs=5, metavar=("POLICY_ID", "RATE_BPS", "GOVERNMENT_ACCOUNT_ID", "LEGAL_BASIS_LAW_ID", "APPROVAL_REFERENCE"), help="Set a sales tax rate backed by an active promulgated TAXATION law")
     modes.add_argument("--sandbox-economy-collect-sales-tax", metavar="SALE_EVENT_ID", help="Collect the signed sales tax assessment for one settled sale")
     modes.add_argument("--sandbox-economy-cancel-reward-contract", nargs=2, metavar=("WORK_ITEM_ID", "REASON"), help="Cancel an unpaid reward contract and release its reserved funds")
     modes.add_argument("--sandbox-economy-create-public-expenditure", nargs=8, metavar=("CONTRACT_ID", "BUDGET_ACCOUNT_ID", "PAYEE_ACCOUNT_ID", "AMOUNT_MINOR", "CATEGORY", "PURPOSE", "DELIVERABLE", "APPROVAL_REFERENCE"), help="Approve and reserve a government budget expenditure before work starts")
@@ -788,12 +788,13 @@ def main() -> int:
                 owner_secret,
             )
         elif args.sandbox_economy_set_sales_tax_policy is not None:
-            policy_id, rate_text, government_account_id, approval_reference = args.sandbox_economy_set_sales_tax_policy
+            policy_id, rate_text, government_account_id, legal_basis_law_id, approval_reference = args.sandbox_economy_set_sales_tax_policy
             owner_secret = getpass("Owner authorization secret: ")
             result = EconomySimulator(engine).set_sales_tax_policy(
                 policy_id,
                 int(rate_text),
                 government_account_id,
+                legal_basis_law_id,
                 approval_reference,
                 owner_secret,
             )
