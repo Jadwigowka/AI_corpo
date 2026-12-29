@@ -125,7 +125,7 @@ class LegislationSimulator:
                     raise LegislationError("A legal act cannot take effect before its promulgation event.")
                 if source.get("promulgated_by") != "OWNER":
                     raise LegislationError("Legal promulgation requires explicit owner authorization.")
-                if source.get("bill_vote_event_id") != bill["vote"]["result"]["certified_at"]:
+                if source.get("bill_vote_event_id") != bill["vote"].get("certification_event_id"):
                     raise LegislationError("Promulgation references a mismatched parliamentary certification time.")
                 state["laws"][law_id] = {
                     "law_id": law_id,
@@ -204,7 +204,7 @@ class LegislationSimulator:
             "publication_reference": publication_reference,
             "promulgated_by": "OWNER",
             "effective_at": utc_iso(effective),
-            "bill_vote_event_id": bill["vote"]["result"]["certified_at"],
+            "bill_vote_event_id": bill["vote"]["certification_event_id"],
         }
         payload = self._sign(
             "government.law_promulgated",
