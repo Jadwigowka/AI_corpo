@@ -92,7 +92,7 @@ class LogisticsSimulatorTests(unittest.TestCase):
 
     def test_transfer_cannot_cross_organizations_or_repeat_receipt(self):
         other = self.logistics.create_warehouse("BETA-001", "Beta warehouse", "Beta industrial area")
-        with self.assertRaisesRegex(SimulationError, "same organization"):
+        with self.assertRaisesRegex(SimulationError, "one organization"):
             self.logistics.create_transfer(
                 self.source["warehouse_id"], other["warehouse_id"],
                 self.product_id, 1, reason="Invalid cross-company movement.",
