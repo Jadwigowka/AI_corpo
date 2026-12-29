@@ -1,6 +1,6 @@
 # Shared Memory — pamięć wspólna świata
 
-**Status: DESIGN_ONLY.** To projekt struktury danych; pamięć nie jest jeszcze podłączona do Agent Managera ani automatycznie odczytywana przez agentów.
+**Status: PARTIALLY_IMPLEMENTED.** Agent Manager v2 udostępnia publiczne pliki pamięci w kontekście zweryfikowanych agentów. Agenci mogą składać propozycje, ale nie mogą samodzielnie zatwierdzać ani publikować wpisów.
 
 ## Cel
 Wspólna pamięć opisuje świat symulacji i fakty, do których mogą odwoływać się wszystkie osoby (agenci), niezależnie od organizacji. Znajduje się poza katalogami korporacji, ponieważ żadna korporacja nie jest jej właścicielem.
@@ -44,10 +44,10 @@ Nie wolno usuwać historii korekt. Błędny wpis należy oznaczyć jako wycofany
 
 ## Pliki
 - WORLD_MEMORY.md — aktualna, uporządkowana wiedza o świecie.
-- EVENT_LOG.md — chronologiczny rejestr istotnych wydarzeń.
+- EVENT_LOG.md — chronologiczny rejestr istotnych wydarzeń.\n- `agent_manager_data/shared_memory_proposals.jsonl` — lokalna kolejka propozycji ze statusem `PROPOSED`; plik jest ignorowany przez Git.
 - ENTRY_TEMPLATE.md — szablon zgłoszenia nowego wpisu.
 
 ## Ograniczenia techniczne
 GitHub jest docelowym miejscem przechowywania dokumentacji i wersjonowanych danych. Nie zapewnia sam z siebie kontroli dostępu per agent ani bezpiecznej, atomowej obsługi równoczesnych zapisów. Przed podłączeniem pamięci do Agent Managera należy wdrożyć walidację, kontrolę konfliktów, wersjonowanie, audyt oraz procedurę zatwierdzania zmian.
 
-**Utworzenie tych plików nie aktywuje pamięci i nie oznacza, że agenci już ją odczytują lub aktualizują.**
+**Ograniczenia wdrożenia:** odczyt obejmuje obecnie wyłącznie `WORLD_MEMORY.md` i `EVENT_LOG.md`. Propozycje są zapisywane lokalnie i nie trafiają automatycznie do dokumentów publicznych. Nadal wymagany jest osobny proces zatwierdzania przez uprawnionego administratora. Nie oznacza to uruchomienia agentów ani aktywacji świata.
