@@ -98,6 +98,11 @@ Status aktu jest wyliczany z dziennika zdarzeń: `SCHEDULED` przed datą wejści
 
 Rejestr nie zmienia automatycznie podatków, księgi SRT, budżetów ani reguł działania firm. Kontrola konstytucyjności, promulgacja przez niezależny organ, publikacja w zewnętrznym dzienniku i egzekwowanie prawa nie są wdrożone. To rejestr sandboxowy, nie rzeczywisty system prawny.
 
+## Rząd i wotum zaufania
+
+Po utworzeniu parlamentu właściciel może zaproponować gabinet złożony wyłącznie z wybranych posłów. Silnik wylicza partie koalicyjne z mandatów premiera i ministrów, blokuje powtórzenie portfolio oraz wielokrotne przypisanie tej samej osoby. Gabinet staje się `ACTIVE` tylko po certyfikowanym głosowaniu nad wotum zaufania.
+
+Szczegóły komend i ograniczeń opisuje `government/README.md`. Głosowanie korzysta z istniejących tokenów członków parlamentu i wymaga quorum oraz progu poparcia. Samo utworzenie gabinetu nie daje ministrom dostępu do rachunków, nie obsadza zespołów i nie wykonuje ustaw.
 ## Granice zaufania i ograniczenia
 
 - Token jest jednorazowy i przypisany do jednych wyborów. Zgubionego tokenu nie da się odzyskać z dziennika.
@@ -107,4 +112,4 @@ Rejestr nie zmienia automatycznie podatków, księgi SRT, budżetów ani reguł 
 - Zdarzenia administracyjne wymagają podpisu HMAC właściciela, a wynik certyfikacji musi odpowiadać głosom zapisanym w dzienniku.
 - Moduł nie zmienia konstytucji ani projektów ustaw. Oficjalny rząd pozostaje nieuruchomiony.
 
-Dalszy zakres: członkostwo i wewnętrzne statuty partii, procedury skarg wyborczych, parlament, projekty ustaw, głosowania parlamentarne, koalicje i powoływanie rządu. Te funkcje nie są jeszcze zaimplementowane.
+Dalszy zakres: członkostwo i wewnętrzne statuty partii, procedury skarg wyborczych, formalne umowy koalicyjne, wotum nieufności oraz odwołanie i wymiana gabinetu w trakcie kadencji. Silnik gabinetu i wotum zaufania już działa, ale nie obsadza ministerstw agentami ani nie wykonuje polityk rządu.
