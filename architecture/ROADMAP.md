@@ -71,6 +71,11 @@ Nie rozpoczynać równolegle wielu etapów. Najpierw zakończyć i zweryfikować
 - [x] Integracja zwrotów z GUI: osobna zakładka do zgłoszeń, decyzji dostawcy i przesyłek zwrotnych.
 - [x] Test odporności na przerwanie atomowego odbioru zwrotu.
 - [x] Integracja cykli agentów z przypisanymi zadaniami i kontekstem projektu/zasobów; bramka verified pozostaje wymagana.
+- [x] Podstawowy katalog magazynów i wewnętrzne przesunięcia zapasów w sandboxie.
+- [x] Atomowe zdarzenia wysyłki i przyjęcia przesunięcia oraz odtwarzanie stanu magazynowego.
+- [x] GUI i CLI dla magazynów i przesunięć.
+- [ ] Integracja stanów lokalizacyjnych z produkcją, zamówieniami i zwrotami.
+- [ ] Przewoźnicy, pojazdy, trasy, czas transportu, opóźnienia i szkody.
 - [ ] Osobna, bezpieczna implementacja gospodarki; bez uruchamiania SRT na tym etapie.
 
 Sandbox nie aktywuje istniejących korporacji, nie uruchamia agentów i nie wykonuje transakcji.
