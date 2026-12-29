@@ -348,8 +348,8 @@ class EconomyCliTests(unittest.TestCase):
         self.assertEqual(reviewed["development_reward"]["amount_minor"], 600)
 
         code, report_output = self.run_cli("--sandbox-economy-report")
+        self.assertEqual(code, 0, report_output)
         report = json.loads(report_output)
-        self.assertEqual(code, 0)
         self.assertEqual(report["development_reward_contracts"][0]["status"], "PAID")
         balances = {item["account_id"]: item["balance_minor"] for item in report["accounts"]}
         self.assertEqual(balances["AGENT-CLI-SRT"], 600)
