@@ -68,7 +68,8 @@ Nie rozpoczynać równolegle wielu etapów. Najpierw zakończyć i zweryfikować
 - [x] Backend zwrotów międzyfirmowych: zgłoszenie, decyzja dostawcy, przesyłka zwrotna i atomowe przyjęcie zwrotu.
 - [x] Testy limitów ilości zwrotów, odrzuceń i odtwarzania stanu magazynu.
 - [x] CLI sandboxa dla pełnego obiegu zwrotu.
-- [ ] Integracja zwrotów z GUI oraz dodatkowe testy odporności na przerwanie odbioru zwrotu.
+- [x] Integracja zwrotów z GUI: osobna zakładka do zgłoszeń, decyzji dostawcy i przesyłek zwrotnych.
+- [x] Test odporności na przerwanie atomowego odbioru zwrotu.
 - [x] Integracja cykli agentów z przypisanymi zadaniami i kontekstem projektu/zasobów; bramka verified pozostaje wymagana.
 - [ ] Osobna, bezpieczna implementacja gospodarki; bez uruchamiania SRT na tym etapie.
 
