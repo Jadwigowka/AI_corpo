@@ -1597,97 +1597,114 @@ class EconomySimulatorTests(unittest.TestCase):
         self.assertTrue(self.engine.audit()["ok"])
 
 
-    def _create_active_tax_law(self):
+    def _create_active_law(self, prefix, category, bill_title, bill_text):
         politics = PoliticsSimulator(self.engine)
         opening = self.engine.simulation_time
         closing = opening + timedelta(days=1)
+        party_id = f"{prefix}-PARTY-001"
+        election_id = f"{prefix}-ELECTION-001"
+        candidate_id = f"{prefix}-CANDIDATE-001"
+        parliament_id = f"{prefix}-PARLIAMENT-001"
+        bill_id = f"{prefix}-BILL-001"
+        law_id = f"LAW-{prefix}-001"
         politics.create_party(
-            "TAX-PARTY-001",
-            "Public Finance Group",
+            party_id,
+            f"{prefix} Public Policy Group",
             "A political platform for transparent public budgets, accountable taxation and reliable services.",
-            "TAX-PARTY-APPROVAL-001",
+            f"{prefix}-PARTY-APPROVAL-001",
             self.owner_secret,
         )
         politics.create_election(
-            "TAX-ELECTION-001",
-            "Sandbox taxation authority election",
+            election_id,
+            f"Sandbox {category} authority election",
             1,
             0,
             utc_iso(opening),
             utc_iso(closing),
-            "TAX-ELECTION-APPROVAL-001",
+            f"{prefix}-ELECTION-APPROVAL-001",
             self.owner_secret,
         )
         politics.register_candidate(
-            "TAX-ELECTION-001",
-            "TAX-CANDIDATE-001",
-            "TAX-PARTY-001",
-            "Public Finance Representative",
-            "The candidate supports a transparent taxation framework and auditable public services.",
+            election_id,
+            candidate_id,
+            party_id,
+            f"{prefix} Public Finance Representative",
+            "The candidate supports transparent public budgets, accountable administration and auditable public services.",
             self.owner_secret,
         )
         voter_token = politics.register_voter(
-            "TAX-ELECTION-001",
-            "TAX-LAW-VOTER-001",
+            election_id,
+            f"{prefix}-LAW-VOTER-001",
             self.owner_secret,
         )["voter_token"]
-        politics.open_election("TAX-ELECTION-001", self.owner_secret)
-        politics.cast_ballot(
-            "TAX-ELECTION-001",
-            voter_token,
-            "TAX-CANDIDATE-001",
-        )
+        politics.open_election(election_id, self.owner_secret)
+        politics.cast_ballot(election_id, voter_token, candidate_id)
         self.engine.advance_time(days=1)
-        politics.close_election("TAX-ELECTION-001", self.owner_secret)
-        politics.certify_election("TAX-ELECTION-001", self.owner_secret)
+        politics.close_election(election_id, self.owner_secret)
+        politics.certify_election(election_id, self.owner_secret)
 
         parliament = ParliamentSimulator(self.engine)
         term_start = self.engine.simulation_time
         term_end = term_start + timedelta(days=3)
         parliament.create_parliament(
-            "TAX-PARLIAMENT-001",
-            "TAX-ELECTION-001",
+            parliament_id,
+            election_id,
             utc_iso(term_start),
             utc_iso(term_end),
             self.owner_secret,
         )
         member_token = parliament.register_member_token(
-            "TAX-PARLIAMENT-001",
-            "TAX-CANDIDATE-001",
+            parliament_id,
+            candidate_id,
             self.owner_secret,
         )["member_token"]
         parliament.introduce_bill(
-            "TAX-PARLIAMENT-001",
-            "TAX-BILL-001",
-            "Sales taxation authority act",
-            "This act authorizes the simulated government to assess sales tax under a published rate and an auditable SRT ledger.",
-            "TAXATION",
+            parliament_id,
+            bill_id,
+            bill_title,
+            bill_text,
+            category,
             member_token,
         )
         vote_closes = term_start + timedelta(days=1)
         parliament.open_bill_vote(
-            "TAX-BILL-001",
+            bill_id,
             utc_iso(term_start),
             utc_iso(vote_closes),
             10000,
             5000,
             self.owner_secret,
         )
-        parliament.cast_bill_vote("TAX-BILL-001", member_token, "FOR")
+        parliament.cast_bill_vote(bill_id, member_token, "FOR")
         self.engine.advance_time(days=1)
-        parliament.close_bill_vote("TAX-BILL-001", self.owner_secret)
-        parliament.certify_bill_vote("TAX-BILL-001", self.owner_secret)
-        effective_at = utc_iso(self.engine.simulation_time)
+        parliament.close_bill_vote(bill_id, self.owner_secret)
+        parliament.certify_bill_vote(bill_id, self.owner_secret)
         law = LegislationSimulator(self.engine).promulgate_bill(
-            "TAX-BILL-001",
-            "LAW-TAX-001",
-            "TAXATION",
-            "GAZETTE-TAX-001",
-            effective_at,
+            bill_id,
+            law_id,
+            category,
+            f"GAZETTE-{prefix}-001",
+            utc_iso(self.engine.simulation_time),
             self.owner_secret,
         )
         self.assertEqual(law["status"], "ACTIVE")
-        return law["law_id"]
+        return law_id
+
+    def _create_active_tax_law(self):
+        return self._create_active_law(
+            "TAX",
+            "TAXATION",
+            "Sales taxation authority act",
+            "This act authorizes the simulated government to assess sales tax under a published rate and an auditable SRT ledger.",
+        )
+
+    def _create_active_public_finance_law(self):
+        return self._create_active_law(
+            "PUBLIC-FINANCE",
+            "PUBLIC_FINANCE",
+            "Public expenditure authority act",
+            "This act establishes the legal authority for public budget commitments, procurement, contract acceptance, transparent expenditure and auditable SRT payments.",
+        )
 
     def _create_sales_tax_policy(self, rate_bps=500):
         self.economy.open_account(
