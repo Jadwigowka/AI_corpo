@@ -706,6 +706,103 @@ class CompanySimulatorTests(unittest.TestCase):
         self.assertEqual(current["stock_reserved"], 0)
         self.assertEqual(self.company._get_customer_order(order["order_id"])["status"], "CANCELLED")
 
+    def test_finished_stock_recommendations_respect_pipeline_and_material_availability(self):
+        product = self.company.create_product(
+            "ACME-001", "Precision pump", "PHYSICAL_PRODUCT",
+            "A precision pump used to test replenishment planning.",
+        )
+        for status in ("PLANNING", "DEVELOPMENT", "PROTOTYPE"):
+            self.company.change_product_status(product["product_id"], status)
+        self.company.change_product_status(
+            product["product_id"], "AVAILABLE",
+            release_note="Released for finished stock replenishment planning.",
+        )
+        material = self.company.create_resource(
+            "ACME-001", "Pump alloy", "MATERIAL", "kg", quantity=10,
+        )
+        self.company.set_product_recipe(product["product_id"], [{
+            "resource_id": material["resource_id"],
+            "quantity_per_unit": 2,
+        }])
+        with self.assertRaisesRegex(SimulationError, "greater than the reorder point"):
+            self.company.set_product_reorder_policy(product["product_id"], 5, 5)
+
+        policy_product = self.company.set_product_reorder_policy(
+            product["product_id"], reorder_point=2, target_stock=8,
+        )
+        self.assertEqual(
+            (policy_product["reorder_point"], policy_product["target_stock"]),
+            (2, 8),
+        )
+
+        recommendation = self.company.production_recommendations("ACME-001")[0]
+        self.assertEqual(recommendation["available_stock"], 0)
+        self.assertEqual(recommendation["recommended_quantity"], 8)
+        self.assertEqual(recommendation["max_producible_quantity"], 5)
+        self.assertEqual(recommendation["actionable_quantity"], 5)
+        self.assertEqual(recommendation["status"], "PARTIAL_MATERIALS")
+        self.assertEqual(recommendation["material_requirements"][0]["shortage_quantity"], 6)
+        self.assertTrue(any(
+            alert["type"] == "FINISHED_STOCK_REORDER"
+            and alert["reference_id"] == product["product_id"]
+            for alert in self.company.report()["alerts"]
+        ))
+
+        first_order = self.company.create_recommended_production_order(product["product_id"])
+        self.assertEqual(first_order["quantity"], 5)
+        self.assertEqual(first_order["status"], "RESERVED")
+        with self.assertRaisesRegex(SimulationError, "not currently actionable"):
+            self.company.create_recommended_production_order(product["product_id"])
+
+        blocked_recommendation = self.company.production_recommendations("ACME-001")[0]
+        self.assertEqual(blocked_recommendation["active_production_quantity"], 5)
+        self.assertEqual(blocked_recommendation["projected_stock"], 5)
+        self.assertEqual(blocked_recommendation["recommended_quantity"], 3)
+        self.assertEqual(blocked_recommendation["max_producible_quantity"], 0)
+        self.assertEqual(blocked_recommendation["status"], "MATERIAL_SHORTAGE")
+
+        self.company.start_production_order(first_order["production_order_id"])
+        self.company.complete_production_order(first_order["production_order_id"])
+        self.company.adjust_resource_stock(
+            material["resource_id"], 6, "Restock material for the remaining target quantity.",
+        )
+
+        ready_recommendation = self.company.production_recommendations("ACME-001")[0]
+        self.assertEqual(ready_recommendation["recommended_quantity"], 3)
+        self.assertEqual(ready_recommendation["max_producible_quantity"], 3)
+        self.assertEqual(ready_recommendation["actionable_quantity"], 3)
+        self.assertEqual(ready_recommendation["status"], "READY")
+
+        second_order = self.company.create_recommended_production_order(product["product_id"])
+        self.assertEqual(second_order["quantity"], 3)
+        self.company.start_production_order(second_order["production_order_id"])
+        self.company.complete_production_order(second_order["production_order_id"])
+
+        final_product = self.company._get_product(product["product_id"])
+        self.assertEqual(final_product["stock_quantity"], 8)
+        final_recommendation = self.company.production_recommendations("ACME-001")[0]
+        self.assertEqual(final_recommendation["projected_stock"], 8)
+        self.assertEqual(final_recommendation["recommended_quantity"], 0)
+        self.assertEqual(final_recommendation["status"], "STOCK_SUFFICIENT")
+        self.assertFalse(any(
+            alert["type"] == "FINISHED_STOCK_REORDER"
+            and alert["reference_id"] == product["product_id"]
+            for alert in self.company.report()["alerts"]
+        ))
+
+        replay = SimulationEngine(
+            self.root, self.root / "sandbox/company.sqlite3", sandbox=True,
+        )
+        replay_company = CompanySimulator(replay)
+        replay_product = replay_company._get_product(product["product_id"])
+        self.assertEqual(
+            (replay_product["reorder_point"], replay_product["target_stock"], replay_product["stock_quantity"]),
+            (2, 8, 8),
+        )
+        self.assertEqual(
+            replay_company.production_recommendations("ACME-001")[0]["status"],
+            "STOCK_SUFFICIENT",
+        )
 
 if __name__ == "__main__":
     unittest.main()
@@ -808,3 +905,4 @@ if __name__ == "__main__":
             replay_company.production_recommendations("ACME-001")[0]["status"],
             "STOCK_SUFFICIENT",
         )
+
