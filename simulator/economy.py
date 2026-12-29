@@ -4499,6 +4499,10 @@ class EconomySimulator:
                 deposit for deposit in report["bank_deposit_accounts"]
                 if deposit["bank_id"] == bank_id
             ]
+            capital_accounts = [
+                capital for capital in report["bank_capital_accounts"]
+                if capital["bank_id"] == bank_id
+            ]
             bank_cash_account_ids = {
                 deposit["bank_cash_account_id"] for deposit in deposit_accounts
             } | {
@@ -4572,6 +4576,13 @@ class EconomySimulator:
                     item["balance_minor"] for item in accounts
                     if item["account_type"] == "EQUITY"
                 ),
+                "capital_contributed_minor": sum(
+                    item["capital_contributed_minor"] for item in capital_accounts
+                ),
+                "investor_capital_assets_minor": sum(
+                    item["investor_investment_balance_minor"] for item in capital_accounts
+                ),
+                "capital_account_count": len(capital_accounts),
                 "interest_revenue_minor": sum(
                     item["balance_minor"] for item in accounts
                     if item["account_type"] == "REVENUE"
