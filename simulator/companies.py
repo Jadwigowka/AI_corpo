@@ -3620,6 +3620,7 @@ class CompanySimulator:
         actor_id: str = "OWNER",
     ) -> dict[str, Any]:
         item = self._get_work_item(work_item_id)
+        self._validate_government_source(item)
         if item["status"] not in {"OPEN", "ASSIGNED", "FAILED", "CHANGES_REQUESTED"}:
             raise SimulationError("Required skills can be changed only before work starts.")
         normalized = self._normalize_skill_requirements(requirements)
@@ -3785,6 +3786,31 @@ class CompanySimulator:
             raise SimulationError(f"Unknown work item: {work_item_id}")
         return item
 
+    def _validate_government_source(self, item: dict[str, Any]) -> None:
+        source = item.get("source_reference")
+        if source is None:
+            return
+        if not isinstance(source, dict) or source.get("source_type") != "GOVERNMENT_DIRECTIVE":
+            raise SimulationError("Work item contains an unsupported external source reference.")
+        from .government_execution import (
+            GovernmentExecutionError,
+            GovernmentExecutionSimulator,
+        )
+
+        try:
+            directive = GovernmentExecutionSimulator(self.engine)._require_executable_directive(
+                source.get("source_id", "")
+            )
+        except GovernmentExecutionError as exc:
+            raise SimulationError(str(exc)) from exc
+        if (
+            directive["approval_event_id"] != source.get("source_event_id")
+            or directive["legal_basis_law_id"] != source.get("legal_basis_id")
+        ):
+            raise SimulationError(
+                "Work item no longer matches its approved government directive and legal basis."
+            )
+
     def list_work_items(
         self,
         organization_id: str | None = None,
@@ -3819,6 +3845,9 @@ class CompanySimulator:
         created_by: str = "SYSTEM",
         project_id: str | None = None,
         milestone_id: str | None = None,
+        work_item_id: str | None = None,
+        source_reference: dict[str, str] | None = None,
+        owner_secret: str | None = None,
     ) -> dict[str, Any]:
         self._organization(organization_id)
         if not isinstance(title, str) or not 4 <= len(title.strip()) <= 120:
@@ -3832,6 +3861,55 @@ class CompanySimulator:
             raise SimulationError(f"Unsupported priority: {priority}")
         if not isinstance(created_by, str) or not created_by.strip():
             raise SimulationError("created_by must be a non-empty actor ID.")
+        if work_item_id is not None and (
+            not isinstance(work_item_id, str)
+            or not 8 <= len(work_item_id) <= 128
+            or not work_item_id[0].isalnum()
+            or any(not (char.isalnum() or char in "-_.:") for char in work_item_id)
+        ):
+            raise SimulationError("work_item_id must contain 8–128 safe characters.")
+        reference = None
+        if source_reference is not None:
+            if not isinstance(source_reference, dict) or set(source_reference) != {
+                "source_type", "source_id", "source_event_id", "legal_basis_id"
+            }:
+                raise SimulationError("source_reference must contain the canonical source fields.")
+            if source_reference.get("source_type") != "GOVERNMENT_DIRECTIVE":
+                raise SimulationError("Unsupported external work-item source type.")
+            if created_by.strip() != "OWNER":
+                raise SimulationError("Government-linked work items must be created by OWNER.")
+            if any(
+                not isinstance(value, str) or not value.strip() or len(value) > 128
+                for value in source_reference.values()
+            ):
+                raise SimulationError("External work-item source fields must be non-empty text of at most 128 characters.")
+            from .economy import EconomyError, EconomySimulator
+
+            try:
+                EconomySimulator(self.engine, eager_load=False)._verify_owner_secret(
+                    owner_secret or ""
+                )
+            except EconomyError as exc:
+                raise SimulationError(str(exc)) from exc
+            from .government_execution import (
+                GovernmentExecutionError,
+                GovernmentExecutionSimulator,
+            )
+
+            try:
+                directive = GovernmentExecutionSimulator(
+                    self.engine
+                )._require_executable_directive(source_reference["source_id"])
+            except GovernmentExecutionError as exc:
+                raise SimulationError(str(exc)) from exc
+            if (
+                directive["approval_event_id"] != source_reference["source_event_id"]
+                or directive["legal_basis_law_id"] != source_reference["legal_basis_id"]
+            ):
+                raise SimulationError(
+                    "Work-item source reference does not match the currently approved ministry directive."
+                )
+            reference = dict(source_reference)
 
         due = None
         if due_at is not None:
@@ -3856,8 +3934,31 @@ class CompanySimulator:
             if milestone["status"] in {"COMPLETED", "CANCELLED"}:
                 raise SimulationError("Cannot create work for a completed or cancelled milestone.")
 
+        existing_state = self._project_work_state()["work_items"]
+        if work_item_id is not None and work_item_id in existing_state:
+            existing = existing_state[work_item_id]
+            if (
+                existing.get("organization_id") == organization_id
+                and existing.get("source_reference") == reference
+                and existing.get("title") == title.strip()
+                and existing.get("description") == description.strip()
+                and existing.get("department") == department.strip()
+                and existing.get("priority") == priority
+                and existing.get("due_at") == due
+                and existing.get("project_id") == project_id
+                and existing.get("milestone_id") == milestone_id
+                and existing.get("created_by") == created_by.strip()
+            ):
+                return deepcopy(existing)
+            raise SimulationError(f"Work-item ID already exists: {work_item_id}")
+        if reference is not None and any(
+            item.get("source_reference") == reference
+            for item in existing_state.values()
+        ):
+            raise SimulationError("This external source already has a linked work item.")
+
         now = utc_iso(self.engine.simulation_time)
-        work_item_id = f"work-{uuid.uuid4().hex[:16]}"
+        work_item_id = work_item_id or f"work-{uuid.uuid4().hex[:16]}"
         item = {
             "work_item_id": work_item_id,
             "organization_id": organization_id,
@@ -3876,6 +3977,8 @@ class CompanySimulator:
             "updated_at": now,
             "history": [{"status": "OPEN", "at": now, "actor_id": created_by.strip()}],
         }
+        if reference is not None:
+            item["source_reference"] = reference
         self.engine.record_domain_event("company.work_item_created", {"work_item": item})
         return deepcopy(self._get_work_item(work_item_id))
 
@@ -3885,8 +3988,19 @@ class CompanySimulator:
         assignee_id: str,
         *,
         actor_id: str = "SYSTEM",
+        owner_secret: str | None = None,
     ) -> dict[str, Any]:
         item = self._get_work_item(work_item_id)
+        self._validate_government_source(item)
+        if item.get("source_reference", {}).get("source_type") == "GOVERNMENT_DIRECTIVE":
+            from .economy import EconomyError, EconomySimulator
+
+            try:
+                EconomySimulator(self.engine, eager_load=False)._verify_owner_secret(
+                    owner_secret or ""
+                )
+            except EconomyError as exc:
+                raise SimulationError(str(exc)) from exc
         if item["status"] not in {"OPEN", "ASSIGNED", "FAILED", "CHANGES_REQUESTED"}:
             raise SimulationError("Only open, failed or revision-requested work items can be assigned.")
         if not isinstance(assignee_id, str) or not assignee_id.strip():
@@ -3928,6 +4042,7 @@ class CompanySimulator:
         actor_id: str | None = None,
     ) -> dict[str, Any]:
         item = self._get_work_item(work_item_id)
+        self._validate_government_source(item)
         if item["status"] not in {"ASSIGNED", "CHANGES_REQUESTED"}:
             raise SimulationError("A work item must be assigned or returned for revision before it can start.")
         assignee_id = item["assignee_id"]
@@ -3975,6 +4090,7 @@ class CompanySimulator:
         result: str,
     ) -> dict[str, Any]:
         item = self._get_work_item(work_item_id)
+        self._validate_government_source(item)
         if item["status"] != "IN_PROGRESS":
             raise SimulationError("Only an in-progress work item can be submitted.")
         if actor_id != item["assignee_id"]:
@@ -4008,6 +4124,7 @@ class CompanySimulator:
         owner_secret: str | None = None,
     ) -> dict[str, Any]:
         item = self._get_work_item(work_item_id)
+        self._validate_government_source(item)
         if item["status"] != "SUBMITTED_FOR_REVIEW":
             raise SimulationError("Only submitted work items can be reviewed.")
         if decision not in {"ACCEPTED", "CHANGES_REQUESTED"}:

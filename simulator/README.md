@@ -83,6 +83,19 @@ Przykładowe operacje:
     python -m simulator --sandbox-complete-production-order ORDER_ID
     python -m simulator --sandbox-complete-production-order ORDER_ID --warehouse-id WAREHOUSE_ID
 
+### Ministerial directive execution — sandbox
+
+Zatwierdzona przez właściciela dyrektywa ministerialna może zostać przekształcona w zadanie w istniejącej kolejce pracy firmy. Zadanie zachowuje identyfikator dyrektywy, zdarzenie zatwierdzenia i podstawę prawną. Identyfikator zadania jest deterministyczny, więc ponowienie tej samej komendy nie tworzy duplikatu. Właściciel wskazuje organizację i dział docelowy; przydzielenie wymaga aktywnego zatrudnienia w tej organizacji.
+
+Rząd i ustawa muszą być nadal aktywne przy tworzeniu i przydzielaniu zadania. Agent może pracować dopiero przez dotychczasowe mechanizmy work-item: przydział, rozpoczęcie, złożenie wyniku i przegląd. Samo wykonanie dyrektywy nie przydziela automatycznie pracownika, nie uruchamia agenta, nie wywołuje modelu AI i nie tworzy operacji finansowej.
+
+```bash
+python -m simulator --sandbox-government-execution-report
+python -m simulator --sandbox-government-execute-directive DIRECTIVE-ID ORG-ID DEPARTMENT
+python -m simulator --sandbox-government-assign-directive DIRECTIVE-ID EMPLOYEE-ID
+python -m simulator --sandbox-government-execution-report
+```
+
 ### Payroll — sandbox
 
 Payroll obsługuje miesięczne wynagrodzenia aktywnych pracowników. Stawki są przypisywane do konkretnej osoby i miesiąca obowiązywania; nie ma domyślnych ani automatycznie wymyślanych pensji. Każda zmiana stawki wymaga lokalnej autoryzacji właściciela oraz referencji zatwierdzenia.

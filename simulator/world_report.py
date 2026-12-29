@@ -9,6 +9,7 @@ from .legislation import LegislationSimulator
 from .parliament import ParliamentSimulator
 from .politics import PoliticsSimulator
 from .payroll import PayrollSimulator
+from .government_execution import GovernmentExecutionSimulator
 from .engine import SimulationEngine, SimulationError
 
 
@@ -31,6 +32,7 @@ class WorldReportSimulator:
         government = GovernmentSimulator(self.engine).report()
         legislation = LegislationSimulator(self.engine).report()
         payroll = PayrollSimulator(self.engine).report()
+        government_execution = GovernmentExecutionSimulator(self.engine).report()
 
         return {
             "mode": "SANDBOX",
@@ -56,6 +58,9 @@ class WorldReportSimulator:
                 "payroll_salary_policies": payroll["salary_policy_count"],
                 "completed_payroll_batches": payroll["completed_batch_count"],
                 "payroll_paid_minor": payroll["total_payroll_paid_minor"],
+                "government_directives": government_execution["ministry_directive_count"],
+                "government_execution_work_items": government_execution["execution_work_item_count"],
+                "government_overdue_executions": government_execution["overdue_execution_count"],
             },
             "domains": {
                 "companies": company,
@@ -65,5 +70,6 @@ class WorldReportSimulator:
                 "government": government,
                 "legislation": legislation,
                 "payroll": payroll,
+                "government_execution": government_execution,
             },
         }

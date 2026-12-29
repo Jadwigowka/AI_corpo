@@ -798,6 +798,71 @@ class GovernmentSimulator:
             result["status"] = "EXPIRED"
         return result
 
+    def _directive_execution_index(self) -> dict[str, dict[str, Any]]:
+        from .companies import CompanySimulator
+
+        linked: dict[str, dict[str, Any]] = {}
+        for item in CompanySimulator(self.engine).list_work_items():
+            source = item.get("source_reference")
+            if not isinstance(source, dict) or source.get("source_type") != "GOVERNMENT_DIRECTIVE":
+                continue
+            directive_id = source.get("source_id")
+            if not isinstance(directive_id, str) or not directive_id:
+                continue
+            if directive_id in linked:
+                raise GovernmentError(
+                    f"Ministry directive {directive_id} has duplicate execution work items."
+                )
+            linked[directive_id] = item
+        return linked
+
+    @staticmethod
+    def _with_execution_state(
+        directive: dict[str, Any],
+        item: dict[str, Any] | None,
+    ) -> dict[str, Any]:
+        if directive["status"] == "SUSPENDED_GOVERNMENT_DISMISSED":
+            execution_status = "SUSPENDED"
+        elif directive["status"] == "PROPOSED":
+            execution_status = "AWAITING_APPROVAL"
+        elif directive["status"] == "REJECTED":
+            execution_status = "NOT_EXECUTABLE"
+        elif item is None:
+            execution_status = "AWAITING_WORK_ITEM"
+        else:
+            execution_status = {
+                "OPEN": "AWAITING_ASSIGNMENT",
+                "ASSIGNED": "ASSIGNED",
+                "IN_PROGRESS": "IN_PROGRESS",
+                "SUBMITTED_FOR_REVIEW": "SUBMITTED_FOR_REVIEW",
+                "ACCEPTED": "COMPLETED",
+                "CHANGES_REQUESTED": "CHANGES_REQUESTED",
+                "FAILED": "FAILED",
+                "CANCELLED": "CANCELLED",
+            }.get(item.get("status"), "UNKNOWN")
+
+        if item is not None:
+            source = item.get("source_reference")
+            if not isinstance(source, dict) or (
+                source.get("source_event_id") != directive.get("approval_event_id")
+                or source.get("legal_basis_id") != directive.get("legal_basis_law_id")
+            ):
+                raise GovernmentError(
+                    "Execution work item does not match the ministry directive approval and legal basis."
+                )
+
+        return {
+            **directive,
+            "execution_status": execution_status,
+            "execution_work_item_id": item.get("work_item_id") if item else None,
+            "execution_work_item_status": item.get("status") if item else None,
+            "execution_organization_id": item.get("organization_id") if item else None,
+            "execution_department": item.get("department") if item else None,
+            "assigned_agent_id": item.get("assignee_id") if item else None,
+            "agent_assignment_created": bool(item and item.get("assignee_id")),
+            "financial_operation_created": False,
+        }
+
     def report(self) -> dict[str, Any]:
         state = self._load_state()
         now = self.engine.simulation_time
@@ -810,7 +875,11 @@ class GovernmentSimulator:
             ):
                 government["status"] = "EXPIRED"
             governments.append(government)
-        directives = list(state["directives"].values())
+        execution_items = self._directive_execution_index()
+        directives = [
+            self._with_execution_state(item, execution_items.get(item["directive_id"]))
+            for item in state["directives"].values()
+        ]
         ministries = [
             {
                 **ministry,
@@ -835,11 +904,21 @@ class GovernmentSimulator:
             "ministries": ministries,
             "ministry_directive_count": len(directives),
             "pending_ministry_directive_count": sum(
-                item["status"] in {"PROPOSED", "APPROVED_AWAITING_AGENT_ASSIGNMENT"}
+                item["status"] == "PROPOSED"
+                or (
+                    item["status"] == "APPROVED_AWAITING_AGENT_ASSIGNMENT"
+                    and item["execution_status"] in {
+                        "AWAITING_WORK_ITEM", "AWAITING_ASSIGNMENT",
+                        "CHANGES_REQUESTED", "FAILED",
+                    }
+                )
                 for item in directives
             ),
             "approved_ministry_directive_count": sum(
-                item["status"] == "APPROVED_AWAITING_AGENT_ASSIGNMENT"
+                item["status"] in {
+                    "APPROVED_AWAITING_AGENT_ASSIGNMENT",
+                    "SUSPENDED_GOVERNMENT_DISMISSED",
+                }
                 for item in directives
             ),
             "ministry_directives": directives,
@@ -1065,7 +1144,8 @@ class GovernmentSimulator:
         directive = self._load_state()["directives"].get(directive_id)
         if directive is None:
             raise GovernmentError(f"Unknown ministry directive: {directive_id}.")
-        return dict(directive)
+        item = self._directive_execution_index().get(directive_id)
+        return self._with_execution_state(directive, item)
 
     def propose_ministry_directive(
         self,
