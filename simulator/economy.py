@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import csv
+import hashlib
 import io
 import re
 from typing import Any
@@ -21,6 +22,35 @@ from .store import utc_iso
 
 _IDENTIFIER = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{2,127}$")
 _ALLOWED_OWNER_TYPES = {"AGENT", "ORGANIZATION", "GOVERNMENT", "BANK", "SYSTEM"}
+CIRCULATION_ACCOUNT_ID = "SRT-CIRCULATION"
+
+
+def _require_text(value: str, label: str) -> str:
+    if not isinstance(value, str) or not value.strip():
+        raise EconomyError(f"{label} must be a non-empty string.")
+    return value.strip()
+
+
+def _require_amount(amount_minor: int) -> int:
+    if isinstance(amount_minor, bool) or not isinstance(amount_minor, int) or amount_minor <= 0:
+        raise EconomyError("amount_minor must be a positive whole number of SRT minor units.")
+    return amount_minor
+
+
+def _issuance_operation_id(request_id: str) -> str:
+    digest = hashlib.sha256(request_id.encode("utf-8")).hexdigest()[:32]
+    return f"ISS-{digest}"
+
+
+def _issuance_approval_phrase(request: dict[str, Any]) -> str:
+    return (
+        f"APPROVE SRT ISSUANCE {request['request_id']} "
+        f"{request['amount_minor']} {request['beneficiary_account_id']}"
+    )
+
+
+def _issuance_execution_phrase(request_id: str) -> str:
+    return f"EXECUTE APPROVED SRT ISSUANCE {request_id}"
 
 
 class EconomyError(SimulationError):
@@ -46,10 +76,10 @@ def _format_srt(amount_minor: int) -> str:
 
 
 class EconomySimulator:
-    """Sandbox-only SRT accounts and internal transfers backed by the world event log.
+    """Sandbox-only SRT ledger with internal transfers and owner-approved issuance.
 
-    This module deliberately has no issuance, payroll, tax, loan or reward operation.
-    Account balances are always derived from the validated double-entry journal.
+    Proposals and approvals never change balances. Issuance is a separate, explicit
+    owner operation and credits the central-bank circulation liability account.
     """
 
     def __init__(self, engine: SimulationEngine):
@@ -70,6 +100,9 @@ class EconomySimulator:
         accounts: list[dict[str, str]] = []
         transactions: list[dict[str, str]] = []
         entries: list[dict[str, str]] = []
+        issuance_requests: dict[str, dict[str, Any]] = {}
+        issuance_approvals: dict[str, dict[str, Any]] = {}
+        issuance_executions: set[str] = set()
 
         for event in self.engine.state["domain_events"]:
             event_type = event["event_type"]
@@ -84,6 +117,8 @@ class EconomySimulator:
                 posted_entries = payload.get("entries")
                 if not isinstance(transaction, dict) or not isinstance(posted_entries, list):
                     raise EconomyError("Stored transaction event has an invalid payload.")
+                if transaction.get("transaction_type") != "INTERNAL_TRANSFER":
+                    raise EconomyError("Only INTERNAL_TRANSFER is allowed in a normal economy posting.")
                 transactions.append({
                     field: str(transaction.get(field, ""))
                     for field in TRANSACTION_FIELDS
@@ -96,6 +131,119 @@ class EconomySimulator:
                         for field in JOURNAL_FIELDS
                     })
 
+            elif event_type == "economy.issuance_requested":
+                request = payload.get("request")
+                if not isinstance(request, dict):
+                    raise EconomyError("Stored issuance request has an invalid payload.")
+                request_id = _require_identifier(request.get("request_id"), "request_id")
+                if request_id in issuance_requests:
+                    raise EconomyError(f"Duplicate issuance request: {request_id}")
+                normalized = {
+                    "request_id": request_id,
+                    "requester_id": _require_identifier(request.get("requester_id"), "requester_id"),
+                    "beneficiary_account_id": _require_identifier(
+                        request.get("beneficiary_account_id"), "beneficiary_account_id"
+                    ),
+                    "amount_minor": _require_amount(request.get("amount_minor")),
+                    "purpose": _require_text(request.get("purpose"), "purpose"),
+                    "justification": _require_text(request.get("justification"), "justification"),
+                    "reference": _require_text(request.get("reference"), "reference"),
+                    "created_at": str(request.get("created_at", "")),
+                    "event_id": event["event_id"],
+                    "status": "PROPOSED",
+                }
+                issuance_requests[request_id] = normalized
+
+            elif event_type == "economy.issuance_approved":
+                approval = payload.get("approval")
+                if not isinstance(approval, dict):
+                    raise EconomyError("Stored issuance approval has an invalid payload.")
+                request_id = _require_identifier(approval.get("request_id"), "request_id")
+                request = issuance_requests.get(request_id)
+                if request is None:
+                    raise EconomyError("Issuance approval references an unknown request.")
+                if request["status"] != "PROPOSED" or request_id in issuance_approvals:
+                    raise EconomyError("Issuance request was approved more than once or is no longer PROPOSED.")
+                if approval.get("approver_id") != "OWNER":
+                    raise EconomyError("Only OWNER may approve an SRT issuance.")
+                if approval.get("request_event_id") != request["event_id"]:
+                    raise EconomyError("Issuance approval does not match the original request event.")
+                if approval.get("owner_confirmation") != _issuance_approval_phrase(request):
+                    raise EconomyError("Issuance approval confirmation does not match the exact request.")
+                frozen_fields = (
+                    "beneficiary_account_id", "amount_minor", "purpose",
+                    "justification", "reference",
+                )
+                if any(approval.get(field) != request[field] for field in frozen_fields):
+                    raise EconomyError("Issuance approval cannot alter the requested terms.")
+                approval_record = {
+                    "request_id": request_id,
+                    "approver_id": "OWNER",
+                    "request_event_id": request["event_id"],
+                    "approval_reference": _require_text(
+                        approval.get("approval_reference"), "approval_reference"
+                    ),
+                    "event_id": event["event_id"],
+                    "approved_at": event["occurred_at"],
+                    "status": "APPROVED",
+                }
+                issuance_approvals[request_id] = approval_record
+                request["status"] = "APPROVED"
+
+            elif event_type == "economy.issuance_executed":
+                request_id = _require_identifier(payload.get("request_id"), "request_id")
+                request = issuance_requests.get(request_id)
+                approval = issuance_approvals.get(request_id)
+                if request is None or approval is None or request["status"] != "APPROVED":
+                    raise EconomyError("Issuance execution requires an owner-approved request.")
+                if request_id in issuance_executions:
+                    raise EconomyError(f"Issuance request was executed more than once: {request_id}")
+                if payload.get("approval_event_id") != approval["event_id"]:
+                    raise EconomyError("Issuance execution does not reference its owner approval.")
+                transaction = payload.get("transaction")
+                posted_entries = payload.get("entries")
+                if not isinstance(transaction, dict) or not isinstance(posted_entries, list):
+                    raise EconomyError("Stored issuance execution has an invalid journal payload.")
+                if (
+                    transaction.get("transaction_type") != "OWNER_APPROVED_ISSUANCE"
+                    or transaction.get("status") != "POSTED"
+                    or transaction.get("actor_id") != "OWNER"
+                    or transaction.get("operation_id") != _issuance_operation_id(request_id)
+                    or transaction.get("reference") != approval["approval_reference"]
+                    or transaction.get("description") != f"Owner-approved SRT issuance: {request['purpose']}"
+                    or transaction.get("timestamp") != event["occurred_at"]
+                    or transaction.get("reverses_transaction_id")
+                ):
+                    raise EconomyError("Issuance transaction does not match its approved request.")
+                expected_entries = sorted([
+                    (request["beneficiary_account_id"], "DEBIT", str(request["amount_minor"])),
+                    (CIRCULATION_ACCOUNT_ID, "CREDIT", str(request["amount_minor"])),
+                ])
+                actual_entries = []
+                for entry in posted_entries:
+                    if not isinstance(entry, dict):
+                        raise EconomyError("Stored issuance journal entry has an invalid payload.")
+                    actual_entries.append((
+                        str(entry.get("account_id", "")),
+                        str(entry.get("side", "")),
+                        str(entry.get("amount_minor", "")),
+                    ))
+                if len(posted_entries) != 2 or sorted(actual_entries) != expected_entries:
+                    raise EconomyError(
+                        "Issuance must debit the approved beneficiary and credit circulation by the exact amount."
+                    )
+                transactions.append({
+                    field: str(transaction.get(field, ""))
+                    for field in TRANSACTION_FIELDS
+                })
+                for entry in posted_entries:
+                    entries.append({
+                        field: str(entry.get(field, ""))
+                        for field in JOURNAL_FIELDS
+                    })
+                issuance_executions.add(request_id)
+                request["status"] = "EXECUTED"
+
         files = {
             ACCOUNTS_PATH: _csv_content(ACCOUNT_FIELDS, accounts),
             TRANSACTIONS_PATH: _csv_content(TRANSACTION_FIELDS, transactions),
@@ -105,6 +253,27 @@ class EconomySimulator:
             report = validate_economy_ledger(files)
         except LedgerValidationError as exc:
             raise EconomyError(f"Sandbox economy ledger validation failed: {exc}") from exc
+
+        account_index = {item["account_id"]: item for item in accounts}
+        for request_id, request in issuance_requests.items():
+            beneficiary = account_index.get(request["beneficiary_account_id"])
+            if beneficiary is None or beneficiary["account_type"] != "ASSET":
+                raise EconomyError(
+                    f"Issuance request {request_id} must target an existing ASSET account."
+                )
+        if issuance_executions:
+            circulation = account_index.get(CIRCULATION_ACCOUNT_ID)
+            if circulation is None or (
+                circulation["owner_type"] != "BANK"
+                or circulation["owner_id"] != "CENTRAL_BANK"
+                or circulation["account_type"] != "LIABILITY"
+                or circulation["normal_side"] != "CREDIT"
+            ):
+                raise EconomyError("Executed issuance requires the canonical circulation liability account.")
+
+        self._issuance_requests = issuance_requests
+        self._issuance_approvals = issuance_approvals
+        self._issuance_executions = issuance_executions
         return accounts, transactions, entries, report
 
     def report(self) -> dict[str, Any]:
@@ -135,6 +304,23 @@ class EconomySimulator:
             "total_asset_balances_minor": total_assets_minor,
             "total_asset_balances_srt": _format_srt(total_assets_minor),
             "accounts": account_rows,
+            "issuance_requests": [
+                {
+                    "request_id": request["request_id"],
+                    "requester_id": request["requester_id"],
+                    "beneficiary_account_id": request["beneficiary_account_id"],
+                    "amount_minor": request["amount_minor"],
+                    "amount_srt": _format_srt(request["amount_minor"]),
+                    "purpose": request["purpose"],
+                    "justification": request["justification"],
+                    "reference": request["reference"],
+                    "created_at": request["created_at"],
+                    "status": request["status"],
+                    "approval_reference": self._issuance_approvals.get(request["request_id"], {}).get("approval_reference", ""),
+                    "approved_at": self._issuance_approvals.get(request["request_id"], {}).get("approved_at", ""),
+                }
+                for request in self._issuance_requests.values()
+            ],
             "transactions": [
                 {
                     "transaction_id": item.transaction_id,
@@ -148,6 +334,8 @@ class EconomySimulator:
                 for item in ledger.transactions
             ],
             "money_issuance_enabled": False,
+            "sandbox_owner_approved_issuance_supported": True,
+            "owner_approval_required_for_issuance": True,
             "payroll_enabled": False,
             "tax_collection_enabled": False,
             "official_world_modified": False,
