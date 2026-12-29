@@ -411,7 +411,17 @@ class EconomyCliTests(unittest.TestCase):
             "status": "ACTIVE",
             "closed_at": "",
         }
-        for account in (reserve, seller, buyer, equity):
+        public_tax = {
+            "account_id": "PUBLIC-TAX-CLI",
+            "owner_type": "GOVERNMENT",
+            "owner_id": "GOVERNMENT",
+            "currency": "SRT",
+            "account_type": "ASSET",
+            "normal_side": "DEBIT",
+            "status": "ACTIVE",
+            "closed_at": "",
+        }
+        for account in (reserve, seller, buyer, equity, public_tax):
             engine.record_domain_event(
                 "economy.account_opened",
                 {"account": account, "actor_id": "OWNER"},
@@ -516,6 +526,17 @@ class EconomyCliTests(unittest.TestCase):
         self.assertEqual(code, 0, price_output)
         self.assertEqual(json.loads(price_output)["unit_price_minor"], 350)
 
+        code, tax_policy_output = self.run_cli(
+            "--sandbox-economy-set-sales-tax-policy",
+            "SALES-TAX-CLI-001",
+            "500",
+            "PUBLIC-TAX-CLI",
+            "CLI-TAX-APPROVAL-001",
+            owner_passwords=[owner_secret],
+        )
+        self.assertEqual(code, 0, tax_policy_output)
+        self.assertEqual(json.loads(tax_policy_output)["rate_bps"], 500)
+
         code, order_output = self.run_cli(
             "--sandbox-create-priced-customer-order",
             product["product_id"],
@@ -547,11 +568,32 @@ class EconomyCliTests(unittest.TestCase):
         code, report_output = self.run_cli("--sandbox-economy-report")
         self.assertEqual(code, 0, report_output)
         report = json.loads(report_output)
+        self.assertEqual(report["sales_tax_due_minor"], 35)
+        self.assertEqual(report["sales_tax_collected_minor"], 0)
+        sale_event_id = report["market_sales"][0]["event_id"]
+
+        code, tax_output = self.run_cli(
+            "--sandbox-economy-collect-sales-tax",
+            sale_event_id,
+            owner_passwords=[owner_secret],
+        )
+        self.assertEqual(code, 0, tax_output)
+        tax = json.loads(tax_output)
+        self.assertTrue(tax["paid"])
+        self.assertEqual(tax["amount_minor"], 35)
+
+        code, report_output = self.run_cli("--sandbox-economy-report")
+        self.assertEqual(code, 0, report_output)
+        report = json.loads(report_output)
         balances = {item["account_id"]: item["balance_minor"] for item in report["accounts"]}
         self.assertEqual(balances["BUYER-CLI"], 1300)
-        self.assertEqual(balances["SELLER-CLI"], 700)
+        self.assertEqual(balances["SELLER-CLI"], 665)
+        self.assertEqual(balances["PUBLIC-TAX-CLI"], 35)
         self.assertEqual(report["market_sales_count"], 1)
         self.assertEqual(report["market_sales_total_minor"], 700)
+        self.assertEqual(report["sales_tax_due_minor"], 0)
+        self.assertEqual(report["sales_tax_collected_minor"], 35)
+        self.assertEqual(report["sales_tax_assessments"][0]["status"], "PAID")
         self.assertFalse(report["official_world_modified"])
 
 if __name__ == "__main__":
