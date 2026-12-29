@@ -12,6 +12,7 @@ from .economy import EconomySimulator
 from .engine import SimulationEngine, SimulationError
 from .intercompany import IntercompanySimulator
 from .logistics import LogisticsSimulator
+from .politics import PoliticsError, PoliticsSimulator
 from .transport import TransportSimulator
 from .store import IntegrityError, utc_iso
 
@@ -35,6 +36,16 @@ def main() -> int:
     modes.add_argument("--sandbox-economy-report", action="store_true", help="Show SRT accounts and balances in the isolated sandbox")
     modes.add_argument("--sandbox-public-budget-report", action="store_true", help="Show government SRT budget balances, reservations, tax receipts and expenditures")
     modes.add_argument("--sandbox-banking-report", action="store_true", help="Show bank accounts, loan commitments, outstanding principal and interest estimates")
+    modes.add_argument("--sandbox-politics-report", action="store_true", help="Show sandbox political parties and election status")
+    modes.add_argument("--sandbox-politics-create-party", nargs=4, metavar=("PARTY_ID", "NAME", "PLATFORM", "APPROVAL_REFERENCE"), help="Create an owner-approved sandbox political party")
+    modes.add_argument("--sandbox-politics-create-election", nargs=7, metavar=("ELECTION_ID", "TITLE", "SEATS", "THRESHOLD_BPS", "OPENS_AT", "CLOSES_AT", "APPROVAL_REFERENCE"), help="Create an owner-approved sandbox election")
+    modes.add_argument("--sandbox-politics-register-candidate", nargs=5, metavar=("ELECTION_ID", "CANDIDATE_ID", "PARTY_ID", "DISPLAY_NAME", "PROGRAM"), help="Register a candidate in a DRAFT election")
+    modes.add_argument("--sandbox-politics-register-voter", nargs=2, metavar=("ELECTION_ID", "VOTER_REFERENCE"), help="Issue a one-use voter token; the token is shown only once")
+    modes.add_argument("--sandbox-politics-open-election", metavar="ELECTION_ID", help="Open a scheduled election after candidate and voter registration")
+    modes.add_argument("--sandbox-politics-cast-ballot", nargs=2, metavar=("ELECTION_ID", "CANDIDATE_ID"), help="Cast a ballot using a hidden one-use voter token")
+    modes.add_argument("--sandbox-politics-close-election", metavar="ELECTION_ID", help="Close an election after its configured end time")
+    modes.add_argument("--sandbox-politics-certify-election", metavar="ELECTION_ID", help="Certify and freeze the audited election result")
+    modes.add_argument("--sandbox-politics-results", metavar="ELECTION_ID", help="Show the certified election result")
     modes.add_argument("--sandbox-economy-create-loan-contract", nargs=14, metavar=("LOAN_ID", "BANK_ID", "BANK_CASH_ACCOUNT_ID", "BANK_LOAN_ASSET_ACCOUNT_ID", "BANK_INTEREST_REVENUE_ACCOUNT_ID", "BORROWER_OWNER_TYPE", "BORROWER_OWNER_ID", "BORROWER_CASH_ACCOUNT_ID", "BORROWER_LOAN_LIABILITY_ACCOUNT_ID", "BORROWER_INTEREST_EXPENSE_ACCOUNT_ID", "PRINCIPAL_MINOR", "ANNUAL_INTEREST_BPS", "TERM_DAYS", "APPROVAL_REFERENCE"), help="Approve and reserve a bank loan before disbursement")
     modes.add_argument("--sandbox-economy-disburse-loan", metavar="LOAN_ID", help="Disburse an approved SRT bank loan")
     modes.add_argument("--sandbox-economy-repay-loan", nargs=3, metavar=("LOAN_ID", "PAYMENT_MINOR", "PAYMENT_REFERENCE"), help="Record a bank loan repayment with interest and principal split")
@@ -232,6 +243,16 @@ def main() -> int:
         or args.sandbox_economy_set_product_price is not None
         or args.sandbox_economy_set_sales_tax_policy is not None
         or args.sandbox_economy_collect_sales_tax is not None
+        or args.sandbox_politics_report
+        or args.sandbox_politics_create_party is not None
+        or args.sandbox_politics_create_election is not None
+        or args.sandbox_politics_register_candidate is not None
+        or args.sandbox_politics_register_voter is not None
+        or args.sandbox_politics_open_election is not None
+        or args.sandbox_politics_cast_ballot is not None
+        or args.sandbox_politics_close_election is not None
+        or args.sandbox_politics_certify_election is not None
+        or args.sandbox_politics_results is not None
         or args.sandbox_run_days is not None
         or args.sandbox_list_work_items
         or args.sandbox_suggest_work_item_assignees is not None
@@ -375,6 +396,76 @@ def main() -> int:
             result = EconomySimulator(engine).public_budget_report()
         elif args.sandbox_banking_report:
             result = EconomySimulator(engine).banking_report()
+        elif args.sandbox_politics_report:
+            result = PoliticsSimulator(engine).report()
+        elif args.sandbox_politics_create_party is not None:
+            party_id, name, platform, approval_reference = args.sandbox_politics_create_party
+            owner_secret = getpass("Owner authorization secret: ")
+            result = PoliticsSimulator(engine).create_party(
+                party_id, name, platform, approval_reference, owner_secret
+            )
+        elif args.sandbox_politics_create_election is not None:
+            election_id, title, seats_text, threshold_text, opens_at, closes_at, approval_reference = args.sandbox_politics_create_election
+            owner_secret = getpass("Owner authorization secret: ")
+            result = PoliticsSimulator(engine).create_election(
+                election_id,
+                title,
+                int(seats_text),
+                int(threshold_text),
+                opens_at,
+                closes_at,
+                approval_reference,
+                owner_secret,
+            )
+        elif args.sandbox_politics_register_candidate is not None:
+            election_id, candidate_id, party_id, display_name, program = args.sandbox_politics_register_candidate
+            owner_secret = getpass("Owner authorization secret: ")
+            result = PoliticsSimulator(engine).register_candidate(
+                election_id,
+                candidate_id,
+                party_id,
+                display_name,
+                program,
+                owner_secret,
+            )
+        elif args.sandbox_politics_register_voter is not None:
+            election_id, voter_reference = args.sandbox_politics_register_voter
+            owner_secret = getpass("Owner authorization secret: ")
+            result = PoliticsSimulator(engine).register_voter(
+                election_id,
+                voter_reference,
+                owner_secret,
+            )
+        elif args.sandbox_politics_open_election is not None:
+            owner_secret = getpass("Owner authorization secret: ")
+            result = PoliticsSimulator(engine).open_election(
+                args.sandbox_politics_open_election,
+                owner_secret,
+            )
+        elif args.sandbox_politics_cast_ballot is not None:
+            election_id, candidate_id = args.sandbox_politics_cast_ballot
+            voter_token = getpass("Voter token (input hidden): ")
+            result = PoliticsSimulator(engine).cast_ballot(
+                election_id,
+                voter_token,
+                candidate_id,
+            )
+        elif args.sandbox_politics_close_election is not None:
+            owner_secret = getpass("Owner authorization secret: ")
+            result = PoliticsSimulator(engine).close_election(
+                args.sandbox_politics_close_election,
+                owner_secret,
+            )
+        elif args.sandbox_politics_certify_election is not None:
+            owner_secret = getpass("Owner authorization secret: ")
+            result = PoliticsSimulator(engine).certify_election(
+                args.sandbox_politics_certify_election,
+                owner_secret,
+            )
+        elif args.sandbox_politics_results is not None:
+            result = PoliticsSimulator(engine).get_election_result(
+                args.sandbox_politics_results
+            )
         elif args.sandbox_economy_create_loan_contract is not None:
             (
                 loan_id,
@@ -1176,7 +1267,7 @@ def main() -> int:
                 result = company.cancel_work_item(args.sandbox_cancel_work_item, args.reason)
         _json(result)
         return 0
-    except (SimulationError, IntegrityError, OSError, ValueError) as exc:
+    except (PoliticsError, SimulationError, IntegrityError, OSError, ValueError) as exc:
         print(f"SIMULATION ERROR: {exc}")
         return 2
 
