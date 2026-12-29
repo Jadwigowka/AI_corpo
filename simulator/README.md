@@ -218,4 +218,21 @@ Cykl przesyłki:
 
 Wszystkie operacje są zdarzeniowe i odtwarzalne. Reklamacje są wyłącznie ewidencją operacyjną — nie powodują odszkodowań, płatności ani zapisów księgowych.
 
-**Zakres obecnej wersji:** backend transportowy jest osobnym rejestrem przewozów. Powiązanie przesyłki z `WAREHOUSE_TRANSFER` lub zamówieniem zapisuje referencję, ale jeszcze nie steruje automatycznie rozchodem i przyjęciem stanów magazynowych. Integracja z istniejącymi przesunięciami i dostawami oraz GUI/CLI pozostaje kolejnym krokiem.
+CLI sandboxa:
+```bash
+python -m simulator --sandbox-list-transport-carriers
+python -m simulator --sandbox-create-transport-carrier ORG_ID "Przewoźnik"
+python -m simulator --sandbox-create-transport-vehicle CARRIER_ID "Ciężarówka 01" TRUCK 100
+python -m simulator --sandbox-create-transport-route CARRIER_ID Warszawa Gdańsk 340 2
+python -m simulator --sandbox-list-transport-routes
+python -m simulator --sandbox-create-freight-shipment CARRIER_ID VEHICLE_ID ROUTE_ID "Komponenty stalowe" 40
+python -m simulator --sandbox-dispatch-freight-shipment SHIPMENT_ID
+python -m simulator --sandbox-delay-freight-shipment SHIPMENT_ID 1.5 --reason "Zamknięta droga"
+python -m simulator --sandbox-report-freight-incident SHIPMENT_ID 2 1 --description "Uszkodzone i brakujące sztuki"
+python -m simulator --sandbox-step-hours 3.5
+python -m simulator --sandbox-arrive-freight-shipment SHIPMENT_ID
+python -m simulator --sandbox-create-transport-claim SHIPMENT_ID "Reklamacja uszkodzonego ładunku"
+python -m simulator --sandbox-decide-transport-claim CLAIM_ID ACCEPTED --reason "Dokumentacja potwierdza incydent"
+```
+
+**Zakres obecnej wersji:** backend i podstawowe operacje CLI są dostępne. Backend transportowy jest osobnym rejestrem przewozów. Powiązanie przesyłki z `WAREHOUSE_TRANSFER` lub zamówieniem zapisuje referencję, ale jeszcze nie steruje automatycznie rozchodem i przyjęciem stanów magazynowych. Integracja z istniejącymi przesunięciami i dostawami oraz GUI pozostaje kolejnym krokiem.
