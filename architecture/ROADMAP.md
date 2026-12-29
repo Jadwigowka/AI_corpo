@@ -77,7 +77,7 @@ Nie rozpoczynać równolegle wielu etapów. Najpierw zakończyć i zweryfikować
 - [x] Integracja stanów lokalizacyjnych z rezerwacją, dostawą i anulowaniem zamówień klientów.
 - [x] Atomowe przyjęcie ukończonej produkcji do wskazanego lub domyślnego magazynu.
 - [x] Integracja lokalnych stanów z wysyłką i odbiorem zamówień międzyfirmowych (rezerwacja FIFO u dostawcy, wydanie przy wysyłce, przyjęcie do magazynu kupującego).
-- [ ] Integracja zwrotów międzyfirmowych z lokalnymi stanami magazynowymi, w tym rezerwacja u kupującego i przyjęcie zwrotu u dostawcy.
+- [x] Integracja zwrotów międzyfirmowych z lokalnymi stanami magazynowymi: rezerwacja FIFO u kupującego, rozchód przy wysyłce i przyjęcie u dostawcy z kontrolą pojemności.
 - [ ] Przewoźnicy, pojazdy, trasy, czas transportu, opóźnienia i szkody.
 - [ ] Osobna, bezpieczna implementacja gospodarki; bez uruchamiania SRT na tym etapie.
 
