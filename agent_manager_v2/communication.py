@@ -36,7 +36,6 @@ class CommunicationService:
         self.mailbox_dir = self.root / "agent_manager_data" / "communication"
         self.mailbox_file = self.mailbox_dir / "messages.jsonl"
         self.events_file = self.mailbox_dir / "events.jsonl"
-        self._ensure_storage()
 
     @staticmethod
     def _organization(agent: dict[str, str]) -> str:
@@ -172,18 +171,32 @@ class CommunicationService:
 
     def _status_index(self) -> dict[str, dict[str, Any]]:
         index: dict[str, dict[str, Any]] = {}
+        messages = {
+            item.get("message_id"): item
+            for item in self._read_jsonl(self.mailbox_file)
+            if isinstance(item.get("message_id"), str)
+        }
         for event in self._read_jsonl(self.events_file):
             message_id = event.get("message_id")
             event_type = event.get("event_type")
             actor_id = event.get("actor_id")
             timestamp = event.get("timestamp")
+            message = messages.get(message_id)
             if (
                 not isinstance(message_id, str)
                 or event_type not in ALLOWED_STATUS_EVENTS
                 or not isinstance(actor_id, str)
                 or not isinstance(timestamp, str)
+                or message is None
             ):
                 raise CommunicationError("Mailbox event log contains an invalid status record.")
+            if event_type in {"DELIVERED", "READ"} and actor_id not in message.get("recipient_ids", []):
+                raise CommunicationError("Mailbox event log contains a status event from a non-recipient.")
+            if event_type == "REPLIED" and (
+                actor_id != message.get("sender_id")
+                and actor_id not in message.get("recipient_ids", [])
+            ):
+                raise CommunicationError("Mailbox event log contains a reply event from a non-participant.")
             entry = index.setdefault(message_id, {"recipients": {}, "replies": []})
             if event_type in {"DELIVERED", "READ"}:
                 recipient = entry["recipients"].setdefault(actor_id, {})
@@ -481,7 +494,10 @@ class AgentMailbox:
         recipients = (
             [original["sender_id"]]
             if self.agent_id in original.get("recipient_ids", [])
-            else original.get("recipient_ids", [])
+            else [
+                recipient for recipient in original.get("recipient_ids", [])
+                if recipient != self.agent_id
+            ]
         )
         if not recipients or self.agent_id in recipients:
             raise CommunicationError("The original message has no eligible reply recipient.")
