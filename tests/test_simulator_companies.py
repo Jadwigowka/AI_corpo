@@ -931,6 +931,129 @@ class CompanySimulatorTests(unittest.TestCase):
         )
 
 
+
+
+    def test_skill_aware_assignee_recommendations_require_verified_competencies(self):
+        self.engine.create_entity("agent-AGENT-003", "person", {
+            "agent_id": "AGENT-003",
+            "runtime_status": "verified",
+            "display_name": "HR Specialist",
+        }, status="REGISTERED")
+        self.engine.create_entity("employment-ACME-001-AGENT-003", "employment", {
+            "employee_id": "AGENT-003",
+            "employment_status": "active_working_assignment",
+            "department": "HR",
+            "role": "HR Specialist",
+        }, status="active_working_assignment")
+
+        target = self.create_item()
+        with self.assertRaisesRegex(SimulationError, "evidence note"):
+            self.company.set_employee_skill_profile("ACME-001", "AGENT-001", [{
+                "name": "Python", "level": 5, "verified": True,
+            }])
+
+        programmer_profile = self.company.set_employee_skill_profile(
+            "ACME-001", "AGENT-001", [
+                {
+                    "name": "Python", "level": 5, "verified": True,
+                    "evidence": "Reviewed production Python code and test suite.",
+                },
+                {
+                    "name": "SQL", "level": 3, "verified": True,
+                    "evidence": "Validated database schema and query optimization.",
+                },
+            ],
+        )
+        self.assertEqual(len(programmer_profile["skills"]), 2)
+
+        hr_profile = self.company.set_employee_skill_profile(
+            "ACME-001", "AGENT-003", [
+                {
+                    "name": "python", "level": 5, "verified": False,
+                    "evidence": "",
+                },
+            ],
+        )
+        self.assertFalse(hr_profile["skills"][0]["verified"])
+
+        task = self.company.set_work_item_required_skills(
+            target["work_item_id"], [
+                {"name": "python", "min_level": 4},
+                {"name": "SQL", "min_level": 2},
+            ],
+        )
+        self.assertEqual(len(task["required_skills"]), 2)
+
+        sequence_before = self.engine.state["sequence"]
+        suggestions = self.company.suggest_work_item_assignees(target["work_item_id"])
+        self.assertEqual(self.engine.state["sequence"], sequence_before)
+        self.assertEqual(
+            [item["employee_id"] for item in suggestions],
+            ["AGENT-001", "AGENT-003"],
+        )
+        programmer = suggestions[0]
+        self.assertTrue(programmer["skills_qualified"])
+        self.assertEqual(programmer["matched_skill_count"], 2)
+        self.assertEqual(programmer["skill_coverage"], 1.0)
+        self.assertEqual(programmer["missing_skills"], [])
+        self.assertFalse(programmer["department_match"])
+
+        hr_specialist = suggestions[1]
+        self.assertFalse(hr_specialist["skills_qualified"])
+        self.assertEqual(hr_specialist["matched_skill_count"], 0)
+        self.assertEqual(hr_specialist["unverified_skills"], ["python"])
+        self.assertEqual(hr_specialist["missing_skills"], ["SQL"])
+        self.assertTrue(hr_specialist["department_match"])
+        self.assertNotIn("AGENT-002", [item["employee_id"] for item in suggestions])
+
+        self.company.assign_work_item(target["work_item_id"], "AGENT-001")
+        self.company.start_work_item(target["work_item_id"], actor_id="AGENT-001")
+        with self.assertRaisesRegex(SimulationError, "only before work starts"):
+            self.company.set_work_item_required_skills(
+                target["work_item_id"], [{"name": "Python", "min_level": 1}],
+            )
+
+        replay = SimulationEngine(
+            self.root, self.root / "sandbox/company.sqlite3", sandbox=True,
+        )
+        replay_company = CompanySimulator(replay)
+        replay_profile = replay_company.get_employee_skill_profile(
+            "ACME-001", "AGENT-001",
+        )
+        self.assertEqual(len(replay_profile["skills"]), 2)
+        replay_task = replay_company._get_work_item(target["work_item_id"])
+        self.assertEqual(len(replay_task["required_skills"]), 2)
+        replay_suggestions = replay_company.suggest_work_item_assignees(
+            target["work_item_id"],
+        )
+        self.assertTrue(replay_suggestions[0]["skills_qualified"])
+
+    def test_skill_profile_and_task_requirements_validate_duplicates_and_levels(self):
+        with self.assertRaisesRegex(SimulationError, "Duplicate employee skill"):
+            self.company.set_employee_skill_profile("ACME-001", "AGENT-001", [
+                {"name": "Python", "level": 3, "verified": False},
+                {"name": " python ", "level": 4, "verified": False},
+            ])
+        with self.assertRaisesRegex(SimulationError, "integer from 1 to 5"):
+            self.company.set_employee_skill_profile("ACME-001", "AGENT-001", [
+                {"name": "Python", "level": 6, "verified": False},
+            ])
+        target = self.create_item()
+        with self.assertRaisesRegex(SimulationError, "Duplicate required skill"):
+            self.company.set_work_item_required_skills(target["work_item_id"], [
+                {"name": "Python", "min_level": 2},
+                {"name": "python", "min_level": 3},
+            ])
+        with self.assertRaisesRegex(SimulationError, "integer from 1 to 5"):
+            self.company.set_work_item_required_skills(target["work_item_id"], [
+                {"name": "Python", "min_level": 0},
+            ])
+        self.assertEqual(
+            self.company.get_employee_skill_profile("ACME-001", "AGENT-001"),
+            None,
+        )
+
+
 if __name__ == "__main__":
     unittest.main()
 
