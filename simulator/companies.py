@@ -161,6 +161,7 @@ class CompanySimulator:
                         order["status"] = "COMPLETED"
                         order["completed_at"] = event["occurred_at"]
                         order["result_note"] = payload.get("result_note", "")
+                        order["warehouse_id"] = payload.get("warehouse_id")
                         product = state["products"].get(order["product_id"])
                         if product is not None:
                             product["stock_quantity"] = product.get("stock_quantity", 0) + order["quantity"]
@@ -689,6 +690,7 @@ class CompanySimulator:
         *,
         actor_id: str = "OWNER",
         result_note: str = "",
+        warehouse_id: str | None = None,
     ) -> dict[str, Any]:
         order = self._get_production_order(production_order_id)
         if order["status"] != "IN_PROGRESS":
@@ -703,10 +705,35 @@ class CompanySimulator:
                 raise SimulationError("Production reservation is no longer intact.")
             if resource["reserved"] < allocation["quantity"] or resource["quantity"] < allocation["quantity"]:
                 raise SimulationError("Reserved production resources are no longer available.")
+
+        from .logistics import LogisticsSimulator
+
+        logistics = LogisticsSimulator(self.engine)
+        warehouses = [
+            warehouse for warehouse in logistics.list_warehouses(order["organization_id"])
+            if warehouse["status"] == "ACTIVE"
+        ]
+        destination_warehouse_id = None
+        if warehouses:
+            destination_warehouse_id = warehouse_id or warehouses[0]["warehouse_id"]
+            destination = logistics._warehouse(destination_warehouse_id)
+            if destination["organization_id"] != order["organization_id"]:
+                raise SimulationError("Production output must be received by a warehouse of the product organization.")
+            capacity = destination.get("capacity_units")
+            if capacity is not None:
+                occupancy = logistics._warehouse_occupancy(logistics._state(), destination_warehouse_id)
+                if occupancy + order["quantity"] > capacity:
+                    raise SimulationError("Production output would exceed warehouse capacity.")
+        elif warehouse_id is not None:
+            raise SimulationError("Cannot select a warehouse because the organization has no active warehouses.")
+
         self.engine.record_domain_event(
             "company.production_order_completed",
             {
                 "production_order_id": production_order_id,
+                "product_id": order["product_id"],
+                "quantity": order["quantity"],
+                "warehouse_id": destination_warehouse_id,
                 "actor_id": actor_id,
                 "result_note": result_note.strip(),
             },
