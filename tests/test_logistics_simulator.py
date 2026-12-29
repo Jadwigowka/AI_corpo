@@ -135,6 +135,48 @@ class LogisticsSimulatorTests(unittest.TestCase):
                 self.product_id, 1, reason="Would exceed reserved incoming capacity.",
             )
 
+    def test_customer_order_reserves_and_delivers_from_warehouse_atomically(self):
+        order = self.company.create_customer_order(
+            "ACME-001", self.product_id, 6, "Regional customer",
+        )
+        self.company.accept_customer_order(order["order_id"])
+        inventory = self.logistics.warehouse_inventory(self.source["warehouse_id"])["items"][0]
+        self.assertEqual(inventory["quantity"], 8)
+        self.assertEqual(inventory["reserved_quantity"], 6)
+        self.assertEqual(inventory["available_quantity"], 2)
+
+        self.company.deliver_customer_order(order["order_id"], delivery_note="Delivered to customer.")
+        inventory = self.logistics.warehouse_inventory(self.source["warehouse_id"])["items"][0]
+        self.assertEqual(inventory["quantity"], 2)
+        self.assertEqual(inventory["reserved_quantity"], 0)
+        self.assertEqual(inventory["available_quantity"], 2)
+        self.assertEqual(self.company._get_product(self.product_id)["stock_quantity"], 2)
+
+        replay = SimulationEngine(self.root, self.root / "sandbox/logistics.sqlite3", sandbox=True)
+        replay_logistics = LogisticsSimulator(replay)
+        replay_inventory = replay_logistics.warehouse_inventory(self.source["warehouse_id"])["items"][0]
+        self.assertEqual(replay_inventory["quantity"], 2)
+        self.assertEqual(replay_inventory["reserved_quantity"], 0)
+
+    def test_customer_order_cancellation_releases_warehouse_reservation(self):
+        order = self.company.create_customer_order(
+            "ACME-001", self.product_id, 5, "Customer cancelling",
+        )
+        self.company.accept_customer_order(order["order_id"])
+        self.company.cancel_customer_order(order["order_id"], "Customer cancelled the order.")
+        inventory = self.logistics.warehouse_inventory(self.source["warehouse_id"])["items"][0]
+        self.assertEqual(inventory["quantity"], 8)
+        self.assertEqual(inventory["reserved_quantity"], 0)
+        self.assertEqual(inventory["available_quantity"], 8)
+
+    def test_customer_order_cannot_bypass_existing_warehouse_stock_shortage(self):
+        order = self.company.create_customer_order(
+            "ACME-001", self.product_id, 9, "Customer requiring more stock",
+        )
+        with self.assertRaisesRegex(SimulationError, "Insufficient warehouse stock"):
+            self.company.accept_customer_order(order["order_id"])
+        self.assertEqual(self.company._get_customer_order(order["order_id"])["status"], "REQUESTED")
+
     def test_dispatch_append_failure_does_not_remove_source_stock(self):
         transfer = self.logistics.create_transfer(
             self.source["warehouse_id"], self.destination["warehouse_id"],
