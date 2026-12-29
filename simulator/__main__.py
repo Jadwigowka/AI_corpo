@@ -9,6 +9,7 @@ from .bootstrap import seed_registry_snapshot
 from .companies import CompanySimulator
 from .engine import SimulationEngine, SimulationError
 from .intercompany import IntercompanySimulator
+from .logistics import LogisticsSimulator
 from .store import IntegrityError, utc_iso
 
 
@@ -78,6 +79,15 @@ def main() -> int:
     modes.add_argument("--sandbox-create-intercompany-return-shipment", metavar="RETURN_ID", help="Prepare an accepted return shipment")
     modes.add_argument("--sandbox-dispatch-intercompany-return-shipment", metavar="SHIPMENT_ID", help="Dispatch a prepared return shipment")
     modes.add_argument("--sandbox-deliver-intercompany-return-shipment", metavar="SHIPMENT_ID", help="Confirm supplier receipt of a return")
+    modes.add_argument("--sandbox-list-warehouses", action="store_true", help="List sandbox warehouses")
+    modes.add_argument("--sandbox-create-warehouse", nargs=3, metavar=("ORG_ID", "NAME", "LOCATION"), help="Create a warehouse")
+    modes.add_argument("--sandbox-initialize-warehouse-stock", nargs=3, metavar=("WAREHOUSE_ID", "PRODUCT_ID", "QUANTITY"), help="Allocate unassigned product stock to a warehouse")
+    modes.add_argument("--sandbox-list-warehouse-inventory", action="store_true", help="List warehouse inventory")
+    modes.add_argument("--sandbox-list-warehouse-transfers", action="store_true", help="List internal warehouse transfers")
+    modes.add_argument("--sandbox-create-warehouse-transfer", nargs=4, metavar=("SOURCE_ID", "DESTINATION_ID", "PRODUCT_ID", "QUANTITY"), help="Create an internal warehouse transfer")
+    modes.add_argument("--sandbox-dispatch-warehouse-transfer", metavar="TRANSFER_ID", help="Dispatch a prepared warehouse transfer")
+    modes.add_argument("--sandbox-receive-warehouse-transfer", metavar="TRANSFER_ID", help="Receive an in-transit warehouse transfer")
+    modes.add_argument("--sandbox-cancel-warehouse-transfer", metavar="TRANSFER_ID", help="Cancel a transfer before dispatch")
     parser.add_argument("--sandbox", action="store_true", help="Use isolated sandbox database")
     parser.add_argument("--department", default="General", help="Department for a new work item")
     parser.add_argument("--project-id", default=None, help="Optional project link for a new work item")
@@ -143,6 +153,23 @@ def main() -> int:
         or args.sandbox_dispatch_intercompany_shipment is not None
         or args.sandbox_deliver_intercompany_shipment is not None
         or args.sandbox_list_incoming_inventory
+        or args.sandbox_list_intercompany_returns
+        or args.sandbox_create_intercompany_return is not None
+        or args.sandbox_accept_intercompany_return is not None
+        or args.sandbox_reject_intercompany_return is not None
+        or args.sandbox_list_intercompany_return_shipments
+        or args.sandbox_create_intercompany_return_shipment is not None
+        or args.sandbox_dispatch_intercompany_return_shipment is not None
+        or args.sandbox_deliver_intercompany_return_shipment is not None
+        or args.sandbox_list_warehouses
+        or args.sandbox_create_warehouse is not None
+        or args.sandbox_initialize_warehouse_stock is not None
+        or args.sandbox_list_warehouse_inventory
+        or args.sandbox_list_warehouse_transfers
+        or args.sandbox_create_warehouse_transfer is not None
+        or args.sandbox_dispatch_warehouse_transfer is not None
+        or args.sandbox_receive_warehouse_transfer is not None
+        or args.sandbox_cancel_warehouse_transfer is not None
         or args.sandbox_step_hours is not None
         or args.sandbox_step_days is not None
     )
@@ -167,6 +194,7 @@ def main() -> int:
         else:
             company = CompanySimulator(engine)
             trade = IntercompanySimulator(engine)
+            logistics = LogisticsSimulator(engine)
             if args.sandbox_company_report:
                 result = company.report()
             elif args.sandbox_run_days is not None:
@@ -310,6 +338,27 @@ def main() -> int:
                 result = trade.dispatch_return_shipment(args.sandbox_dispatch_intercompany_return_shipment, note=args.result)
             elif args.sandbox_deliver_intercompany_return_shipment is not None:
                 result = trade.deliver_return_shipment(args.sandbox_deliver_intercompany_return_shipment, note=args.result)
+            elif args.sandbox_list_warehouses:
+                result = {"warehouses": logistics.list_warehouses()}
+            elif args.sandbox_create_warehouse is not None:
+                organization_id, name, location = args.sandbox_create_warehouse
+                result = logistics.create_warehouse(organization_id, name, location)
+            elif args.sandbox_initialize_warehouse_stock is not None:
+                warehouse_id, product_id, quantity_text = args.sandbox_initialize_warehouse_stock
+                result = logistics.initialize_stock(warehouse_id, product_id, int(quantity_text), note=args.result)
+            elif args.sandbox_list_warehouse_inventory:
+                result = {"inventory": logistics.list_inventory()}
+            elif args.sandbox_list_warehouse_transfers:
+                result = {"transfers": logistics.list_transfers()}
+            elif args.sandbox_create_warehouse_transfer is not None:
+                source_id, destination_id, product_id, quantity_text = args.sandbox_create_warehouse_transfer
+                result = logistics.create_transfer(source_id, destination_id, product_id, int(quantity_text), reason=args.reason)
+            elif args.sandbox_dispatch_warehouse_transfer is not None:
+                result = logistics.dispatch_transfer(args.sandbox_dispatch_warehouse_transfer, note=args.result)
+            elif args.sandbox_receive_warehouse_transfer is not None:
+                result = logistics.receive_transfer(args.sandbox_receive_warehouse_transfer, note=args.result)
+            elif args.sandbox_cancel_warehouse_transfer is not None:
+                result = logistics.cancel_transfer(args.sandbox_cancel_warehouse_transfer, args.reason)
             elif args.sandbox_list_incoming_inventory:
                 result = {"incoming_inventory": trade.incoming_inventory()}
             elif args.sandbox_list_resources:
