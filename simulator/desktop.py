@@ -60,6 +60,7 @@ class CompanySimulationWindow:
         resource_tab = ttk.Frame(tabs, padding=8)
         product_tab = ttk.Frame(tabs, padding=8)
         production_tab = ttk.Frame(tabs, padding=8)
+        customer_tab = ttk.Frame(tabs, padding=8)
         alerts_tab = ttk.Frame(tabs, padding=8)
         tabs.add(company_tab, text="Firmy i zatrudnienie")
         tabs.add(work_tab, text="Zadania firmowe")
@@ -67,6 +68,7 @@ class CompanySimulationWindow:
         tabs.add(resource_tab, text="Zasoby")
         tabs.add(product_tab, text="Produkty i usługi")
         tabs.add(production_tab, text="Produkcja")
+        tabs.add(customer_tab, text="Zamówienia")
         tabs.add(alerts_tab, text="Alerty")
 
         self.company_tree = ttk.Treeview(
@@ -305,6 +307,40 @@ class CompanySimulationWindow:
         self.production_tree.pack(side="left", fill="both", expand=True)
         production_scroll.pack(side="right", fill="y")
 
+        customer_toolbar = ttk.Frame(customer_tab)
+        customer_toolbar.pack(fill="x", pady=(0, 6))
+        ttk.Button(customer_toolbar, text="Nowe zamówienie z produktu", command=self.create_customer_order).pack(side="left", padx=(0, 4))
+        ttk.Button(customer_toolbar, text="Akceptuj i rezerwuj", command=self.accept_customer_order).pack(side="left", padx=4)
+        ttk.Button(customer_toolbar, text="Oznacz jako dostarczone", command=self.deliver_customer_order).pack(side="left", padx=4)
+        ttk.Button(customer_toolbar, text="Anuluj zamówienie", command=self.cancel_customer_order).pack(side="left", padx=4)
+        ttk.Button(customer_toolbar, text="Pokaż wszystkie", command=self.refresh).pack(side="left", padx=4)
+
+        customer_frame = ttk.LabelFrame(customer_tab, text="Zamówienia klientów — bez płatności i księgowania", padding=4)
+        customer_frame.pack(fill="both", expand=True)
+        self.customer_tree = ttk.Treeview(
+            customer_frame,
+            columns=("id", "organization", "buyer", "product", "quantity", "status", "due", "created"),
+            show="headings",
+            height=16,
+        )
+        customer_columns = {
+            "id": ("Zamówienie", 180),
+            "organization": ("Firma", 120),
+            "buyer": ("Klient", 180),
+            "product": ("Produkt", 220),
+            "quantity": ("Ilość", 70),
+            "status": ("Status", 110),
+            "due": ("Termin", 160),
+            "created": ("Utworzono UTC", 170),
+        }
+        for column, (heading, width) in customer_columns.items():
+            self.customer_tree.heading(column, text=heading)
+            self.customer_tree.column(column, width=width, minwidth=55, anchor="w")
+        customer_scroll = ttk.Scrollbar(customer_frame, orient="vertical", command=self.customer_tree.yview)
+        self.customer_tree.configure(yscrollcommand=customer_scroll.set)
+        self.customer_tree.pack(side="left", fill="both", expand=True)
+        customer_scroll.pack(side="right", fill="y")
+
         alert_frame = ttk.LabelFrame(alerts_tab, text="Bieżące alerty operacyjne", padding=4)
         alert_frame.pack(fill="both", expand=True)
         self.alert_tree = ttk.Treeview(
@@ -440,6 +476,24 @@ class CompanySimulationWindow:
                         reservation["status"],
                     ),
                 )
+            for item in self.customer_tree.get_children():
+                self.customer_tree.delete(item)
+            for order in self.company.list_customer_orders():
+                self.customer_tree.insert(
+                    "",
+                    "end",
+                    iid=order["order_id"],
+                    values=(
+                        order["order_id"],
+                        order["organization_id"],
+                        order["buyer"],
+                        order["product_name"],
+                        order["quantity"],
+                        order["status"],
+                        order.get("due_at") or "—",
+                        order["created_at"],
+                    ),
+                )
             for item in self.alert_tree.get_children():
                 self.alert_tree.delete(item)
             for index, alert in enumerate(report["alerts"]):
@@ -504,6 +558,104 @@ class CompanySimulationWindow:
             )
         except (SimulationError, IntegrityError, OSError, ValueError) as exc:
             messagebox.showerror("Błąd symulatora", str(exc), parent=self.window)
+
+    def _selected_customer_order_id(self) -> str | None:
+        selection = self.customer_tree.selection()
+        return selection[0] if selection else None
+
+    def create_customer_order(self) -> None:
+        product_id = self._selected_product_id()
+        if not product_id:
+            messagebox.showwarning(
+                "Wybór produktu",
+                "Najpierw wybierz produkt fizyczny w zakładce Produkty i usługi.",
+                parent=self.window,
+            )
+            return
+        product = self.company._get_product(product_id)
+        if product["product_type"] != "PHYSICAL_PRODUCT" or product["status"] != "AVAILABLE":
+            messagebox.showwarning(
+                "Produkt niedostępny",
+                "Zamówienia można tworzyć wyłącznie dla produktów fizycznych ze statusem AVAILABLE.",
+                parent=self.window,
+            )
+            return
+        buyer = simpledialog.askstring("Nowe zamówienie", "Nazwa klienta:", parent=self.window)
+        if not buyer:
+            return
+        quantity = simpledialog.askinteger(
+            "Nowe zamówienie", "Zamawiana ilość:", minvalue=1, parent=self.window,
+        )
+        if quantity is None:
+            return
+        due_at = simpledialog.askstring(
+            "Nowe zamówienie",
+            "Termin UTC w formacie ISO-8601 (opcjonalnie):",
+            parent=self.window,
+        ) or ""
+        try:
+            order = self.company.create_customer_order(
+                product["organization_id"], product_id, quantity, buyer.strip(),
+                due_at=due_at.strip() or None,
+            )
+            self.refresh()
+            messagebox.showinfo(
+                "Zamówienie utworzone",
+                f"{order['order_id']} — REQUESTED. Stan magazynowy nie został jeszcze zarezerwowany.",
+                parent=self.window,
+            )
+        except SimulationError as exc:
+            messagebox.showerror("Nie utworzono zamówienia", str(exc), parent=self.window)
+
+    def accept_customer_order(self) -> None:
+        order_id = self._selected_customer_order_id()
+        if not order_id:
+            messagebox.showwarning("Wybór zamówienia", "Najpierw wybierz zamówienie.", parent=self.window)
+            return
+        try:
+            order = self.company.accept_customer_order(order_id)
+            self.refresh()
+            messagebox.showinfo(
+                "Zamówienie zaakceptowane",
+                f"{order_id}: zarezerwowano {order['quantity']} szt.",
+                parent=self.window,
+            )
+        except SimulationError as exc:
+            messagebox.showerror("Nie zaakceptowano zamówienia", str(exc), parent=self.window)
+
+    def deliver_customer_order(self) -> None:
+        order_id = self._selected_customer_order_id()
+        if not order_id:
+            messagebox.showwarning("Wybór zamówienia", "Najpierw wybierz zamówienie.", parent=self.window)
+            return
+        if not messagebox.askyesno(
+            "Potwierdź dostawę",
+            "Oznaczyć zamówienie jako dostarczone? Stan magazynowy zostanie pomniejszony.",
+            parent=self.window,
+        ):
+            return
+        note = simpledialog.askstring("Dostawa", "Notatka dostawy (opcjonalnie):", parent=self.window) or ""
+        try:
+            self.company.deliver_customer_order(order_id, delivery_note=note)
+            self.refresh()
+        except SimulationError as exc:
+            messagebox.showerror("Nie zrealizowano dostawy", str(exc), parent=self.window)
+
+    def cancel_customer_order(self) -> None:
+        order_id = self._selected_customer_order_id()
+        if not order_id:
+            messagebox.showwarning("Wybór zamówienia", "Najpierw wybierz zamówienie.", parent=self.window)
+            return
+        reason = simpledialog.askstring(
+            "Anulowanie zamówienia", "Powód anulowania:", parent=self.window,
+        )
+        if not reason:
+            return
+        try:
+            self.company.cancel_customer_order(order_id, reason.strip())
+            self.refresh()
+        except SimulationError as exc:
+            messagebox.showerror("Nie anulowano zamówienia", str(exc), parent=self.window)
 
     def _selected_production_order_id(self) -> str | None:
         selection = self.production_tree.selection()
