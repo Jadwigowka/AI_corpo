@@ -58,6 +58,7 @@ class WorldReportSimulator:
                 "payroll_salary_policies": payroll["salary_policy_count"],
                 "payroll_tax_policies": payroll["payroll_tax_policy_count"],
                 "completed_payroll_batches": payroll["completed_batch_count"],
+                "payroll_paid_minor": payroll["total_payroll_paid_minor"],
                 "payroll_gross_paid_minor": payroll["total_payroll_paid_minor"],
                 "payroll_net_paid_minor": sum(
                     item.get("total_net_paid_minor", item["total_paid_minor"])
