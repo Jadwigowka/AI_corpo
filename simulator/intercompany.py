@@ -19,6 +19,14 @@ class IntercompanySimulator:
         self.companies = CompanySimulator(engine)
 
     def _state(self) -> dict[str, dict[str, Any]]:
+        if any(
+            event["event_type"] == "company.intercompany.shipment_delivered"
+            and isinstance(event["payload"].get("settlement"), dict)
+            for event in self.engine.state["domain_events"]
+        ):
+            from .economy import EconomySimulator
+
+            EconomySimulator(self.engine)
         orders: dict[str, dict[str, Any]] = {}
         shipments: dict[str, dict[str, Any]] = {}
         incoming: dict[str, dict[str, Any]] = {}
@@ -183,7 +191,7 @@ class IntercompanySimulator:
     def create_order(
         self, buyer_organization_id: str, supplier_organization_id: str,
         product_id: str, quantity: int, *, requested_by: str = "OWNER",
-        due_at: str | None = None,
+        due_at: str | None = None, buyer_account_id: str | None = None,
     ) -> dict[str, Any]:
         self.companies._organization(buyer_organization_id)
         self.companies._organization(supplier_organization_id)
@@ -192,9 +200,31 @@ class IntercompanySimulator:
         product = self.companies._get_product(product_id)
         if product["organization_id"] != supplier_organization_id:
             raise SimulationError("The selected product does not belong to the supplier.")
+        if buyer_account_id is not None:
+            from .economy import EconomySimulator
+
+            buyer_account_id = str(buyer_account_id).strip()
+            economy = EconomySimulator(self.engine)
+            buyer_account = next(
+                (
+                    account for account in economy.report()["accounts"]
+                    if account["account_id"] == buyer_account_id
+                ),
+                None,
+            )
+            if buyer_account is None or (
+                buyer_account["owner_type"] != "ORGANIZATION"
+                or buyer_account["owner_id"] != buyer_organization_id
+                or buyer_account["account_type"] != "ASSET"
+                or buyer_account["status"] != "ACTIVE"
+            ):
+                raise SimulationError(
+                    "A priced inter-company order requires an active SRT asset account owned by the buyer organization."
+                )
         customer_order = self.companies.create_customer_order(
             supplier_organization_id, product_id, quantity, buyer_organization_id,
             requested_by=requested_by, due_at=due_at,
+            buyer_account_id=buyer_account_id,
         )
         now = utc_iso(self.engine.simulation_time)
         order = {
@@ -210,6 +240,14 @@ class IntercompanySimulator:
             "updated_at": now,
             "history": [{"status": "REQUESTED", "at": now, "actor_id": requested_by}],
         }
+        if buyer_account_id is not None:
+            order.update({
+                "buyer_account_id": buyer_account_id,
+                "seller_account_id": customer_order["seller_account_id"],
+                "unit_price_minor": customer_order["unit_price_minor"],
+                "total_price_minor": customer_order["total_price_minor"],
+                "currency": customer_order["currency"],
+            })
         self.engine.record_domain_event("company.intercompany.order_created", {"order": order})
         return deepcopy(self._state()["orders"][order["order_id"]])
 
@@ -271,6 +309,7 @@ class IntercompanySimulator:
 
     def deliver_shipment(
         self, shipment_id: str, *, actor_id: str = "OWNER", note: str = "",
+        owner_secret: str | None = None,
     ) -> dict[str, Any]:
         shipment = self._get_shipment(shipment_id)
         if shipment["status"] != "IN_TRANSIT":
@@ -300,7 +339,7 @@ class IntercompanySimulator:
                 warehouse_state, destination_warehouse_id
             ) + order["quantity"] > capacity:
                 raise SimulationError("Buyer warehouse capacity would be exceeded; delivery was blocked.")
-        self.engine.record_domain_event("company.intercompany.shipment_delivered", {
+        delivery_payload = {
             "shipment_id": shipment_id,
             "status": "DELIVERED",
             "actor_id": actor_id,
@@ -312,7 +351,25 @@ class IntercompanySimulator:
             "product_name": order["product_name"],
             "quantity": order["quantity"],
             "destination_warehouse_id": destination_warehouse_id,
-        })
+        }
+        if order.get("buyer_account_id"):
+            from .economy import EconomyError, EconomySimulator
+
+            try:
+                EconomySimulator(self.engine).settle_customer_order(
+                    order["supplier_order_id"],
+                    owner_secret or "",
+                    actor_id=actor_id,
+                    delivery_note=note,
+                    intercompany_delivery=delivery_payload,
+                )
+            except EconomyError as exc:
+                raise SimulationError(str(exc)) from exc
+        else:
+            self.engine.record_domain_event(
+                "company.intercompany.shipment_delivered",
+                delivery_payload,
+            )
         return self._get_shipment(shipment_id)
 
     def cancel_order(self, order_id: str, reason: str, *, actor_id: str = "OWNER") -> dict[str, Any]:
