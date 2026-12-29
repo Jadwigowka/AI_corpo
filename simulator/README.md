@@ -573,6 +573,34 @@ Token członka jest wyświetlany tylko przy wydaniu, a podczas głosowania podaw
 
 Wynik `PASSED` nie publikuje ustawy i nie zmienia przepisów, podatków ani gospodarki. To uchwała sandboxowa. Promulgacja, kontrola konstytucyjności i rejestr obowiązujących ustaw nie są jeszcze wdrożone.
 
+### Rząd sandboxowy, wotum zaufania i dymisja
+
+Gabinet może zostać zaproponowany wyłącznie z wybranych posłów istniejącego parlamentu. Premier i ministrowie muszą mieć mandaty; portfolio jest unikalne, a skład koalicji wylicza się z partii członków gabinetu. Gabinet nie obejmuje urzędu, dopóki parlament nie udzieli mu wotum zaufania.
+
+```bash
+python -m simulator --sandbox-government-propose GOV-001 PARLIAMENT-001 MEMBER-PM '[{"portfolio":"FINANCE","member_id":"MEMBER-2"},{"portfolio":"JUSTICE","member_id":"MEMBER-3"}]' CABINET-APPROVAL-001
+python -m simulator --sandbox-government-open-confidence-vote GOV-001 OPENS_AT CLOSES_AT QUORUM_BPS PASSAGE_BPS
+python -m simulator --sandbox-government-cast-confidence-vote GOV-001 FOR
+python -m simulator --sandbox-step-days 1
+python -m simulator --sandbox-government-close-confidence-vote GOV-001
+python -m simulator --sandbox-government-certify-confidence-vote GOV-001
+python -m simulator --sandbox-government-report
+```
+
+Aktywny gabinet można poddać wotum nieufności. Otwarcie motion wymaga autoryzacji właściciela; głosują posłowie na podstawie wydanych wcześniej tokenów:
+
+```bash
+python -m simulator --sandbox-government-open-no-confidence-vote GOV-001 MOTION-001 OPENS_AT CLOSES_AT QUORUM_BPS PASSAGE_BPS
+python -m simulator --sandbox-government-cast-no-confidence-vote GOV-001 MOTION-001 FOR
+python -m simulator --sandbox-step-days 1
+python -m simulator --sandbox-government-close-no-confidence-vote GOV-001 MOTION-001
+python -m simulator --sandbox-government-certify-no-confidence-vote GOV-001 MOTION-001
+python -m simulator --sandbox-government GOV-001
+```
+
+Przyjęte wotum zmienia status gabinetu na `DISMISSED`; odrzucone zachowuje `ACTIVE`. Po dymisji można zaproponować następcę w tej samej kadencji, który ponownie musi uzyskać wotum zaufania. Wszystkie decyzje właściciela wymagają sekretu z ukrytego promptu, a głosy używają tokenów parlamentarnych pobieranych również ukrytym promptem.
+
+To wyłącznie sandboxowy rejestr gabinetu. Nie obsadza on agentów na stanowiskach, nie tworzy urzędów ani nie nadaje ministrom uprawnień finansowych lub wykonawczych. Oficjalny rząd i świat pozostają nieuruchomione.
 ### Emisja SRT w sandboxie
 
 ```bash
