@@ -235,6 +235,7 @@ class CompanySimulationWindow:
             command=self.show_work_item_collaboration,
         ).pack(side="left", padx=4)
         ttk.Button(collaboration_toolbar, text="Luki kompetencyjne", command=self.show_skill_gap_report).pack(side="left", padx=4)
+        ttk.Button(collaboration_toolbar, text="Propozycje szkoleń", command=self.show_skill_training_recommendations).pack(side="left", padx=4)
 
         self.work_tree = ttk.Treeview(
             work_tab,
@@ -3035,6 +3036,44 @@ class CompanySimulationWindow:
         ttk.Label(
             dialog, text="Raport ma charakter opisowy; nie wylicza automatycznego wyniku produktywności ani decyzji kadrowych.",
         ).pack(anchor="w", padx=10, pady=(0, 8))
+
+    def show_skill_training_recommendations(self) -> None:
+        organization_id = simpledialog.askstring(
+            "Propozycje szkoleń", "ID organizacji (ALL = cała korporacja):",
+            initialvalue="ALL", parent=self.window,
+        )
+        if not organization_id:
+            return
+        try:
+            report = self.company.get_skill_training_recommendations(
+                organization_id=None if organization_id.strip().upper() == "ALL" else organization_id.strip(),
+            )
+            rows = []
+            for item in report["recommendations"]:
+                rows.append({
+                    "scope": "Szkolenie" if item["action"] == "PROPOSE_TRAINING" else "Weryfikacja",
+                    "name": f'{item["display_name"]} ({item["employee_id"]}) — {item["skill"]}',
+                    "events": item["suggested_target_level"] or "-",
+                    "metrics": {
+                        "department": item["department"],
+                        "gap_status": item["gap_status"],
+                        "action": item["action"],
+                        "current_level": item["current_level"],
+                        "required_level": item["required_level"],
+                        "suggested_target_level": item["suggested_target_level"],
+                        "suggested_title": item["suggested_title"],
+                        "requires_operator_approval": item["requires_operator_approval"],
+                        "rationale": item["rationale"],
+                    },
+                })
+            summary = (
+                f'Organizacja: {report["organization_id"]}; propozycje szkoleń: '
+                f'{report["training_proposals"]}; propozycje weryfikacji: '
+                f'{report["verification_proposals"]}. ' + report["interpretation_note"]
+            )
+            self._show_collaboration_rows("Propozycje szkoleń", summary, rows)
+        except SimulationError as exc:
+            messagebox.showerror("Nie wygenerowano propozycji", str(exc), parent=self.window)
 
     def show_skill_gap_report(self) -> None:
         organization_id = simpledialog.askstring(
