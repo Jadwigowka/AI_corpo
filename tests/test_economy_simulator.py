@@ -2599,7 +2599,20 @@ class EconomySimulatorTests(unittest.TestCase):
         self.assertEqual(self.engine.state["sequence"], before_sequence)
         report = self.economy.report()
         self.assertEqual(report["bank_deposit_balance_total_minor"], 200)
-        self.assertEqual(report["transactions"][-1]["transaction_type"], "BANK_DEPOSIT")
+        self.assertEqual(
+            len([
+                item for item in report["transactions"]
+                if item["transaction_type"] == "BANK_DEPOSIT"
+            ]),
+            1,
+        )
+        self.assertEqual(
+            len([
+                item for item in report["transactions"]
+                if item["transaction_type"] == "BANK_WITHDRAWAL"
+            ]),
+            0,
+        )
 
     def test_bank_deposit_insufficient_customer_cash_does_not_change_ledger(self):
         self._prepare_bank_deposit_account(
