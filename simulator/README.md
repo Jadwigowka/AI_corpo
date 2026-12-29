@@ -537,6 +537,27 @@ python -m simulator --sandbox-banking-report
 Oprocentowanie kredytu jest proste, liczone od pozostałego kapitału; wpłata pokrywa najpierw odsetki, a potem kapitał. Depozyty nie są oprocentowane i nie ma jeszcze lokat, opłat ani rezerw obowiązkowych. Oficjalny świat i bank centralny pozostają nieaktywne.
 
 Raport bankowy pokazuje gotówkę, zobowiązania depozytowe, pokrycie depozytów gotówką (`cash_to_deposits_coverage_bps`) i niedobór płynności. `SHORTFALL` oznacza, że rozpoznana gotówka banku jest niższa od jego powiązanych depozytów. Wskaźniki są diagnostyczne, nie są ustawowymi normami.
+### Parlament sandboxowy
+
+Po certyfikowanych wyborach można utworzyć skład parlamentu i wydać jednorazowe poświadczenia wybranym przedstawicielom:
+
+```bash
+python -m simulator --sandbox-parliament-create PARLIAMENT_ID ELECTION_ID TERM_START TERM_END
+python -m simulator --sandbox-parliament-register-member-token PARLIAMENT_ID MEMBER_ID
+python -m simulator --sandbox-parliament-introduce-bill PARLIAMENT_ID BILL_ID TITLE CATEGORY BILL_TEXT
+python -m simulator --sandbox-parliament-open-bill-vote BILL_ID OPENS_AT CLOSES_AT QUORUM_BPS PASSAGE_BPS
+python -m simulator --sandbox-parliament-cast-bill-vote BILL_ID FOR
+python -m simulator --sandbox-step-days 1
+python -m simulator --sandbox-parliament-close-bill-vote BILL_ID
+python -m simulator --sandbox-parliament-certify-bill-vote BILL_ID
+python -m simulator --sandbox-parliament-bill BILL_ID
+python -m simulator --sandbox-parliament-report
+```
+
+Token członka jest wyświetlany tylko przy wydaniu, a podczas głosowania podawany przez ukryty prompt. Właściciel zatwierdza utworzenie parlamentu, tokeny, harmonogram głosowania, zamknięcie i certyfikację. Wymagane kworum i większość zapisuje się przy otwarciu głosowania.
+
+Wynik `PASSED` nie publikuje ustawy i nie zmienia przepisów, podatków ani gospodarki. To uchwała sandboxowa. Promulgacja, kontrola konstytucyjności i rejestr obowiązujących ustaw nie są jeszcze wdrożone.
+
 ### Emisja SRT w sandboxie
 
 ```bash
