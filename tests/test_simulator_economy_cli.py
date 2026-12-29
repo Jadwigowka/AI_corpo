@@ -272,9 +272,15 @@ class EconomyCliTests(unittest.TestCase):
                 "amount_minor": "1000",
             },
         ]
+        posting_payload = {"transaction": transaction, "entries": entries}
+        posting_payload["owner_signature"] = economy._sign_owner_payload(
+            "economy.transaction_posted",
+            posting_payload,
+            owner_secret,
+        )
         engine.record_domain_event(
             "economy.transaction_posted",
-            {"transaction": transaction, "entries": entries},
+            posting_payload,
         )
         engine.create_entity("org-ACME-CLI", "organization", {
             "organization_id": "ACME-CLI",
