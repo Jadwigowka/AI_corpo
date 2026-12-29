@@ -1,0 +1,347 @@
+from __future__ import annotations
+
+import uuid
+from copy import deepcopy
+from datetime import timedelta
+from typing import Any
+
+from .companies import CompanySimulator
+from .engine import SimulationError, SimulationEngine, parse_datetime
+from .store import utc_iso
+
+
+class TransportSimulator:
+    """Sandbox-only carrier, fleet, route and freight incident management."""
+
+    def __init__(self, engine: SimulationEngine):
+        if not engine.sandbox:
+            raise SimulationError("Transport operations are restricted to the isolated sandbox.")
+        self.engine = engine
+        self.companies = CompanySimulator(engine)
+
+    def _state(self) -> dict[str, dict[str, Any]]:
+        carriers: dict[str, dict[str, Any]] = {}
+        vehicles: dict[str, dict[str, Any]] = {}
+        routes: dict[str, dict[str, Any]] = {}
+        shipments: dict[str, dict[str, Any]] = {}
+        claims: dict[str, dict[str, Any]] = {}
+        for event in self.engine.state["domain_events"]:
+            kind, payload = event["event_type"], event["payload"]
+            if kind == "company.transport.carrier_created":
+                item = deepcopy(payload["carrier"])
+                carriers[item["carrier_id"]] = item
+            elif kind == "company.transport.vehicle_created":
+                item = deepcopy(payload["vehicle"])
+                vehicles[item["vehicle_id"]] = item
+            elif kind == "company.transport.route_created":
+                item = deepcopy(payload["route"])
+                routes[item["route_id"]] = item
+            elif kind == "company.transport.shipment_created":
+                item = deepcopy(payload["shipment"])
+                shipments[item["shipment_id"]] = item
+            elif kind in {
+                "company.transport.shipment_dispatched",
+                "company.transport.shipment_delayed",
+                "company.transport.shipment_incident",
+                "company.transport.shipment_arrived",
+                "company.transport.shipment_cancelled",
+            }:
+                item = shipments.get(payload["shipment_id"])
+                if item:
+                    item["status"] = payload["status"]
+                    item["updated_at"] = event["occurred_at"]
+                    for key in ("estimated_arrival", "delay_hours", "damaged_quantity", "lost_quantity", "incident_note"):
+                        if key in payload:
+                            item[key] = payload[key]
+                    item.setdefault("history", []).append({
+                        "status": payload["status"], "at": event["occurred_at"],
+                        "actor_id": payload.get("actor_id", "OWNER"),
+                        "note": payload.get("note", ""),
+                    })
+            elif kind == "company.transport.claim_created":
+                item = deepcopy(payload["claim"])
+                claims[item["claim_id"]] = item
+            elif kind in {
+                "company.transport.claim_accepted",
+                "company.transport.claim_rejected",
+            }:
+                item = claims.get(payload["claim_id"])
+                if item:
+                    item["status"] = payload["status"]
+                    item["updated_at"] = event["occurred_at"]
+                    item["decision_note"] = payload.get("note", "")
+                    item.setdefault("history", []).append({
+                        "status": payload["status"], "at": event["occurred_at"],
+                        "actor_id": payload.get("actor_id", "OWNER"),
+                        "note": payload.get("note", ""),
+                    })
+        return {
+            "carriers": carriers, "vehicles": vehicles, "routes": routes,
+            "shipments": shipments, "claims": claims,
+        }
+
+    @staticmethod
+    def _required_text(value: str, label: str, minimum: int = 2, maximum: int = 200) -> str:
+        if not isinstance(value, str) or not minimum <= len(value.strip()) <= maximum:
+            raise SimulationError(f"{label} must contain {minimum}–{maximum} characters.")
+        return value.strip()
+
+    def create_carrier(
+        self, organization_id: str, name: str, *,
+        contact: str = "", created_by: str = "OWNER",
+    ) -> dict[str, Any]:
+        self.companies._organization(organization_id)
+        item = {
+            "carrier_id": f"carrier-{uuid.uuid4().hex[:16]}",
+            "organization_id": organization_id,
+            "name": self._required_text(name, "Carrier name", 2, 100),
+            "contact": str(contact).strip()[:200],
+            "status": "ACTIVE",
+            "created_at": utc_iso(self.engine.simulation_time),
+            "created_by": created_by,
+        }
+        self.engine.record_domain_event("company.transport.carrier_created", {"carrier": item})
+        return deepcopy(self._state()["carriers"][item["carrier_id"]])
+
+    def create_vehicle(
+        self, carrier_id: str, name: str, vehicle_type: str,
+        capacity_units: int, *, registration: str = "",
+        created_by: str = "OWNER",
+    ) -> dict[str, Any]:
+        carrier = self._state()["carriers"].get(carrier_id)
+        if carrier is None or carrier["status"] != "ACTIVE":
+            raise SimulationError("An active carrier is required.")
+        if type(capacity_units) is not int or capacity_units <= 0:
+            raise SimulationError("Vehicle capacity must be a positive integer.")
+        item = {
+            "vehicle_id": f"vehicle-{uuid.uuid4().hex[:16]}",
+            "carrier_id": carrier_id,
+            "name": self._required_text(name, "Vehicle name", 2, 100),
+            "vehicle_type": self._required_text(vehicle_type, "Vehicle type", 2, 60),
+            "capacity_units": capacity_units,
+            "registration": str(registration).strip()[:40],
+            "status": "ACTIVE",
+            "created_at": utc_iso(self.engine.simulation_time),
+            "created_by": created_by,
+        }
+        self.engine.record_domain_event("company.transport.vehicle_created", {"vehicle": item})
+        return deepcopy(self._state()["vehicles"][item["vehicle_id"]])
+
+    def create_route(
+        self, carrier_id: str, origin: str, destination: str,
+        distance_km: float, estimated_hours: float, *,
+        route_name: str = "", created_by: str = "OWNER",
+    ) -> dict[str, Any]:
+        carrier = self._state()["carriers"].get(carrier_id)
+        if carrier is None or carrier["status"] != "ACTIVE":
+            raise SimulationError("An active carrier is required.")
+        if not isinstance(distance_km, (int, float)) or isinstance(distance_km, bool) or distance_km <= 0:
+            raise SimulationError("Route distance must be a positive number.")
+        if not isinstance(estimated_hours, (int, float)) or isinstance(estimated_hours, bool) or estimated_hours <= 0:
+            raise SimulationError("Estimated travel time must be a positive number of hours.")
+        origin = self._required_text(origin, "Route origin", 2, 200)
+        destination = self._required_text(destination, "Route destination", 2, 200)
+        if origin.casefold() == destination.casefold():
+            raise SimulationError("Route origin and destination must differ.")
+        item = {
+            "route_id": f"route-{uuid.uuid4().hex[:16]}",
+            "carrier_id": carrier_id,
+            "name": self._required_text(route_name, "Route name", 2, 100) if route_name else f"{origin} → {destination}",
+            "origin": origin, "destination": destination,
+            "distance_km": float(distance_km),
+            "estimated_hours": float(estimated_hours),
+            "status": "ACTIVE",
+            "created_at": utc_iso(self.engine.simulation_time),
+            "created_by": created_by,
+        }
+        self.engine.record_domain_event("company.transport.route_created", {"route": item})
+        return deepcopy(self._state()["routes"][item["route_id"]])
+
+    def create_shipment(
+        self, carrier_id: str, vehicle_id: str, route_id: str,
+        cargo_name: str, quantity: int, *,
+        reference_type: str = "GENERAL", reference_id: str = "",
+        created_by: str = "OWNER",
+    ) -> dict[str, Any]:
+        state = self._state()
+        carrier = state["carriers"].get(carrier_id)
+        vehicle = state["vehicles"].get(vehicle_id)
+        route = state["routes"].get(route_id)
+        if carrier is None or carrier["status"] != "ACTIVE":
+            raise SimulationError("An active carrier is required.")
+        if vehicle is None or vehicle["status"] != "ACTIVE" or vehicle["carrier_id"] != carrier_id:
+            raise SimulationError("The selected active vehicle must belong to the carrier.")
+        if route is None or route["status"] != "ACTIVE" or route["carrier_id"] != carrier_id:
+            raise SimulationError("The selected active route must belong to the carrier.")
+        if type(quantity) is not int or quantity <= 0:
+            raise SimulationError("Cargo quantity must be a positive integer.")
+        if quantity > vehicle["capacity_units"]:
+            raise SimulationError("Cargo exceeds vehicle capacity.")
+        if not isinstance(reference_type, str) or not reference_type.strip():
+            raise SimulationError("Reference type must be a non-empty string.")
+        if reference_id and not isinstance(reference_id, str):
+            raise SimulationError("Reference ID must be text.")
+        item = {
+            "shipment_id": f"freight-{uuid.uuid4().hex[:16]}",
+            "carrier_id": carrier_id, "vehicle_id": vehicle_id, "route_id": route_id,
+            "cargo_name": self._required_text(cargo_name, "Cargo name", 2, 160),
+            "quantity": quantity, "reference_type": reference_type.strip().upper(),
+            "reference_id": reference_id.strip(),
+            "origin": route["origin"], "destination": route["destination"],
+            "distance_km": route["distance_km"],
+            "estimated_arrival": utc_iso(self.engine.simulation_time + timedelta(hours=route["estimated_hours"])),
+            "delay_hours": 0.0, "damaged_quantity": 0, "lost_quantity": 0,
+            "status": "PREPARING",
+            "created_at": utc_iso(self.engine.simulation_time),
+            "updated_at": utc_iso(self.engine.simulation_time),
+            "created_by": created_by,
+            "history": [{"status": "PREPARING", "at": utc_iso(self.engine.simulation_time), "actor_id": created_by}],
+        }
+        self.engine.record_domain_event("company.transport.shipment_created", {"shipment": item})
+        return deepcopy(self._state()["shipments"][item["shipment_id"]])
+
+    def dispatch_shipment(self, shipment_id: str, *, actor_id: str = "OWNER", note: str = "") -> dict[str, Any]:
+        item = self._shipment(shipment_id)
+        if item["status"] != "PREPARING":
+            raise SimulationError("Only prepared freight shipments can be dispatched.")
+        state = self._state()
+        busy = any(
+            other["vehicle_id"] == item["vehicle_id"] and other["status"] == "IN_TRANSIT"
+            for other in state["shipments"].values()
+        )
+        if busy:
+            raise SimulationError("The selected vehicle is already assigned to an in-transit shipment.")
+        self.engine.record_domain_event("company.transport.shipment_dispatched", {
+            "shipment_id": shipment_id, "status": "IN_TRANSIT",
+            "actor_id": actor_id, "note": note.strip(),
+        })
+        return self._shipment(shipment_id)
+
+    def delay_shipment(
+        self, shipment_id: str, additional_hours: float, *,
+        actor_id: str = "OWNER", note: str,
+    ) -> dict[str, Any]:
+        item = self._shipment(shipment_id)
+        if item["status"] != "IN_TRANSIT":
+            raise SimulationError("Only in-transit shipments can be delayed.")
+        if not isinstance(additional_hours, (int, float)) or isinstance(additional_hours, bool) or additional_hours <= 0:
+            raise SimulationError("Additional delay must be a positive number of hours.")
+        note = self._required_text(note, "Delay reason", 4, 1000)
+        eta = parse_datetime(item["estimated_arrival"]) + timedelta(hours=additional_hours)
+        self.engine.record_domain_event("company.transport.shipment_delayed", {
+            "shipment_id": shipment_id, "status": "IN_TRANSIT",
+            "estimated_arrival": utc_iso(eta),
+            "delay_hours": item["delay_hours"] + float(additional_hours),
+            "actor_id": actor_id, "note": note,
+        })
+        return self._shipment(shipment_id)
+
+    def report_incident(
+        self, shipment_id: str, *, damaged_quantity: int = 0,
+        lost_quantity: int = 0, note: str, actor_id: str = "OWNER",
+    ) -> dict[str, Any]:
+        item = self._shipment(shipment_id)
+        if item["status"] != "IN_TRANSIT":
+            raise SimulationError("Incidents can only be reported for in-transit shipments.")
+        if type(damaged_quantity) is not int or type(lost_quantity) is not int:
+            raise SimulationError("Damage and loss quantities must be integers.")
+        if damaged_quantity < 0 or lost_quantity < 0 or damaged_quantity + lost_quantity <= 0:
+            raise SimulationError("An incident must report at least one damaged or lost unit.")
+        if damaged_quantity + lost_quantity + item["damaged_quantity"] + item["lost_quantity"] > item["quantity"]:
+            raise SimulationError("Reported damage and loss exceed the shipment quantity.")
+        note = self._required_text(note, "Incident note", 4, 1000)
+        self.engine.record_domain_event("company.transport.shipment_incident", {
+            "shipment_id": shipment_id, "status": "IN_TRANSIT",
+            "damaged_quantity": item["damaged_quantity"] + damaged_quantity,
+            "lost_quantity": item["lost_quantity"] + lost_quantity,
+            "incident_note": note, "actor_id": actor_id, "note": note,
+        })
+        return self._shipment(shipment_id)
+
+    def arrive_shipment(self, shipment_id: str, *, actor_id: str = "OWNER", note: str = "") -> dict[str, Any]:
+        item = self._shipment(shipment_id)
+        if item["status"] != "IN_TRANSIT":
+            raise SimulationError("Only in-transit shipments can arrive.")
+        if self.engine.simulation_time < parse_datetime(item["estimated_arrival"]):
+            raise SimulationError("The estimated arrival time has not been reached.")
+        status = "DELIVERED_WITH_ISSUE" if item["damaged_quantity"] or item["lost_quantity"] else "DELIVERED"
+        self.engine.record_domain_event("company.transport.shipment_arrived", {
+            "shipment_id": shipment_id, "status": status,
+            "actor_id": actor_id, "note": note.strip(),
+        })
+        return self._shipment(shipment_id)
+
+    def cancel_shipment(self, shipment_id: str, reason: str, *, actor_id: str = "OWNER") -> dict[str, Any]:
+        item = self._shipment(shipment_id)
+        if item["status"] != "PREPARING":
+            raise SimulationError("Only shipments not yet dispatched can be cancelled.")
+        reason = self._required_text(reason, "Cancellation reason", 4, 1000)
+        self.engine.record_domain_event("company.transport.shipment_cancelled", {
+            "shipment_id": shipment_id, "status": "CANCELLED",
+            "actor_id": actor_id, "note": reason,
+        })
+        return self._shipment(shipment_id)
+
+    def create_claim(self, shipment_id: str, description: str, *, created_by: str = "OWNER") -> dict[str, Any]:
+        shipment = self._shipment(shipment_id)
+        if shipment["status"] != "DELIVERED_WITH_ISSUE":
+            raise SimulationError("A claim requires a delivered shipment with reported damage or loss.")
+        state = self._state()
+        if any(item["shipment_id"] == shipment_id for item in state["claims"].values()):
+            raise SimulationError("A claim already exists for this shipment.")
+        item = {
+            "claim_id": f"claim-{uuid.uuid4().hex[:16]}",
+            "shipment_id": shipment_id,
+            "description": self._required_text(description, "Claim description", 4, 1000),
+            "damaged_quantity": shipment["damaged_quantity"],
+            "lost_quantity": shipment["lost_quantity"],
+            "status": "OPEN",
+            "created_at": utc_iso(self.engine.simulation_time),
+            "updated_at": utc_iso(self.engine.simulation_time),
+            "created_by": created_by,
+            "history": [{"status": "OPEN", "at": utc_iso(self.engine.simulation_time), "actor_id": created_by}],
+        }
+        self.engine.record_domain_event("company.transport.claim_created", {"claim": item})
+        return deepcopy(self._state()["claims"][item["claim_id"]])
+
+    def decide_claim(self, claim_id: str, accepted: bool, note: str, *, actor_id: str = "OWNER") -> dict[str, Any]:
+        item = self._state()["claims"].get(claim_id)
+        if item is None:
+            raise SimulationError(f"Unknown transport claim: {claim_id}")
+        if item["status"] != "OPEN":
+            raise SimulationError("Only open transport claims can be decided.")
+        if not isinstance(accepted, bool):
+            raise SimulationError("Claim decision must be a boolean.")
+        note = self._required_text(note, "Claim decision note", 4, 1000)
+        status = "ACCEPTED" if accepted else "REJECTED"
+        event_type = "company.transport.claim_accepted" if accepted else "company.transport.claim_rejected"
+        self.engine.record_domain_event(event_type, {
+            "claim_id": claim_id, "status": status,
+            "actor_id": actor_id, "note": note,
+        })
+        return deepcopy(self._state()["claims"][claim_id])
+
+    def _shipment(self, shipment_id: str) -> dict[str, Any]:
+        item = self._state()["shipments"].get(shipment_id)
+        if item is None:
+            raise SimulationError(f"Unknown freight shipment: {shipment_id}")
+        return item
+
+    def list_carriers(self) -> list[dict[str, Any]]:
+        return deepcopy(list(self._state()["carriers"].values()))
+
+    def list_vehicles(self, carrier_id: str | None = None) -> list[dict[str, Any]]:
+        items = self._state()["vehicles"].values()
+        return deepcopy([item for item in items if carrier_id is None or item["carrier_id"] == carrier_id])
+
+    def list_routes(self, carrier_id: str | None = None) -> list[dict[str, Any]]:
+        items = self._state()["routes"].values()
+        return deepcopy([item for item in items if carrier_id is None or item["carrier_id"] == carrier_id])
+
+    def list_shipments(self, status: str | None = None) -> list[dict[str, Any]]:
+        items = self._state()["shipments"].values()
+        return deepcopy([item for item in items if status is None or item["status"] == status])
+
+    def list_claims(self, status: str | None = None) -> list[dict[str, Any]]:
+        items = self._state()["claims"].values()
+        return deepcopy([item for item in items if status is None or item["status"] == status])
