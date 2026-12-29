@@ -202,3 +202,20 @@ python -m simulator --sandbox-receive-warehouse-transfer TRANSFER_ID
 W GUI dostępna jest zakładka **Magazyny i logistyka**.
 
 **Ograniczenia:** integracja stanów lokalizacyjnych obejmuje produkcję, zamówienia klientów, dostawy i zwroty międzyfirmowe oraz przesunięcia wewnętrzne. Dla stron bez aktywnych magazynów pozostaje zgodność ze starszą ewidencją globalną. Przesunięcia nie generują kosztów ani płatności.
+
+## Przewoźnicy i transport ładunków — sandbox
+
+Moduł `simulator.transport.TransportSimulator` dodaje ewidencję przewoźników, floty, tras i przesyłek. Przewoźnik jest przypisany do organizacji, pojazd do przewoźnika, a trasa do tego samego przewoźnika. Pojemność pojazdu jest sprawdzana przed utworzeniem przesyłki, a jeden pojazd nie może obsługiwać dwóch przesyłek jednocześnie w transporcie.
+
+Cykl przesyłki:
+1. Zarejestruj przewoźnika i jego pojazd z pojemnością wyrażoną w jednostkach ładunku.
+2. Zdefiniuj trasę z odległością i szacowanym czasem przejazdu.
+3. Utwórz przesyłkę, opcjonalnie wiążąc ją identyfikatorem istniejącego przesunięcia magazynowego lub zamówienia.
+4. Wyślij przesyłkę. Termin przyjazdu jest wyliczany z czasu symulacji i czasu trasy.
+5. W razie potrzeby zarejestruj opóźnienie albo incydent z ilością uszkodzonego lub utraconego ładunku.
+6. Potwierdź przyjazd po osiągnięciu terminu ETA. Przesyłka z uszkodzeniem lub stratą otrzymuje status `DELIVERED_WITH_ISSUE`.
+7. Dla przesyłki z problemem można otworzyć reklamację i zapisać decyzję.
+
+Wszystkie operacje są zdarzeniowe i odtwarzalne. Reklamacje są wyłącznie ewidencją operacyjną — nie powodują odszkodowań, płatności ani zapisów księgowych.
+
+**Zakres obecnej wersji:** backend transportowy jest osobnym rejestrem przewozów. Powiązanie przesyłki z `WAREHOUSE_TRANSFER` lub zamówieniem zapisuje referencję, ale jeszcze nie steruje automatycznie rozchodem i przyjęciem stanów magazynowych. Integracja z istniejącymi przesunięciami i dostawami oraz GUI/CLI pozostaje kolejnym krokiem.
