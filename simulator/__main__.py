@@ -8,6 +8,7 @@ from pathlib import Path
 from .bootstrap import seed_registry_snapshot
 from .companies import CompanySimulator
 from .engine import SimulationEngine, SimulationError
+from .intercompany import IntercompanySimulator
 from .store import IntegrityError, utc_iso
 
 
@@ -59,6 +60,16 @@ def main() -> int:
     modes.add_argument("--sandbox-accept-customer-order", metavar="ORDER_ID", help="Accept order and reserve finished stock")
     modes.add_argument("--sandbox-deliver-customer-order", metavar="ORDER_ID", help="Deliver accepted order and deduct finished stock")
     modes.add_argument("--sandbox-cancel-customer-order", metavar="ORDER_ID", help="Cancel a requested or accepted customer order")
+    modes.add_argument("--sandbox-list-intercompany-orders", action="store_true", help="List sandbox inter-company orders")
+    modes.add_argument("--sandbox-create-intercompany-order", nargs=4, metavar=("BUYER_ORG", "SUPPLIER_ORG", "PRODUCT_ID", "QUANTITY"), help="Create a non-financial inter-company order")
+    modes.add_argument("--sandbox-accept-intercompany-order", metavar="ORDER_ID", help="Accept an inter-company order and reserve supplier stock")
+    modes.add_argument("--sandbox-reject-intercompany-order", metavar="ORDER_ID", help="Reject an inter-company order")
+    modes.add_argument("--sandbox-cancel-intercompany-order", metavar="ORDER_ID", help="Cancel an inter-company order before dispatch")
+    modes.add_argument("--sandbox-list-intercompany-shipments", action="store_true", help="List inter-company shipments")
+    modes.add_argument("--sandbox-create-intercompany-shipment", metavar="ORDER_ID", help="Prepare shipment for an accepted inter-company order")
+    modes.add_argument("--sandbox-dispatch-intercompany-shipment", metavar="SHIPMENT_ID", help="Dispatch a prepared inter-company shipment")
+    modes.add_argument("--sandbox-deliver-intercompany-shipment", metavar="SHIPMENT_ID", help="Confirm receipt of an in-transit shipment")
+    modes.add_argument("--sandbox-list-incoming-inventory", action="store_true", help="List received inter-company inventory")
     parser.add_argument("--sandbox", action="store_true", help="Use isolated sandbox database")
     parser.add_argument("--department", default="General", help="Department for a new work item")
     parser.add_argument("--project-id", default=None, help="Optional project link for a new work item")
@@ -114,6 +125,16 @@ def main() -> int:
         or args.sandbox_accept_customer_order is not None
         or args.sandbox_deliver_customer_order is not None
         or args.sandbox_cancel_customer_order is not None
+        or args.sandbox_list_intercompany_orders
+        or args.sandbox_create_intercompany_order is not None
+        or args.sandbox_accept_intercompany_order is not None
+        or args.sandbox_reject_intercompany_order is not None
+        or args.sandbox_cancel_intercompany_order is not None
+        or args.sandbox_list_intercompany_shipments
+        or args.sandbox_create_intercompany_shipment is not None
+        or args.sandbox_dispatch_intercompany_shipment is not None
+        or args.sandbox_deliver_intercompany_shipment is not None
+        or args.sandbox_list_incoming_inventory
         or args.sandbox_step_hours is not None
         or args.sandbox_step_days is not None
     )
@@ -137,6 +158,7 @@ def main() -> int:
             result = engine.advance_time(days=args.sandbox_step_days)
         else:
             company = CompanySimulator(engine)
+            trade = IntercompanySimulator(engine)
             if args.sandbox_company_report:
                 result = company.report()
             elif args.sandbox_run_days is not None:
@@ -244,6 +266,27 @@ def main() -> int:
                     args.sandbox_cancel_customer_order,
                     args.reason,
                 )
+            elif args.sandbox_list_intercompany_orders:
+                result = {"intercompany_orders": trade.list_orders()}
+            elif args.sandbox_create_intercompany_order is not None:
+                buyer_org, supplier_org, product_id, quantity_text = args.sandbox_create_intercompany_order
+                result = trade.create_order(buyer_org, supplier_org, product_id, int(quantity_text))
+            elif args.sandbox_accept_intercompany_order is not None:
+                result = trade.accept_order(args.sandbox_accept_intercompany_order)
+            elif args.sandbox_reject_intercompany_order is not None:
+                result = trade.reject_order(args.sandbox_reject_intercompany_order, args.reason)
+            elif args.sandbox_cancel_intercompany_order is not None:
+                result = trade.cancel_order(args.sandbox_cancel_intercompany_order, args.reason)
+            elif args.sandbox_list_intercompany_shipments:
+                result = {"shipments": trade.list_shipments()}
+            elif args.sandbox_create_intercompany_shipment is not None:
+                result = trade.create_shipment(args.sandbox_create_intercompany_shipment)
+            elif args.sandbox_dispatch_intercompany_shipment is not None:
+                result = trade.dispatch_shipment(args.sandbox_dispatch_intercompany_shipment, note=args.result)
+            elif args.sandbox_deliver_intercompany_shipment is not None:
+                result = trade.deliver_shipment(args.sandbox_deliver_intercompany_shipment, note=args.result)
+            elif args.sandbox_list_incoming_inventory:
+                result = {"incoming_inventory": trade.incoming_inventory()}
             elif args.sandbox_list_resources:
                 result = {"resources": company.list_resources()}
             elif args.sandbox_create_resource is not None:
