@@ -2368,9 +2368,10 @@ class CompanySimulator:
         accepted_task_ids: set[str] = set()
         on_time_task_ids: set[str] = set()
         late_task_ids: set[str] = set()
+        deadline_task_ids: set[str] = set()
+        task_organizations: dict[str, str] = {}
         rework_events = 0
         failed_events = 0
-        accepted_with_deadline = 0
 
         for event in self.engine.state["domain_events"]:
             event_type = event["event_type"]
@@ -2380,15 +2381,14 @@ class CompanySimulator:
 
             if event_type == "company.work_item_created":
                 work_item = payload["work_item"]
-                if work_item["organization_id"] == organization_id:
-                    due_dates[work_item["work_item_id"]] = work_item.get("due_at")
+                due_dates[work_item["work_item_id"]] = work_item.get("due_at")
+                task_organizations[work_item["work_item_id"]] = work_item["organization_id"]
                 continue
 
             if work_item_id is None:
                 continue
             if event_type == "company.work_item_assigned":
-                item = self._project_work_state()["work_items"].get(work_item_id)
-                if item is not None and item["organization_id"] == organization_id:
+                if task_organizations.get(work_item_id) == organization_id:
                     assigned_to[work_item_id] = payload["assignee_id"]
                     if (
                         payload["assignee_id"] == employee_id
@@ -2412,7 +2412,7 @@ class CompanySimulator:
                     accepted_task_ids.add(work_item_id)
                     due_at = due_dates.get(work_item_id)
                     if due_at:
-                        accepted_with_deadline += 1
+                        deadline_task_ids.add(work_item_id)
                         if occurred_at <= parse_datetime(due_at):
                             on_time_task_ids.add(work_item_id)
                         else:
@@ -2498,7 +2498,7 @@ class CompanySimulator:
             "failed_attempts_in_period": failed_events,
             "accepted_on_time": len(on_time_task_ids),
             "accepted_late": len(late_task_ids),
-            "accepted_with_deadline": accepted_with_deadline,
+            "accepted_with_deadline": len(deadline_task_ids),
             "on_time_rate_pct": on_time_rate,
             "acceptance_rate_pct": acceptance_rate,
             "accepted_trainings_in_period": len(accepted_trainings),
