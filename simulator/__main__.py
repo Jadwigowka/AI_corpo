@@ -34,7 +34,7 @@ def main() -> int:
     modes.add_argument("--sandbox-step-days", type=float, metavar="DAYS", help="Advance isolated sandbox time")
     modes.add_argument("--sandbox-seed-registries", action="store_true", help="Import read-only registry snapshots into the isolated sandbox")
     modes.add_argument("--gui", action="store_true", help="Open the local company simulation window in an isolated sandbox")
-    modes.add_argument("--sandbox-company-report", action="store_true", help="Show company, workforce and work-queue reports")
+    modes.add_argument("--sandbox-company-report", action="store_true", help="Show company, workforce and work-queue reports")\n    modes.add_argument("--sandbox-world-report", action="store_true", help="Show one read-only report across companies, economy, politics, parliament, government and laws")
     modes.add_argument("--sandbox-configure-owner-auth", action="store_true", help="Configure the local owner secret for treasury and issuance approvals")
     modes.add_argument("--sandbox-economy-report", action="store_true", help="Show SRT accounts and balances in the isolated sandbox")
     modes.add_argument("--sandbox-public-budget-report", action="store_true", help="Show government SRT budget balances, reservations, tax receipts and expenditures")
