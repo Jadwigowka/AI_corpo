@@ -180,6 +180,48 @@ class CommunicationServiceTests(unittest.TestCase):
         with self.assertRaisesRegex(CommunicationError, "corrupted"):
             self.mailbox_a.sent()
 
+    def test_status_event_log_contains_no_message_content(self):
+        message = self._send()
+        events_path = self.root / "agent_manager_data" / "communication" / "events.jsonl"
+        events_text = events_path.read_text(encoding="utf-8")
+        self.assertNotIn(message["subject"], events_text)
+        self.assertNotIn(message["body"], events_text)
+        self.assertIn("DELIVERED", events_text)
+
+    def test_symlinked_mailbox_storage_cannot_escape_configured_root(self):
+        external = Path(tempfile.mkdtemp())
+        self.addCleanup(lambda: __import__("shutil").rmtree(external, ignore_errors=True))
+        data_dir = self.root / "agent_manager_data"
+        data_dir.mkdir()
+        (data_dir / "communication").symlink_to(external, target_is_directory=True)
+        service = CommunicationService(self.root, self.agents, enabled=True)
+        with self.assertRaisesRegex(CommunicationError, "escapes"):
+            service.send(
+                "AGENT-A",
+                ["AGENT-B"],
+                "Path traversal",
+                "This should not be written outside the configured root.",
+            )
+        self.assertEqual(list(external.iterdir()), [])
+
+    def test_tampered_status_event_from_non_recipient_fails_closed(self):
+        message = self._send()
+        events_path = self.root / "agent_manager_data" / "communication" / "events.jsonl"
+        events = [
+            json.loads(line)
+            for line in events_path.read_text(encoding="utf-8").splitlines()
+        ]
+        events[0]["actor_id"] = "AGENT-C"
+        events[0]["event_id"] = (
+            f"{message['message_id']}:{events[0]['event_type']}:AGENT-C"
+        )
+        events_path.write_text(
+            "".join(json.dumps(item) + "\\n" for item in events),
+            encoding="utf-8",
+        )
+        with self.assertRaisesRegex(CommunicationError, "non-recipient"):
+            self.mailbox_a.sent()
+
     def test_sender_and_nonparticipant_cannot_mark_message_read(self):
         message = self._send()
         with self.assertRaisesRegex(CommunicationError, "Only a message recipient"):
