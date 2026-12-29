@@ -2673,5 +2673,43 @@ class EconomySimulatorTests(unittest.TestCase):
             )
         self.assertEqual(self.economy.report()["bank_deposit_balance_total_minor"], 0)
 
+
+    def test_banking_report_flags_bank_deposit_liquidity_shortfall(self):
+        self._prepare_bank_deposit_account(
+            bank_cash_minor=3000,
+            customer_cash_minor=1000,
+        )
+        self.economy.deposit_to_bank(
+            "DEPOSIT-ACCOUNT-001",
+            400,
+            "LIQUIDITY-DEPOSIT-001",
+            self.owner_secret,
+        )
+        report_covered = self.economy.banking_report()
+        bank_covered = report_covered["banks"][0]
+        self.assertEqual(bank_covered["deposit_liquidity_status"], "COVERED")
+        self.assertEqual(bank_covered["cash_balance_minor"], 3400)
+        self.assertEqual(bank_covered["deposit_liability_minor"], 400)
+        self.assertEqual(bank_covered["cash_to_deposits_coverage_bps"], 85000)
+        self.assertEqual(bank_covered["deposit_liquidity_shortfall_minor"], 0)
+
+        self.economy.transfer(
+            "DEPOSIT-BANK-CASH",
+            "RESERVE-001",
+            3200,
+            "OWNER",
+            "OP-DRAIN-DEPOSIT-BANK-LIQUIDITY-001",
+            "TEST-CREATE-DEPOSIT-LIQUIDITY-SHORTFALL",
+            owner_secret=self.owner_secret,
+        )
+        report_short = self.economy.banking_report()
+        bank_short = report_short["banks"][0]
+        self.assertEqual(bank_short["deposit_liquidity_status"], "SHORTFALL")
+        self.assertEqual(bank_short["cash_balance_minor"], 200)
+        self.assertEqual(bank_short["deposit_liability_minor"], 400)
+        self.assertEqual(bank_short["deposit_liquidity_shortfall_minor"], 200)
+        self.assertEqual(bank_short["cash_to_deposits_coverage_bps"], 5000)
+        self.assertTrue(report_short["official_world_modified"] is False)
+
 if __name__ == "__main__":
     unittest.main()
