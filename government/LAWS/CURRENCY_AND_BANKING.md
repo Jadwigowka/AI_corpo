@@ -25,6 +25,10 @@
 2. Stawki, terminy i ulgi muszą być określone przed rozpoczęciem poboru.
 3. Żadna instytucja nie może pobierać opłat bez podstawy prawnej.
 
+### Uwaga o implementacji sandboxowej
+
+Repozytorium zawiera techniczny, właścicielsko zatwierdzany mechanizm podatku od sprzedaży SRT działający wyłącznie w izolowanym sandboxie. Stawka jest utrwalana jako podpisane zdarzenie, obejmuje wyłącznie przyszłe sprzedaże i nie ustanawia sama w sobie normy prawnej. Nie oznacza to przyjęcia niniejszego projektu ustawy ani uruchomienia podatków w oficjalnym świecie.
+
 ## 5. Ochrona i audyt
 1. Każda transakcja musi mieć identyfikator, uzasadnienie i ślad zatwierdzenia.
 2. Zatwierdzonych zapisów nie usuwa się; błędy koryguje się przez jawne wpisy odwracające.
