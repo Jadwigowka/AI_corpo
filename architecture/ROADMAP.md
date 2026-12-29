@@ -9,7 +9,7 @@
 - [x] Agregować luki według działu, kompetencji i pracownika.
 - [x] Udostępnić raport w CLI i GUI.
 - [x] Potwierdzić testem, że raport nie zapisuje zdarzeń ani nie zmienia danych.
-- [ ] Dodać propozycje szkoleń na podstawie luk, wymagające osobnego zatwierdzenia operatora.
+- [x] Dodać odczytowe propozycje szkoleń i oddzielne sugestie weryfikacji kompetencji; dalszy krok wymaga decyzji operatora.
 
 ## Raport efektywności działów i pokrycia kompetencji
 
