@@ -138,7 +138,11 @@ class EconomySimulator:
                 item = work_items.get(payload.get("work_item_id"))
                 if item is not None:
                     contract = reward_contracts.get(payload["work_item_id"])
-                    if contract and payload.get("assignee_id") != contract["agent_id"]:
+                    if (
+                        contract
+                        and contract["status"] != "CANCELLED"
+                        and payload.get("assignee_id") != contract["agent_id"]
+                    ):
                         raise EconomyError("A reward-contracted task cannot be reassigned to another agent.")
                     item["assignee_id"] = payload.get("assignee_id")
                     item["status"] = "ASSIGNED"
@@ -165,7 +169,11 @@ class EconomySimulator:
                     if payload.get("decision") == "ACCEPTED":
                         accepted_work_events[work_item_id] = event
                         contract = reward_contracts.get(work_item_id)
-                        if contract and work_item_id not in reward_paid:
+                        if (
+                            contract
+                            and contract["status"] != "CANCELLED"
+                            and work_item_id not in reward_paid
+                        ):
                             contract["status"] = "ACCEPTED_AWAITING_FUNDS"
                     elif payload.get("decision") == "CHANGES_REQUESTED":
                         contract = reward_contracts.get(work_item_id)
@@ -1198,6 +1206,8 @@ class EconomySimulator:
         contract = self._development_reward_contracts.get(work_item_id)
         if contract is None:
             raise EconomyError(f"No approved development reward contract exists for {work_item_id}.")
+        if contract["status"] == "CANCELLED":
+            raise EconomyError("A cancelled development reward contract cannot be paid.")
         if work_item_id in self._development_reward_paid:
             return {
                 "paid": True,
