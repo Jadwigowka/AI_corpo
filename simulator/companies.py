@@ -3961,6 +3961,7 @@ class CompanySimulator:
         feedback: str = "",
         *,
         reviewer_id: str = "OWNER",
+        owner_secret: str | None = None,
     ) -> dict[str, Any]:
         item = self._get_work_item(work_item_id)
         if item["status"] != "SUBMITTED_FOR_REVIEW":
@@ -3971,6 +3972,22 @@ class CompanySimulator:
             raise SimulationError("Review feedback must be text.")
         if decision == "CHANGES_REQUESTED" and len(feedback.strip()) < 4:
             raise SimulationError("Provide a reason when requesting changes.")
+
+        economy = None
+        reward_contract = None
+        if decision == "ACCEPTED":
+            from .economy import EconomyError, EconomySimulator
+
+            economy = EconomySimulator(self.engine)
+            reward_contract = economy.get_development_reward_contract(work_item_id)
+            if reward_contract is not None:
+                if reviewer_id != "OWNER":
+                    raise SimulationError("Only OWNER may accept a work item with a development reward contract.")
+                try:
+                    economy._verify_owner_secret(owner_secret or "")
+                except EconomyError as exc:
+                    raise SimulationError(str(exc)) from exc
+
         self.engine.record_domain_event(
             "company.work_item_reviewed",
             {
@@ -3998,7 +4015,13 @@ class CompanySimulator:
                         actor_id=reviewer_id,
                         reason="All linked work items were accepted or cancelled.",
                     )
-        return deepcopy(self._get_work_item(work_item_id))
+        result = deepcopy(self._get_work_item(work_item_id))
+        if reward_contract is not None and economy is not None:
+            result["development_reward"] = economy.pay_development_reward(
+                work_item_id,
+                owner_secret or "",
+            )
+        return result
 
     def fail_work_item(
         self,
