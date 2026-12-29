@@ -91,13 +91,17 @@ Przed wypłatą można wykonać podgląd. Sprawdza on aktywne zatrudnienie, brak
 
 Konto źródłowe musi być aktywnym kontem typu ASSET należącym do wypłacającej organizacji. Kwoty w komendzie ustawiania pensji podaje się w minor units SRT (100 minor units = 1 SRT). Okres podaje się jako YYYY-MM. Wypłata wymaga lokalnego sekretu właściciela; oficjalny świat pozostaje nieaktywny.
 
-Przykład:
+Przed użyciem payroll trzeba zaimportować rejestry do sandboxa, skonfigurować lokalny sekret właściciela oraz przygotować istniejące, aktywne i zasilone konto SRT typu `ORGANIZATION` należące do pracodawcy. Samo otwarcie konta nie tworzy pieniędzy — rachunek musi być zasilony osobną, owner-approved operacją ekonomiczną. Nie ma domyślnych pensji ani automatycznego zatrudniania.
+
+Przykład dla uprzednio zasilonego konta `EMPLOYER-PAYROLL`:
 
 ```bash
+python -m simulator --sandbox-seed-registries
 python -m simulator --sandbox-configure-owner-auth
 python -m simulator --sandbox-payroll-set-salary AI-CORPO-000 GPT-6-CEO-001 125000 2026-12 OWNER-SALARY-APPROVAL-001
-python -m simulator --sandbox-payroll-preview AI-CORPO-000 2026-12 AI-CORPO-000-PAYROLL
-python -m simulator --sandbox-payroll-run AI-CORPO-000 2026-12 AI-CORPO-000-PAYROLL
+python -m simulator --sandbox-payroll-set-salary AI-CORPO-000 GPT-6-HR-001 90000 2026-12 OWNER-SALARY-APPROVAL-002
+python -m simulator --sandbox-payroll-preview AI-CORPO-000 2026-12 EMPLOYER-PAYROLL
+python -m simulator --sandbox-payroll-run AI-CORPO-000 2026-12 EMPLOYER-PAYROLL
 python -m simulator --sandbox-payroll-report
 ```
 
