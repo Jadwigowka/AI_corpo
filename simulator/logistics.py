@@ -94,6 +94,20 @@ class LogisticsSimulator:
                         "actor_id": payload.get("actor_id", "OWNER"),
                         "note": payload.get("reason", ""),
                     })
+            elif kind == "company.production_order_completed":
+                warehouse_id = payload.get("warehouse_id")
+                product_id = payload.get("product_id")
+                quantity = payload.get("quantity", 0)
+                if warehouse_id and product_id and quantity > 0:
+                    stock.setdefault(warehouse_id, {})[product_id] = (
+                        stock.setdefault(warehouse_id, {}).get(product_id, 0) + quantity
+                    )
+                    movements.append({
+                        "movement_id": event["event_id"], "movement_type": "PRODUCTION_RECEIVED",
+                        "warehouse_id": warehouse_id, "product_id": product_id,
+                        "quantity": quantity, "at": event["occurred_at"],
+                        "reference_id": payload["production_order_id"],
+                    })
             elif kind == "company.customer_order_accepted":
                 allocations = deepcopy(payload.get("warehouse_allocations", []))
                 if allocations:
