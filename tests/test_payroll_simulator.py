@@ -8,6 +8,7 @@ from pathlib import Path
 from simulator.economy import EconomyError, EconomySimulator
 from simulator.engine import SimulationEngine, SimulationError
 from simulator.payroll import PayrollSimulator
+from simulator.store import utc_iso
 
 
 class PayrollSimulatorTests(unittest.TestCase):
@@ -232,6 +233,48 @@ class PayrollSimulatorTests(unittest.TestCase):
         replay_report = PayrollSimulator(replay).report()
         self.assertEqual(replay_report["completed_batch_count"], 1)
         self.assertEqual(replay_report["total_payroll_paid_minor"], 3000)
+
+    def test_ledger_replay_rejects_payroll_from_non_organization_asset(self):
+        self.economy.open_account(
+            "BAD-PAYROLL-DEST", "AGENT", "AGENT-001", "OWNER",
+        )
+        timestamp = utc_iso(self.engine.simulation_time)
+        transaction = {
+            "transaction_id": "TXN-BAD-PAYROLL-001",
+            "operation_id": "PAYROLL-BAD-OPERATION-001",
+            "actor_id": "OWNER",
+            "timestamp": timestamp,
+            "transaction_type": "PAYROLL",
+            "status": "POSTED",
+            "reference": "PAYROLL-ACME-001-2026-01",
+            "description": "Malformed payroll payment.",
+            "reverses_transaction_id": "",
+        }
+        entries = [
+            {
+                "entry_id": "ENT-BAD-PAYROLL-001",
+                "transaction_id": transaction["transaction_id"],
+                "account_id": "OPENING-EQUITY",
+                "side": "CREDIT",
+                "amount_minor": "100",
+            },
+            {
+                "entry_id": "ENT-BAD-PAYROLL-002",
+                "transaction_id": transaction["transaction_id"],
+                "account_id": "BAD-PAYROLL-DEST",
+                "side": "DEBIT",
+                "amount_minor": "100",
+            },
+        ]
+        payload = {"transaction": transaction, "entries": entries}
+        payload["owner_signature"] = self.economy._sign_owner_payload(
+            "economy.transaction_posted", payload, self.owner_secret,
+        )
+        self.engine.record_domain_event(
+            "economy.transaction_posted", payload, occurred_at=timestamp,
+        )
+        with self.assertRaisesRegex(EconomyError, "active SRT asset accounts"):
+            self.economy._load_snapshot()
 
     def test_payroll_is_not_available_on_the_official_world_engine(self):
         official = SimulationEngine(self.root, self.root / "official.sqlite3", sandbox=False)
