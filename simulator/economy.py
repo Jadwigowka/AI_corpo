@@ -210,7 +210,10 @@ class EconomySimulator:
                     if order.get("buyer_account_id"):
                         raise EconomyError("A priced customer order must settle SRT at delivery.")
                     order["status"] = "DELIVERED"
-            elif event_type == "company.customer_order_settled":
+            elif event_type in {
+                "company.customer_order_settled",
+                "company.intercompany.shipment_delivered",
+            } and isinstance(payload.get("settlement"), dict):
                 self._verify_owner_payload_signature(event_type, payload)
                 settlement = payload.get("settlement")
                 transaction = payload.get("transaction")
@@ -230,6 +233,29 @@ class EconomySimulator:
                 )
                 if any(settlement.get(key) != order.get(key) for key in required_fields):
                     raise EconomyError("Sale settlement does not match the customer's frozen order terms.")
+                if event_type == "company.intercompany.shipment_delivered":
+                    buyer_organization_id = _require_identifier(
+                        payload.get("organization_id"), "buyer_organization_id"
+                    )
+                    trade_order_id = _require_identifier(
+                        payload.get("trade_order_id"), "trade_order_id"
+                    )
+                    shipment_id = _require_identifier(
+                        payload.get("shipment_id"), "shipment_id"
+                    )
+                    if (
+                        payload.get("order_id") != order_id
+                        or payload.get("product_id") != order["product_id"]
+                        or payload.get("quantity") != order["quantity"]
+                        or payload.get("actor_id") != "OWNER"
+                        or payload.get("status") != "DELIVERED"
+                        or order.get("buyer") != buyer_organization_id
+                        or order.get("buyer_owner_type") != "ORGANIZATION"
+                        or order.get("buyer_owner_id") != buyer_organization_id
+                    ):
+                        raise EconomyError("Inter-company delivery event does not match the signed buyer, supplier and order.")
+                    if settlement.get("sale_channel") != "INTERCOMPANY" or settlement.get("buyer_organization_id") != buyer_organization_id:
+                        raise EconomyError("Inter-company settlement is missing its buyer organization reference.")
                 if settlement.get("currency") != "SRT":
                     raise EconomyError("Only SRT customer sale settlements are supported.")
                 amount = _require_amount(settlement.get("total_price_minor"))
@@ -281,6 +307,7 @@ class EconomySimulator:
                 order["settlement"] = dict(settlement)
                 market_sales.append({
                     **settlement,
+                    "sale_channel": settlement.get("sale_channel", "CUSTOMER"),
                     "transaction_id": transaction["transaction_id"],
                     "event_id": event["event_id"],
                     "settled_at": event["occurred_at"],
@@ -1853,6 +1880,7 @@ class EconomySimulator:
         *,
         actor_id: str = "OWNER",
         delivery_note: str = "",
+        intercompany_delivery: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         self._verify_owner_secret(owner_secret)
         order_id = _require_identifier(order_id, "order_id")
@@ -1966,6 +1994,7 @@ class EconomySimulator:
             "total_price_minor": total_price_minor,
             "currency": "SRT",
         }
+        event_type = "company.customer_order_settled"
         payload = {
             "settlement": settlement,
             "transaction": transaction,
@@ -1973,13 +2002,45 @@ class EconomySimulator:
             "delivery_note": delivery_note.strip(),
             "actor_id": "OWNER",
         }
+        if intercompany_delivery is not None:
+            if not isinstance(intercompany_delivery, dict):
+                raise EconomyError("Inter-company delivery metadata must be an object.")
+            buyer_organization_id = _require_identifier(
+                intercompany_delivery.get("organization_id"), "buyer_organization_id"
+            )
+            if (
+                buyer["owner_type"] != "ORGANIZATION"
+                or buyer["owner_id"] != buyer_organization_id
+                or order.get("buyer") != buyer_organization_id
+            ):
+                raise EconomyError("Inter-company buyer account must belong to the buying organization.")
+            settlement.update({
+                "sale_channel": "INTERCOMPANY",
+                "buyer_organization_id": buyer_organization_id,
+            })
+            required_delivery_fields = (
+                "shipment_id", "order_id", "trade_order_id", "organization_id",
+                "product_id", "product_name", "quantity", "destination_warehouse_id",
+            )
+            if any(key not in intercompany_delivery for key in required_delivery_fields):
+                raise EconomyError("Inter-company shipment delivery metadata is incomplete.")
+            if (
+                intercompany_delivery.get("order_id") != order_id
+                or intercompany_delivery.get("product_id") != order["product_id"]
+                or intercompany_delivery.get("quantity") != quantity
+                or intercompany_delivery.get("actor_id") != "OWNER"
+            ):
+                raise EconomyError("Inter-company shipment metadata does not match its accepted supplier order.")
+            payload.update(intercompany_delivery)
+            payload["settlement"] = settlement
+            event_type = "company.intercompany.shipment_delivered"
         payload["owner_signature"] = self._sign_owner_payload(
-            "company.customer_order_settled",
+            event_type,
             payload,
             owner_secret,
         )
         event = self.engine.record_domain_event(
-            "company.customer_order_settled",
+            event_type,
             payload,
             occurred_at=timestamp,
         )
