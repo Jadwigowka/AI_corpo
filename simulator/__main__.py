@@ -83,7 +83,7 @@ def main() -> int:
     modes.add_argument("--sandbox-economy-set-sales-tax-policy", nargs=5, metavar=("POLICY_ID", "RATE_BPS", "GOVERNMENT_ACCOUNT_ID", "LEGAL_BASIS_LAW_ID", "APPROVAL_REFERENCE"), help="Set a sales tax rate backed by an active promulgated TAXATION law")
     modes.add_argument("--sandbox-economy-collect-sales-tax", metavar="SALE_EVENT_ID", help="Collect the signed sales tax assessment for one settled sale")
     modes.add_argument("--sandbox-economy-cancel-reward-contract", nargs=2, metavar=("WORK_ITEM_ID", "REASON"), help="Cancel an unpaid reward contract and release its reserved funds")
-    modes.add_argument("--sandbox-economy-create-public-expenditure", nargs=8, metavar=("CONTRACT_ID", "BUDGET_ACCOUNT_ID", "PAYEE_ACCOUNT_ID", "AMOUNT_MINOR", "CATEGORY", "PURPOSE", "DELIVERABLE", "APPROVAL_REFERENCE"), help="Approve and reserve a government budget expenditure before work starts")
+    modes.add_argument("--sandbox-economy-create-public-expenditure", nargs=9, metavar=("CONTRACT_ID", "BUDGET_ACCOUNT_ID", "PAYEE_ACCOUNT_ID", "AMOUNT_MINOR", "CATEGORY", "PURPOSE", "DELIVERABLE", "LEGAL_BASIS_LAW_ID", "APPROVAL_REFERENCE"), help="Approve a government expenditure under an active promulgated PUBLIC_FINANCE law")
     modes.add_argument("--sandbox-economy-pay-public-expenditure", nargs=2, metavar=("CONTRACT_ID", "ACCEPTANCE_REFERENCE"), help="Pay an approved public expenditure after owner acceptance of the deliverable")
     modes.add_argument("--sandbox-economy-cancel-public-expenditure", nargs=2, metavar=("CONTRACT_ID", "REASON"), help="Cancel an unpaid public expenditure and release the budget reservation")
     modes.add_argument("--sandbox-run-days", type=int, metavar="DAYS", help="Run deterministic company-day cycles in the isolated sandbox")
@@ -832,7 +832,7 @@ def main() -> int:
                 cancellation_reason,
             )
         elif args.sandbox_economy_create_public_expenditure is not None:
-            contract_id, budget_id, payee_id, amount_text, category, purpose, deliverable, approval_reference = args.sandbox_economy_create_public_expenditure
+            contract_id, budget_id, payee_id, amount_text, category, purpose, deliverable, legal_basis_law_id, approval_reference = args.sandbox_economy_create_public_expenditure
             owner_secret = getpass("Owner authorization secret: ")
             result = EconomySimulator(engine).create_public_expenditure_contract(
                 contract_id,
@@ -842,6 +842,7 @@ def main() -> int:
                 category,
                 purpose,
                 deliverable,
+                legal_basis_law_id,
                 approval_reference,
                 owner_secret,
             )
