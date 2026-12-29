@@ -1501,7 +1501,7 @@ class CompanySimulatorTests(unittest.TestCase):
         self.assertEqual(improved["Python"]["level_gain"], 3)
         self.assertEqual(improved["SQL"]["level_gain"], 1)
         self.assertFalse(evidence["collaboration_data_available"])
-        self.assertIn("does not currently record peer collaboration", evidence["collaboration_data_note"])
+        self.assertIn("No collaboration events were recorded", evidence["collaboration_data_note"])
 
     def test_performance_review_submission_finalization_and_replay_do_not_change_hr(self):
         task = self._create_review_task(
@@ -1649,6 +1649,97 @@ class CompanySimulatorTests(unittest.TestCase):
                 review["review_id"], ratings, evidence, evaluator_id="AGENT-002",
             )
 
+
+
+    def test_collaboration_events_are_validated_counted_and_replayed(self):
+        item = self.create_item()
+        before_employment = dict(
+            self.engine.state["entities"]["employment-ACME-001-AGENT-001"]["attributes"],
+        )
+        before_person = dict(
+            self.engine.state["entities"]["agent-AGENT-001"]["attributes"],
+        )
+        recorded = [
+            ("HANDOFF", "AGENT-001", "AGENT-002", "Transferred the task with a clear handoff note."),
+            ("HELP_REQUEST", "AGENT-001", "AGENT-002", "Requested a review of the database migration plan."),
+            ("HELP_RESPONSE", "AGENT-002", "AGENT-001", "Provided a detailed response with a test example."),
+            ("PEER_REVIEW", "AGENT-002", "AGENT-001", "Reviewed the implementation and identified edge cases."),
+            ("JOINT_CONTRIBUTION", "AGENT-001", "AGENT-002", "Both employees contributed to the release checklist."),
+        ]
+        for event_type, actor_id, other_id, evidence in recorded:
+            self.company.record_employee_collaboration_event(
+                item["work_item_id"], event_type, actor_id, other_id, evidence,
+            )
+
+        with self.assertRaisesRegex(SimulationError, "two different employees"):
+            self.company.record_employee_collaboration_event(
+                item["work_item_id"], "HANDOFF", "AGENT-001", "AGENT-001",
+                "This should not be recorded.",
+            )
+        with self.assertRaisesRegex(SimulationError, "8–1500 characters"):
+            self.company.record_employee_collaboration_event(
+                item["work_item_id"], "HELP_REQUEST", "AGENT-001", "AGENT-002", "short",
+            )
+        with self.assertRaisesRegex(SimulationError, "Unknown employee"):
+            self.company.record_employee_collaboration_event(
+                item["work_item_id"], "HELP_REQUEST", "AGENT-001", "UNKNOWN",
+                "A documented request with sufficient evidence.",
+            )
+        with self.assertRaisesRegex(SimulationError, "event type must be"):
+            self.company.record_employee_collaboration_event(
+                item["work_item_id"], "CHAT", "AGENT-001", "AGENT-002",
+                "This event type is not supported.",
+            )
+
+        self.engine.advance_time(days=1)
+        evidence = self.company.get_employee_performance_evidence(
+            "ACME-001", "AGENT-001", "2026-01-01", "2026-01-01",
+        )
+        self.assertTrue(evidence["collaboration_data_available"])
+        self.assertEqual(evidence["collaboration_events_in_period"], 5)
+        self.assertEqual(evidence["collaboration_metrics"]["handoffs_given"], 1)
+        self.assertEqual(evidence["collaboration_metrics"]["help_requests_sent"], 1)
+        self.assertEqual(evidence["collaboration_metrics"]["help_responses_received"], 1)
+        self.assertEqual(evidence["collaboration_metrics"]["peer_reviews_received"], 1)
+        self.assertEqual(evidence["collaboration_metrics"]["joint_work_contributions"], 1)
+        self.assertEqual(len(evidence["collaboration_events"]), 5)
+        self.assertIn("not an automatic score", evidence["collaboration_data_note"])
+
+        current_task = self.company._get_work_item(item["work_item_id"])
+        self.assertIsNone(current_task.get("assignee_id"))
+        self.assertEqual(
+            self.engine.state["entities"]["employment-ACME-001-AGENT-001"]["attributes"],
+            before_employment,
+        )
+        self.assertEqual(
+            self.engine.state["entities"]["agent-AGENT-001"]["attributes"],
+            before_person,
+        )
+
+        replay = SimulationEngine(
+            self.root, self.root / "sandbox/company.sqlite3", sandbox=True,
+        )
+        replay_company = CompanySimulator(replay)
+        replay_events = replay_company.list_employee_collaboration_events(
+            employee_id="AGENT-001",
+        )
+        self.assertEqual(len(replay_events), 5)
+        replay_evidence = replay_company.get_employee_performance_evidence(
+            "ACME-001", "AGENT-001", "2026-01-01", "2026-01-01",
+        )
+        self.assertEqual(
+            replay_evidence["collaboration_metrics"],
+            evidence["collaboration_metrics"],
+        )
+
+    def test_collaboration_event_requires_two_active_employees_of_task_organization(self):
+        item = self.create_item()
+        with self.assertRaisesRegex(SimulationError, "Unknown employee"):
+            self.company.record_employee_collaboration_event(
+                item["work_item_id"], "PEER_REVIEW", "AGENT-001", "AGENT-003",
+                "A peer review with documented evidence.",
+            )
+        self.assertEqual(self.company.list_employee_collaboration_events(), [])
 
 
 if __name__ == "__main__":
