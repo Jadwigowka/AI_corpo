@@ -1245,5 +1245,181 @@ class CompanySimulatorTests(unittest.TestCase):
         )["skills"][0]["level"], 3)
 
 
+
+    def _create_promotion_test_position(self):
+        return self.engine.create_entity(
+            "position-ACME-001-TECH-LEAD",
+            "position",
+            {
+                "position_id": "TECH-LEAD",
+                "department": "Technical",
+                "role": "Technical Team Manager",
+                "quantity": "1",
+                "occupancy_status": "vacant",
+                "verification_status": "not_filled",
+            },
+            status="vacant",
+        )
+
+    def _complete_accepted_employee_task(self):
+        item = self.company.create_work_item(
+            "ACME-001",
+            "Ship reviewed technical improvement",
+            "Implement and document a small technical improvement with test evidence.",
+            "Technical",
+        )
+        self.company.assign_work_item(item["work_item_id"], "AGENT-001")
+        self.company.start_work_item(item["work_item_id"], actor_id="AGENT-001")
+        self.company.submit_work_item(
+            item["work_item_id"],
+            "AGENT-001",
+            "Implemented the improvement and added regression tests.",
+        )
+        self.company.accept_work_item(item["work_item_id"], reviewer_id="OWNER")
+        return item
+
+    def test_promotion_recommendations_apply_career_criteria_and_do_not_write_during_read(self):
+        position = self._create_promotion_test_position()
+        self.engine.update_entity(
+            "employment-ACME-001-AGENT-001",
+            {"start_date": "2025-12-01"},
+        )
+        self.company.set_employee_skill_profile(
+            "ACME-001", "AGENT-001", [{
+                "name": "Python", "level": 4, "verified": True,
+                "evidence": "Reviewed source changes and the regression test suite.",
+            }],
+        )
+        self._complete_accepted_employee_task()
+        policy = self.company.set_position_career_requirements(
+            position["entity_id"],
+            {
+                "min_tenure_days": 30,
+                "min_accepted_tasks": 1,
+                "max_failed_attempts": 1,
+                "required_skills": [{"name": "Python", "min_level": 3}],
+                "eligible_source_departments": ["Technical"],
+                "eligible_source_roles": ["Programmer"],
+            },
+        )
+        self.assertEqual(policy["target_role"], "Technical Team Manager")
+        self.assertEqual(policy["min_tenure_days"], 30)
+
+        sequence_before = self.engine.state["sequence"]
+        recommendations = self.company.recommend_promotions(position["entity_id"])
+        self.assertEqual(self.engine.state["sequence"], sequence_before)
+        self.assertEqual(len(recommendations), 1)
+        candidate = recommendations[0]
+        self.assertTrue(candidate["eligible"])
+        self.assertEqual(candidate["employee_id"], "AGENT-001")
+        self.assertEqual(candidate["tenure_days"], 31)
+        self.assertEqual(candidate["accepted_tasks"], 1)
+        self.assertEqual(candidate["matched_skills"], ["Python"])
+        self.assertEqual(candidate["target_role"], "Technical Team Manager")
+
+    def test_promotion_proposal_requires_eligibility_and_approval_never_changes_hr(self):
+        position = self._create_promotion_test_position()
+        self.engine.update_entity(
+            "employment-ACME-001-AGENT-001",
+            {"start_date": "2025-12-01"},
+        )
+        self.company.set_employee_skill_profile(
+            "ACME-001", "AGENT-001", [{
+                "name": "Python", "level": 4, "verified": True,
+                "evidence": "Reviewed source changes and the regression test suite.",
+            }],
+        )
+        self._complete_accepted_employee_task()
+        self.company.set_position_career_requirements(
+            position["entity_id"],
+            {
+                "min_tenure_days": 30,
+                "min_accepted_tasks": 1,
+                "max_failed_attempts": 1,
+                "required_skills": [{"name": "Python", "min_level": 3}],
+                "eligible_source_departments": ["Technical"],
+                "eligible_source_roles": ["Programmer"],
+            },
+        )
+
+        before_employment = dict(
+            self.engine.state["entities"]["employment-ACME-001-AGENT-001"]["attributes"],
+        )
+        proposal = self.company.create_promotion_proposal(
+            position["entity_id"], "AGENT-001", actor_id="OWNER",
+        )
+        self.assertEqual(proposal["status"], "PROPOSED")
+        self.assertEqual(proposal["target_role"], "Technical Team Manager")
+        with self.assertRaisesRegex(SimulationError, "active promotion proposal"):
+            self.company.create_promotion_proposal(position["entity_id"], "AGENT-001")
+
+        with self.assertRaisesRegex(SimulationError, "cannot approve their own"):
+            self.company.review_promotion_proposal(
+                proposal["proposal_id"], "APPROVED", reviewer_id="AGENT-001",
+            )
+        reviewed = self.company.review_promotion_proposal(
+            proposal["proposal_id"], "APPROVED", reviewer_id="OWNER",
+            feedback="Career criteria and performance evidence reviewed.",
+        )
+        self.assertEqual(reviewed["status"], "APPROVED_FOR_HR_REVIEW")
+        self.assertEqual(
+            self.engine.state["entities"]["employment-ACME-001-AGENT-001"]["attributes"],
+            before_employment,
+        )
+        self.assertEqual(
+            self.engine.state["entities"]["position-ACME-001-TECH-LEAD"]["attributes"]["occupancy_status"],
+            "vacant",
+        )
+
+        replay = SimulationEngine(
+            self.root, self.root / "sandbox/company.sqlite3", sandbox=True,
+        )
+        replay_company = CompanySimulator(replay)
+        replayed_proposal = replay_company.list_promotion_proposals()[0]
+        self.assertEqual(replayed_proposal["status"], "APPROVED_FOR_HR_REVIEW")
+        self.assertEqual(
+            replay_company.get_position_career_requirements(position["entity_id"])["target_role"],
+            "Technical Team Manager",
+        )
+        self.assertEqual(
+            replay.state["entities"]["employment-ACME-001-AGENT-001"]["attributes"]["role"],
+            "Programmer",
+        )
+
+    def test_promotion_requirements_report_ineligible_candidates_and_validate_fields(self):
+        position = self._create_promotion_test_position()
+        policy = self.company.set_position_career_requirements(
+            position["entity_id"],
+            {
+                "min_tenure_days": 60,
+                "min_accepted_tasks": 2,
+                "max_failed_attempts": 0,
+                "required_skills": [{"name": "Python", "min_level": 3}],
+                "eligible_source_departments": ["Technical"],
+                "eligible_source_roles": ["Programmer"],
+            },
+        )
+        self.assertEqual(policy["required_skills"][0]["min_level"], 3)
+        recommendation = self.company.recommend_promotions(position["entity_id"])[0]
+        self.assertFalse(recommendation["eligible"])
+        self.assertIn("brak wymaganego stażu", recommendation["reasons"])
+        self.assertIn("zaakceptowane zadania 0/2", recommendation["reasons"])
+        self.assertIn("brak kompetencji: Python", recommendation["reasons"])
+        with self.assertRaisesRegex(SimulationError, "active employees"):
+            self.company.create_promotion_proposal(
+                position["entity_id"], "AGENT-001",
+            )
+
+        with self.assertRaisesRegex(SimulationError, "min_tenure_days"):
+            self.company.set_position_career_requirements(
+                position["entity_id"], {"min_tenure_days": -1},
+            )
+        with self.assertRaisesRegex(SimulationError, "Duplicate value"):
+            self.company.set_position_career_requirements(
+                position["entity_id"],
+                {"eligible_source_roles": ["Programmer", " programmer "]},
+            )
+
+
 if __name__ == "__main__":
     unittest.main()
