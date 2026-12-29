@@ -109,6 +109,7 @@ class CompanySimulationWindow:
         collaboration_report_toolbar.pack(fill="x", pady=(0, 5))
         ttk.Button(collaboration_report_toolbar, text="Raport współpracy", command=self.show_collaboration_report).pack(side="left", padx=(0, 4))
         ttk.Button(collaboration_report_toolbar, text="Porównaj okresy", command=self.compare_collaboration_periods).pack(side="left", padx=4)
+        ttk.Button(collaboration_report_toolbar, text="Efektywność działów", command=self.show_department_efficiency_report).pack(side="left", padx=4)
         self.performance_review_tree = ttk.Treeview(
             performance_tab,
             columns=("id", "employee", "period", "score", "status", "evaluator"),
@@ -3031,8 +3032,66 @@ class CompanySimulationWindow:
                 row.get("events", 0), json.dumps(metrics, ensure_ascii=False, sort_keys=True),
             ))
         ttk.Label(
-            dialog, text="Raport opisuje wyłącznie zarejestrowane zdarzenia; nie ocenia jakości współpracy.",
+            dialog, text="Raport ma charakter opisowy; nie wylicza automatycznego wyniku produktywności ani decyzji kadrowych.",
         ).pack(anchor="w", padx=10, pady=(0, 8))
+
+    def show_department_efficiency_report(self) -> None:
+        organization_id = simpledialog.askstring(
+            "Efektywność działów", "ID organizacji (ALL = cała korporacja):",
+            initialvalue="ALL", parent=self.window,
+        )
+        if not organization_id:
+            return
+        period = self._ask_collaboration_period("Raport efektywności działów")
+        if not period:
+            return
+        try:
+            report = self.company.get_department_efficiency_report(
+                period[0], period[1],
+                organization_id=None if organization_id.strip().upper() == "ALL" else organization_id.strip(),
+            )
+            rows = []
+            for department in report["by_department"]:
+                metrics = {
+                    "active_employees": department["active_employees"],
+                    "tasks_assigned": department["tasks_assigned"],
+                    "tasks_submitted": department["tasks_submitted"],
+                    "tasks_accepted": department["tasks_accepted"],
+                    "rework_requests": department["rework_requests"],
+                    "failed_attempts": department["failed_attempts"],
+                    "on_time_rate_pct": department["on_time_rate_pct"],
+                    "current_backlog": department["current_backlog"],
+                    "current_overdue_backlog": department["current_overdue_backlog"],
+                    "verified_skill_records": department["verified_skill_records"],
+                    "skill_coverage_pct": department["skill_coverage_pct"],
+                }
+                rows.append({
+                    "scope": "Dział", "name": department["department"],
+                    "events": department["tasks_assigned"], "metrics": metrics,
+                })
+            for employee in report["by_employee"]:
+                metrics = {
+                    "tasks_assigned": employee["tasks_assigned"],
+                    "tasks_submitted": employee["tasks_submitted"],
+                    "tasks_accepted": employee["tasks_accepted"],
+                    "rework_requests": employee["rework_requests"],
+                    "failed_attempts": employee["failed_attempts"],
+                    "on_time_rate_pct": employee["on_time_rate_pct"],
+                    "verified_skills": employee["verified_skills"],
+                }
+                rows.append({
+                    "scope": "Pracownik",
+                    "name": f'{employee["display_name"]} ({employee["employee_id"]}) — {employee["department"]}',
+                    "events": employee["tasks_assigned"], "metrics": metrics,
+                })
+            summary = (
+                f'Okres wykonania zadań: {report["period_start"]} – {report["period_end"]}; '
+                f'organizacja: {report["organization_id"]}; aktywni pracownicy: {report["active_employees"]}. '
+                + report["interpretation_note"]
+            )
+            self._show_collaboration_rows("Efektywność działów", summary, rows)
+        except SimulationError as exc:
+            messagebox.showerror("Nie wygenerowano raportu", str(exc), parent=self.window)
 
     def show_collaboration_report(self) -> None:
         organization_id = simpledialog.askstring(
