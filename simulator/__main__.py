@@ -104,6 +104,7 @@ def main() -> int:
     parser.add_argument("--priority", choices=("LOW", "NORMAL", "HIGH", "URGENT"), default="NORMAL")
     parser.add_argument("--due-hours", type=float, help="Optional due interval from current simulation time")
     parser.add_argument("--result", default="Completed in the controlled company sandbox.")
+    parser.add_argument("--warehouse-id", help="Optional destination warehouse for completed production")
     parser.add_argument("--reason", default="Cancelled in the controlled company sandbox.")
     args = parser.parse_args()
 
@@ -270,6 +271,7 @@ def main() -> int:
                 result = company.complete_production_order(
                     args.sandbox_complete_production_order,
                     result_note=args.result,
+                    warehouse_id=args.warehouse_id,
                 )
             elif args.sandbox_cancel_production_order is not None:
                 result = company.cancel_production_order(
