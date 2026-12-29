@@ -234,6 +234,7 @@ class CompanySimulationWindow:
             collaboration_toolbar, text="Historia współpracy",
             command=self.show_work_item_collaboration,
         ).pack(side="left", padx=4)
+        ttk.Button(collaboration_toolbar, text="Luki kompetencyjne", command=self.show_skill_gap_report).pack(side="left", padx=4)
 
         self.work_tree = ttk.Treeview(
             work_tab,
@@ -3034,6 +3035,60 @@ class CompanySimulationWindow:
         ttk.Label(
             dialog, text="Raport ma charakter opisowy; nie wylicza automatycznego wyniku produktywności ani decyzji kadrowych.",
         ).pack(anchor="w", padx=10, pady=(0, 8))
+
+    def show_skill_gap_report(self) -> None:
+        organization_id = simpledialog.askstring(
+            "Luki kompetencyjne", "ID organizacji (ALL = cała korporacja):",
+            initialvalue="ALL", parent=self.window,
+        )
+        if not organization_id:
+            return
+        try:
+            report = self.company.get_skill_gap_report(
+                organization_id=None if organization_id.strip().upper() == "ALL" else organization_id.strip(),
+            )
+            rows = []
+            for department in report["by_department"]:
+                rows.append({
+                    "scope": "Dział", "name": department["department"],
+                    "events": department["open_tasks"],
+                    "metrics": {
+                        "active_employees": department["active_employees"],
+                        "tasks_with_requirements": department["tasks_with_requirements"],
+                        "tasks_without_requirements": department["tasks_without_requirements"],
+                        "required_skills": department["required_skill_count"],
+                        "skills_without_qualified_employee": department["skills_without_qualified_employee"],
+                        "skills_with_partial_coverage": department["skills_with_partial_coverage"],
+                    },
+                })
+            for skill in report["by_skill"]:
+                rows.append({
+                    "scope": "Kompetencja", "name": f'{skill["department"]} — {skill["skill"]}',
+                    "events": skill["required_task_count"],
+                    "metrics": {
+                        "highest_required_level": skill["highest_required_level"],
+                        "qualified_employee_count": skill["qualified_employee_count"],
+                        "active_employee_count": skill["active_employee_count"],
+                        "coverage_pct": skill["coverage_pct"],
+                        "missing_employee_ids": skill["missing_employee_ids"],
+                        "unverified_employee_ids": skill["unverified_employee_ids"],
+                        "insufficient_level_employees": skill["insufficient_level_employees"],
+                    },
+                })
+            for employee in report["by_employee"]:
+                rows.append({
+                    "scope": "Pracownik",
+                    "name": f'{employee["display_name"]} ({employee["employee_id"]}) — {employee["department"]}',
+                    "events": employee["gap_count"],
+                    "metrics": {"skill_gaps": employee["skill_gaps"]},
+                })
+            summary = (
+                f'Organizacja: {report["organization_id"]}; otwarte zadania: {report["open_task_count"]}. '
+                + report["interpretation_note"]
+            )
+            self._show_collaboration_rows("Luki kompetencyjne", summary, rows)
+        except SimulationError as exc:
+            messagebox.showerror("Nie wygenerowano raportu", str(exc), parent=self.window)
 
     def show_department_efficiency_report(self) -> None:
         organization_id = simpledialog.askstring(
