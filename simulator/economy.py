@@ -760,7 +760,7 @@ class EconomySimulator:
         available_minor = ledger.balances_minor.get(source_account_id, 0) - reserved_minor
         if amount_minor > available_minor:
             raise EconomyError(
-                f"Transfer exceeds unreserved budget funds: requested {amount_minor}, available {max(available_minor, 0)}."
+                f"Transfer would overdraw or spend reserved budget funds: requested {amount_minor}, available {max(available_minor, 0)}."
             )
 
         transaction_number = len(transactions) + 1
