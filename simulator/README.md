@@ -299,7 +299,7 @@ python -m simulator --sandbox-skill-training-recommendations
 python -m simulator --sandbox-skill-training-recommendations ACME-001
 ```
 
-W GUI zakładka **Zadania** → **Propozycje szkoleń**.
+W GUI zakładka **Zadania** → **Propozycje szkoleń**. Operator może zaznaczyć propozycję i jawnie zatwierdzić utworzenie szkolenia; wpis powstaje wyłącznie w stanie `PLANNED`. Dla kompetencji niezweryfikowanej GUI kieruje do ręcznego sprawdzenia dowodów. Jeśli istnieje już aktywne szkolenie dla tej kompetencji, raport pokazuje jego ID i status, a GUI blokuje utworzenie duplikatu.
 
 ## Analiza luk kompetencyjnych — sandbox
 
