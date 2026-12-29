@@ -477,6 +477,107 @@ class GovernmentSimulator:
                 if expected["government_status"] == "DISMISSED":
                     government["status"] = "DISMISSED"
                     government["dismissed_at"] = event["occurred_at"]
+                    for directive in state["directives"].values():
+                        if (
+                            directive["government_id"] == government["government_id"]
+                            and directive["status"] in {"PROPOSED", "APPROVED_PENDING_ASSIGNMENT"}
+                        ):
+                            directive["status"] = "SUSPENDED_GOVERNMENT_DISMISSED"
+                            directive["suspended_at"] = event["occurred_at"]
+
+            elif kind == "government.ministry_directive_proposed":
+                source = payload.get("directive")
+                if not isinstance(source, dict):
+                    raise GovernmentError("Stored ministry directive is invalid.")
+                directive_id = _identifier(source.get("directive_id"), "directive_id")
+                if directive_id in state["directives"]:
+                    raise GovernmentError(f"Ministry directive already exists: {directive_id}.")
+                government_id = _identifier(source.get("government_id"), "government_id")
+                government = state["governments"].get(government_id)
+                if government is None or government["status"] != "ACTIVE":
+                    raise GovernmentError("A ministry directive requires an ACTIVE government.")
+                portfolio = str(source.get("portfolio", "")).strip().upper()
+                ministry = government["ministries"].get(portfolio)
+                if ministry is None or portfolio == "PRIME_MINISTER":
+                    raise GovernmentError("Directive portfolio does not identify an assigned ministry.")
+                minister_id = _identifier(source.get("minister_id"), "minister_id")
+                if minister_id != ministry["minister_id"]:
+                    raise GovernmentError("Only the elected minister assigned to this portfolio can propose its directive.")
+                token_hash = payload.get("member_token_hash")
+                authorised_member = issued_tokens.get(government["parliament_id"], {}).get(token_hash)
+                if authorised_member != minister_id:
+                    raise GovernmentError("Ministry directive was not proposed with a previously issued token for its minister.")
+                self._active_term(parliaments[government["parliament_id"]], event["occurred_at"])
+                legal_basis_law_id = _identifier(source.get("legal_basis_law_id"), "legal_basis_law_id")
+                law = self._require_active_law(
+                    legal_basis_law_id,
+                    event["occurred_at"],
+                    event_sequence,
+                )
+                if source.get("legal_basis_event_id") != law["event_id"]:
+                    raise GovernmentError("Ministry directive references a mismatched legal-basis event.")
+                if source.get("proposed_by") != minister_id:
+                    raise GovernmentError("Ministry directive proposer does not match the responsible minister.")
+                state["directives"][directive_id] = {
+                    "directive_id": directive_id,
+                    "government_id": government_id,
+                    "ministry_id": ministry["ministry_id"],
+                    "portfolio": portfolio,
+                    "minister_id": minister_id,
+                    "minister_name": ministry["minister_name"],
+                    "title": _text(source.get("title"), "directive title"),
+                    "instruction": self._long_text(source.get("instruction"), "directive instruction"),
+                    "target": _text(source.get("target"), "directive target"),
+                    "legal_basis_law_id": legal_basis_law_id,
+                    "legal_basis_event_id": law["event_id"],
+                    "legal_basis_category": law["category"],
+                    "request_reference": _text(source.get("request_reference"), "request_reference"),
+                    "proposed_by": minister_id,
+                    "proposed_at": event["occurred_at"],
+                    "proposal_event_id": event["event_id"],
+                    "status": "PROPOSED",
+                    "approval_reference": "",
+                    "approved_at": "",
+                    "approval_event_id": "",
+                    "rejection_reason": "",
+                }
+
+            elif kind == "government.ministry_directive_approved":
+                directive_id = _identifier(payload.get("directive_id"), "directive_id")
+                directive = state["directives"].get(directive_id)
+                if directive is None or directive["status"] != "PROPOSED":
+                    raise GovernmentError("Only a PROPOSED ministry directive can be approved.")
+                government = state["governments"][directive["government_id"]]
+                if government["status"] != "ACTIVE":
+                    raise GovernmentError("A ministry directive cannot be approved after its government leaves office.")
+                if payload.get("proposal_event_id") != directive["proposal_event_id"]:
+                    raise GovernmentError("Directive approval does not reference its original proposal event.")
+                if payload.get("approved_by") != "OWNER":
+                    raise GovernmentError("Ministry directive approval requires the owner.")
+                law = self._require_active_law(
+                    directive["legal_basis_law_id"],
+                    event["occurred_at"],
+                    event_sequence,
+                )
+                if law["event_id"] != directive["legal_basis_event_id"]:
+                    raise GovernmentError("Ministry directive legal basis changed before approval.")
+                directive["status"] = "APPROVED_PENDING_ASSIGNMENT"
+                directive["approval_reference"] = _text(payload.get("approval_reference"), "approval_reference")
+                directive["approved_at"] = event["occurred_at"]
+                directive["approval_event_id"] = event["event_id"]
+
+            elif kind == "government.ministry_directive_rejected":
+                directive_id = _identifier(payload.get("directive_id"), "directive_id")
+                directive = state["directives"].get(directive_id)
+                if directive is None or directive["status"] != "PROPOSED":
+                    raise GovernmentError("Only a PROPOSED ministry directive can be rejected.")
+                if payload.get("proposal_event_id") != directive["proposal_event_id"]:
+                    raise GovernmentError("Directive rejection does not reference its original proposal event.")
+                if payload.get("rejected_by") != "OWNER":
+                    raise GovernmentError("Ministry directive rejection requires the owner.")
+                directive["status"] = "REJECTED"
+                directive["rejection_reason"] = _text(payload.get("reason"), "rejection reason")
+                directive["rejected_at"] = event["occurred_at"]
 
             elif kind == "government.confidence_vote_certified":
                 government = state["governments"].get(payload.get("government_id"))
