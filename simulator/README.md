@@ -521,6 +521,8 @@ python -m simulator --sandbox-banking-report
 ```
 
 Oprocentowanie kredytu jest proste, liczone od pozostałego kapitału; wpłata pokrywa najpierw odsetki, a potem kapitał. Depozyty nie są oprocentowane i nie ma jeszcze lokat, opłat ani rezerw obowiązkowych. Oficjalny świat i bank centralny pozostają nieaktywne.
+
+Raport bankowy pokazuje gotówkę, zobowiązania depozytowe, pokrycie depozytów gotówką (`cash_to_deposits_coverage_bps`) i niedobór płynności. `SHORTFALL` oznacza, że rozpoznana gotówka banku jest niższa od jego powiązanych depozytów. Wskaźniki są diagnostyczne, nie są ustawowymi normami.
 ### Emisja SRT w sandboxie
 
 ```bash
