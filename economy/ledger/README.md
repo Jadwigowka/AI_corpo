@@ -1,6 +1,6 @@
 # Ekonomiczna księga podwójnego zapisu
 
-**Status: SCHEMA_READY / INACTIVE / EMPTY.** Rejestry definiują przyszły model księgowy. Nie istnieją rachunki z saldem, nie ma transakcji, banków ani aktywnego obiegu SRT.
+**Status: SANDBOX_ENGINE_ACTIVE / OFFICIAL_WORLD_INACTIVE.** Silnik księgi działa wyłącznie w izolowanym sandboxie. Oficjalny świat, emisja SRT, bankowość i finansowe operacje organizacji pozostają wyłączone.
 
 ## Pliki i źródła prawdy
 
@@ -63,6 +63,8 @@ Reguły są opisane w `economy/LABOR_AND_COST_OF_LIVING.md`, lecz kwoty nadal ma
 
 ## Implementacja
 
-`agent_manager_v2/economy_ledger.py` udostępnia wyłącznie walidację, kontrolę powiązanych odwróceń oraz chronologiczne wyliczanie sald na podstawie dostarczonego snapshotu. Odwrócenie musi dokładnie zamienić strony i kwoty oryginalnego zapisu. Nie zapisuje CSV, nie łączy się z GitHubem i nie wykonuje transakcji. Wszystkie operacje finansowe pozostają wyłączone w konfiguracji świata.
+`agent_manager_v2/economy_ledger.py` udostępnia walidację, kontrolę odwróceń i chronologiczne wyliczanie sald. `simulator/economy.py` dodaje operacyjny adapter sandbox: otwieranie rachunków SRT z saldem zero, przelewy między rachunkami aktywów, kontrolę właściciela rachunku źródłowego i idempotencję `operation_id`. Każdy przelew jest jednym niezmiennym zdarzeniem SQLite zawierającym nagłówek transakcji i oba wpisy księgowe; przed zapisem walidowany jest cały snapshot księgi. Źródłem stanu jest dziennik zdarzeń sandboxa, a nie CSV na GitHubie. Pliki CSV w tym katalogu pozostają schematem/rejestrem referencyjnym.
+
+Nie ma jeszcze procedury zasilenia rachunków. Wszystkie nowo otwarte rachunki mają saldo 0, więc przelew bez istniejących środków zostanie odrzucony. Emisja i inne sposoby zwiększenia podaży SRT wymagają odrębnej, jawnej decyzji właściciela. Wynagrodzenia, podatki, kredyty, opłaty utrzymaniowe i nagrody rozwojowe nie są jeszcze wykonywane. Wszystkie operacje finansowe pozostają wyłączone w konfiguracji świata.
 
 Przed aktywacją księgi potrzebne będą: osobny model autoryzacji transakcji, atomowy adapter zapisu, potwierdzanie zgody właściciela dla emisji, limity, audyt, kopie zapasowe poza repo i test odtworzenia. Żaden z tych wymogów nie jest spełniony samym utworzeniem pustych plików.
