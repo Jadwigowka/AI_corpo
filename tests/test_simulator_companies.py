@@ -1778,5 +1778,25 @@ class CompanySimulatorTests(unittest.TestCase):
         self.assertEqual(self.company.list_employee_collaboration_events(), [])
 
 
+    def test_department_efficiency_report_is_read_only_and_reports_skill_coverage_and_backlog(self):
+        self.create_item()
+        self.engine.advance_time(days=1)
+        report = self.company.get_department_efficiency_report(
+            "2026-01-01", "2026-01-01", "ACME-001",
+        )
+        self.assertTrue(report["read_only"])
+        self.assertEqual(report["active_employees"], 2)
+        self.assertEqual(len(report["by_department"]), 2)
+        self.assertTrue(all(row["current_backlog"] == 1 for row in report["by_department"]))
+        self.assertTrue(all(row["verified_skill_records"] == 0 for row in report["by_department"]))
+        self.assertIn("not a productivity score", report["interpretation_note"])
+        with self.assertRaisesRegex(SimulationError, "must be closed"):
+            self.company.get_department_efficiency_report(
+                self.engine.simulation_time.date().isoformat(),
+                self.engine.simulation_time.date().isoformat(),
+                "ACME-001",
+            )
+
+
 if __name__ == "__main__":
     unittest.main()
