@@ -770,6 +770,29 @@ class CompanySimulatorTests(unittest.TestCase):
         self.assertTrue(verification["requires_operator_approval"])
 
 
+    def test_skill_training_recommendations_do_not_duplicate_active_training(self):
+        item = self.create_item()
+        self.engine.state["entities"]["employment-ACME-001-AGENT-001"]["attributes"]["department"] = "HR"
+        self.company.set_work_item_required_skills(item["work_item_id"], [
+            {"name": "SQL", "min_level": 2},
+        ])
+        self.company.set_employee_skill_profile("ACME-001", "AGENT-001", [
+            {"name": "SQL", "level": 1, "verified": True, "evidence": "Reviewed SQL exercise"},
+        ])
+        training = self.company.create_employee_training(
+            "ACME-001", "AGENT-001", "SQL", 2, "SQL fundamentals",
+        )
+        report = self.company.get_skill_training_recommendations("ACME-001")
+        row = next(
+            item for item in report["recommendations"]
+            if item["employee_id"] == "AGENT-001" and item["skill"] == "SQL"
+        )
+        self.assertEqual(row["action"], "TRAINING_ALREADY_ACTIVE")
+        self.assertEqual(row["active_training_id"], training["training_id"])
+        self.assertEqual(row["active_training_status"], "PLANNED")
+        self.assertFalse(row["requires_operator_approval"])
+        self.assertEqual(report["already_training"], 1)
+
     def test_finished_stock_recommendations_respect_pipeline_and_material_availability(self):
         product = self.company.create_product(
             "ACME-001", "Precision pump", "PHYSICAL_PRODUCT",
