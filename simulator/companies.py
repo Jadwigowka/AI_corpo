@@ -3893,23 +3893,6 @@ class CompanySimulator:
                 raise SimulationError(str(exc)) from exc
             reference = dict(source_reference)
 
-        existing_state = self._project_work_state()["work_items"]
-        if work_item_id is not None and work_item_id in existing_state:
-            existing = existing_state[work_item_id]
-            if (
-                existing.get("organization_id") == organization_id
-                and existing.get("source_reference") == reference
-                and existing.get("title") == title.strip()
-                and existing.get("department") == department.strip()
-            ):
-                return deepcopy(existing)
-            raise SimulationError(f"Work-item ID already exists: {work_item_id}")
-        if reference is not None and any(
-            item.get("source_reference") == reference
-            for item in existing_state.values()
-        ):
-            raise SimulationError("This external source already has a linked work item.")
-
         due = None
         if due_at is not None:
             due_datetime = parse_datetime(due_at)
@@ -3932,6 +3915,29 @@ class CompanySimulator:
                 raise SimulationError("The selected milestone does not belong to this project.")
             if milestone["status"] in {"COMPLETED", "CANCELLED"}:
                 raise SimulationError("Cannot create work for a completed or cancelled milestone.")
+
+        existing_state = self._project_work_state()["work_items"]
+        if work_item_id is not None and work_item_id in existing_state:
+            existing = existing_state[work_item_id]
+            if (
+                existing.get("organization_id") == organization_id
+                and existing.get("source_reference") == reference
+                and existing.get("title") == title.strip()
+                and existing.get("description") == description.strip()
+                and existing.get("department") == department.strip()
+                and existing.get("priority") == priority
+                and existing.get("due_at") == due
+                and existing.get("project_id") == project_id
+                and existing.get("milestone_id") == milestone_id
+                and existing.get("created_by") == created_by.strip()
+            ):
+                return deepcopy(existing)
+            raise SimulationError(f"Work-item ID already exists: {work_item_id}")
+        if reference is not None and any(
+            item.get("source_reference") == reference
+            for item in existing_state.values()
+        ):
+            raise SimulationError("This external source already has a linked work item.")
 
         now = utc_iso(self.engine.simulation_time)
         work_item_id = work_item_id or f"work-{uuid.uuid4().hex[:16]}"
