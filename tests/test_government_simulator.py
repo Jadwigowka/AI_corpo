@@ -907,6 +907,14 @@ class GovernmentSimulatorTests(unittest.TestCase):
         self.assertEqual(assigned["execution_status"], "ASSIGNED")
         self.assertEqual(assigned["assignee_id"], "EXEC-AGENT-001")
         self.assertTrue(assigned["agent_assignment_created"])
+        government_view = self.government.get_ministry_directive(
+            directive["directive_id"]
+        )
+        self.assertEqual(government_view["execution_status"], "ASSIGNED")
+        self.assertEqual(government_view["execution_work_item_id"], work_item_id)
+        self.assertTrue(government_view["agent_assignment_created"])
+        government_report = self.government.report()
+        self.assertEqual(government_report["pending_ministry_directive_count"], 0)
         with self.assertRaisesRegex(GovernmentExecutionError, "not registered as an employee"):
             execution.assign_directive(
                 directive["directive_id"],
