@@ -51,7 +51,7 @@ Wniosek musi zawierać:
 - Audyt może sprawdzić zgodność i potwierdzenie wykonania, ale nie może zatwierdzić emisji.
 
 ## Rejestr
-Każdy wniosek powinien być zapisany w osobnym pliku pod `economy/issuance/requests/` i wskazany w księdze. Rejestr nie może zawierać fikcyjnych zgód.
+W sandboxie każdy wniosek i jego dalsze kroki są zapisywane w niezmiennym dzienniku zdarzeń SQLite. Osobne pliki pod `economy/issuance/requests/` pozostają planowaną formą eksportu lub publikacji, nie aktualnym źródłem danych. Rejestr nie może zawierać fikcyjnych zgód.
 
 ## Implementacja sandboxowa
 
