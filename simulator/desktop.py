@@ -2990,7 +2990,7 @@ class CompanySimulationWindow:
         if evidence_json is None:
             return
         evaluator_id = simpledialog.askstring(
-            "Oceniający", "ID osoby oceniającej (nie może być ocenianym pracownikiem):",
+            "Oceniający", "ID aktywnego pracownika tej samej organizacji, innego niż oceniany:",
             parent=self.window,
         )
         if not evaluator_id:
