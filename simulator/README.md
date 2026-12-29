@@ -122,3 +122,24 @@ W GUI wybierz produkt fizyczny w zakładce **Produkty i usługi**, a następnie 
 Moduł `simulator.intercompany.IntercompanySimulator` obsługuje niepłatne zamówienia pomiędzy dwiema różnymi organizacjami. Dostawca może zaakceptować albo odrzucić zamówienie. Akceptacja rezerwuje produkt dostawcy. Następnie można utworzyć przesyłkę, oznaczyć ją jako wysłaną i potwierdzić odbiór. Po odbiorze stan dostawcy jest pomniejszany, a ilość przyjęta jest zapisywana w ewidencji przychodzącego magazynu kupującego.
 
 Obecnie jest to API backendowe; integracja z GUI i CLI pozostaje do wykonania. Anulowanie po wysłaniu przesyłki jest blokowane — wymaga osobnego procesu zwrotu lub obsługi wyjątku. Moduł nie obsługuje cen, faktur, płatności ani SRT.
+
+
+### Handel międzyfirmowy — sandbox
+
+Zakładka **Handel międzyfirmowy** pozwala przeprowadzić niepłatny obieg towaru pomiędzy dwiema organizacjami. Wybierz dostępny produkt fizyczny dostawcy w zakładce **Produkty i usługi**, utwórz zamówienie dla drugiej organizacji, zaakceptuj je, przygotuj przesyłkę, wyślij i potwierdź odbiór. Widok pokazuje status zamówień, przesyłek i ilości przyjętego towaru.
+
+CLI:
+
+```bash
+python -m simulator --sandbox-list-intercompany-orders
+python -m simulator --sandbox-create-intercompany-order BUYER_ORG SUPPLIER_ORG PRODUCT_ID 3
+python -m simulator --sandbox-accept-intercompany-order ORDER_ID
+python -m simulator --sandbox-create-intercompany-shipment ORDER_ID
+python -m simulator --sandbox-list-intercompany-shipments
+python -m simulator --sandbox-dispatch-intercompany-shipment SHIPMENT_ID
+python -m simulator --sandbox-deliver-intercompany-shipment SHIPMENT_ID
+python -m simulator --sandbox-list-incoming-inventory
+python -m simulator --sandbox-cancel-intercompany-order ORDER_ID --reason "Powód anulowania"
+```
+
+Dostawa zmniejsza stan magazynowy dostawcy i zwiększa ewidencję przyjęć kupującego. Po wysłaniu przesyłki anulowanie jest blokowane; zwroty i wyjątki transportowe wymagają osobnego procesu. Moduł nie obsługuje cen, faktur, płatności ani SRT.
