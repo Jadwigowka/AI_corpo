@@ -1277,6 +1277,227 @@ class CompanySimulationWindow:
         except SimulationError as exc:
             messagebox.showerror("Nie anulowano przesunięcia", str(exc), parent=self.window)
 
+    def _selected_transport_shipment_id(self) -> str | None:
+        selection = self.transport_shipment_tree.selection()
+        return selection[0] if selection else None
+
+    def _selected_transport_claim_id(self) -> str | None:
+        selection = self.transport_claim_tree.selection()
+        return selection[0] if selection else None
+
+    def _choose_transport_record(self, title: str, prompt: str, items: list[dict], id_key: str, label_key: str) -> str | None:
+        if not items:
+            messagebox.showwarning(title, "Brak dostępnych pozycji. Najpierw utwórz wymagany rekord.", parent=self.window)
+            return None
+        choices = "\n".join(
+            f'{item[id_key]} — {item.get(label_key, item[id_key])}'
+            for item in items
+        )
+        value = simpledialog.askstring(title, f"{prompt}\n{choices}", parent=self.window)
+        return value.strip() if value and value.strip() else None
+
+    def create_transport_carrier(self) -> None:
+        organizations = self.company.report()["organizations"]
+        organization_id = self._choose_transport_record(
+            "Nowy przewoźnik", "Wybierz ID organizacji:", organizations,
+            "organization_id", "name",
+        )
+        if not organization_id:
+            return
+        name = simpledialog.askstring("Nowy przewoźnik", "Nazwa przewoźnika:", parent=self.window)
+        if not name:
+            return
+        contact = simpledialog.askstring("Nowy przewoźnik", "Kontakt (opcjonalnie):", parent=self.window) or ""
+        try:
+            self.transport.create_carrier(organization_id, name, contact=contact)
+            self.refresh()
+        except SimulationError as exc:
+            messagebox.showerror("Nie utworzono przewoźnika", str(exc), parent=self.window)
+
+    def create_transport_vehicle(self) -> None:
+        carriers = self.transport.list_carriers()
+        carrier_id = self._choose_transport_record(
+            "Nowy pojazd", "Wybierz przewoźnika:", carriers, "carrier_id", "name",
+        )
+        if not carrier_id:
+            return
+        name = simpledialog.askstring("Nowy pojazd", "Nazwa pojazdu:", parent=self.window)
+        vehicle_type = simpledialog.askstring("Nowy pojazd", "Typ pojazdu (np. TRUCK, VAN):", parent=self.window)
+        capacity = simpledialog.askinteger("Nowy pojazd", "Ładowność w jednostkach:", minvalue=1, parent=self.window)
+        if not name or not vehicle_type or capacity is None:
+            return
+        registration = simpledialog.askstring("Nowy pojazd", "Numer rejestracyjny (opcjonalnie):", parent=self.window) or ""
+        try:
+            self.transport.create_vehicle(
+                carrier_id, name, vehicle_type, capacity, registration=registration,
+            )
+            self.refresh()
+        except SimulationError as exc:
+            messagebox.showerror("Nie utworzono pojazdu", str(exc), parent=self.window)
+
+    def create_transport_route(self) -> None:
+        carriers = self.transport.list_carriers()
+        carrier_id = self._choose_transport_record(
+            "Nowa trasa", "Wybierz przewoźnika:", carriers, "carrier_id", "name",
+        )
+        if not carrier_id:
+            return
+        origin = simpledialog.askstring("Nowa trasa", "Punkt początkowy:", parent=self.window)
+        destination = simpledialog.askstring("Nowa trasa", "Punkt docelowy:", parent=self.window)
+        distance = simpledialog.askfloat("Nowa trasa", "Odległość w kilometrach:", minvalue=0.01, parent=self.window)
+        hours = simpledialog.askfloat("Nowa trasa", "Szacowany czas przejazdu w godzinach:", minvalue=0.01, parent=self.window)
+        if not origin or not destination or distance is None or hours is None:
+            return
+        try:
+            self.transport.create_route(
+                carrier_id, origin, destination, distance, hours,
+            )
+            self.refresh()
+        except SimulationError as exc:
+            messagebox.showerror("Nie utworzono trasy", str(exc), parent=self.window)
+
+    def assign_transfer_to_transport(self) -> None:
+        transfer_id = self._selected_warehouse_transfer_id()
+        if not transfer_id:
+            messagebox.showwarning(
+                "Wybór przesunięcia",
+                "Wybierz przygotowane przesunięcie w zakładce Magazyny i logistyka.",
+                parent=self.window,
+            )
+            return
+        transfer = self.logistics._transfer(transfer_id)
+        if transfer["status"] != "PREPARING":
+            messagebox.showwarning("Przesunięcie", "Można przypisać tylko przesunięcie w statusie PREPARING.", parent=self.window)
+            return
+        carriers = self.transport.list_carriers()
+        carrier_id = self._choose_transport_record(
+            "Transport przesunięcia", "Wybierz przewoźnika:", carriers,
+            "carrier_id", "name",
+        )
+        if not carrier_id:
+            return
+        vehicles = self.transport.list_vehicles(carrier_id)
+        vehicle_id = self._choose_transport_record(
+            "Transport przesunięcia", "Wybierz pojazd:", vehicles,
+            "vehicle_id", "name",
+        )
+        if not vehicle_id:
+            return
+        routes = self.transport.list_routes(carrier_id)
+        route_id = self._choose_transport_record(
+            "Transport przesunięcia", "Wybierz trasę:", routes,
+            "route_id", "name",
+        )
+        if not route_id:
+            return
+        try:
+            self.transport.create_warehouse_transfer_shipment(
+                transfer_id, carrier_id, vehicle_id, route_id,
+            )
+            self.refresh()
+        except SimulationError as exc:
+            messagebox.showerror("Nie przypisano transportu", str(exc), parent=self.window)
+
+    def dispatch_freight_shipment(self) -> None:
+        shipment_id = self._selected_transport_shipment_id()
+        if not shipment_id:
+            messagebox.showwarning("Wybór przesyłki", "Wybierz przesyłkę.", parent=self.window)
+            return
+        try:
+            self.transport.dispatch_shipment(shipment_id, note="Dispatch from company simulator GUI.")
+            self.refresh()
+        except SimulationError as exc:
+            messagebox.showerror("Nie wysłano przesyłki", str(exc), parent=self.window)
+
+    def delay_freight_shipment(self) -> None:
+        shipment_id = self._selected_transport_shipment_id()
+        if not shipment_id:
+            messagebox.showwarning("Wybór przesyłki", "Wybierz przesyłkę.", parent=self.window)
+            return
+        hours = simpledialog.askfloat("Opóźnienie transportu", "Dodatkowe godziny:", minvalue=0.01, parent=self.window)
+        if hours is None:
+            return
+        note = simpledialog.askstring("Opóźnienie transportu", "Powód opóźnienia:", parent=self.window)
+        if not note:
+            return
+        try:
+            self.transport.delay_shipment(shipment_id, hours, note=note.strip())
+            self.refresh()
+        except SimulationError as exc:
+            messagebox.showerror("Nie zarejestrowano opóźnienia", str(exc), parent=self.window)
+
+    def report_freight_incident(self) -> None:
+        shipment_id = self._selected_transport_shipment_id()
+        if not shipment_id:
+            messagebox.showwarning("Wybór przesyłki", "Wybierz przesyłkę.", parent=self.window)
+            return
+        damaged = simpledialog.askinteger("Incydent transportowy", "Liczba uszkodzonych sztuk:", minvalue=0, parent=self.window)
+        lost = simpledialog.askinteger("Incydent transportowy", "Liczba utraconych sztuk:", minvalue=0, parent=self.window)
+        if damaged is None or lost is None:
+            return
+        note = simpledialog.askstring("Incydent transportowy", "Opis incydentu:", parent=self.window)
+        if not note:
+            return
+        try:
+            self.transport.report_incident(
+                shipment_id, damaged_quantity=damaged, lost_quantity=lost, note=note.strip(),
+            )
+            self.refresh()
+        except SimulationError as exc:
+            messagebox.showerror("Nie zarejestrowano incydentu", str(exc), parent=self.window)
+
+    def arrive_freight_shipment(self) -> None:
+        shipment_id = self._selected_transport_shipment_id()
+        if not shipment_id:
+            messagebox.showwarning("Wybór przesyłki", "Wybierz przesyłkę.", parent=self.window)
+            return
+        if not messagebox.askyesno("Przyjazd pojazdu", "Potwierdzić przyjazd? Operacja wymaga osiągnięcia ETA.", parent=self.window):
+            return
+        try:
+            shipment = self.transport.arrive_shipment(shipment_id, note="Arrival confirmed in GUI.")
+            if shipment["status"] == "DELIVERED_WITH_ISSUE" and messagebox.askyesno(
+                "Incydent dostawy", "Otworzyć reklamację dla uszkodzonego lub utraconego ładunku?",
+                parent=self.window,
+            ):
+                self.transport.create_claim(
+                    shipment_id, "Reklamacja po dostawie z uszkodzeniem lub utratą ładunku.",
+                )
+            self.refresh()
+        except SimulationError as exc:
+            messagebox.showerror("Nie potwierdzono przyjazdu", str(exc), parent=self.window)
+
+    def create_transport_claim(self) -> None:
+        shipment_id = self._selected_transport_shipment_id()
+        if not shipment_id:
+            messagebox.showwarning("Wybór przesyłki", "Wybierz przesyłkę.", parent=self.window)
+            return
+        description = simpledialog.askstring("Nowa reklamacja", "Opis reklamacji:", parent=self.window)
+        if not description:
+            return
+        try:
+            self.transport.create_claim(shipment_id, description.strip())
+            self.refresh()
+        except SimulationError as exc:
+            messagebox.showerror("Nie utworzono reklamacji", str(exc), parent=self.window)
+
+    def decide_transport_claim(self) -> None:
+        claim_id = self._selected_transport_claim_id()
+        if not claim_id:
+            messagebox.showwarning("Wybór reklamacji", "Wybierz reklamację.", parent=self.window)
+            return
+        accepted = messagebox.askyesno(
+            "Decyzja reklamacyjna", "Zaakceptować reklamację? Wybierz Nie, aby ją odrzucić.",
+            parent=self.window,
+        )
+        note = simpledialog.askstring("Decyzja reklamacyjna", "Uzasadnienie decyzji:", parent=self.window)
+        if not note:
+            return
+        try:
+            self.transport.decide_claim(claim_id, accepted, note.strip())
+            self.refresh()
+        except SimulationError as exc:
+            messagebox.showerror("Nie zapisano decyzji reklamacyjnej", str(exc), parent=self.window)
+
     def _selected_customer_order_id(self) -> str | None:
         selection = self.customer_tree.selection()
         return selection[0] if selection else None
