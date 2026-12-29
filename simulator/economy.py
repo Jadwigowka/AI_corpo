@@ -510,3 +510,238 @@ class EconomySimulator:
             "amount_srt": _format_srt(amount_minor),
             "timestamp": timestamp,
         }
+
+
+    def open_circulation_account(self, actor_id: str) -> dict[str, Any]:
+        if actor_id != "OWNER":
+            raise EconomyError("Only OWNER may initialize the central-bank circulation account.")
+        accounts, _, _, _ = self._load_snapshot()
+        expected = {
+            "account_id": CIRCULATION_ACCOUNT_ID,
+            "owner_type": "BANK",
+            "owner_id": "CENTRAL_BANK",
+            "currency": "SRT",
+            "account_type": "LIABILITY",
+            "normal_side": "CREDIT",
+            "status": "ACTIVE",
+            "closed_at": "",
+        }
+        existing = next(
+            (item for item in accounts if item["account_id"] == CIRCULATION_ACCOUNT_ID),
+            None,
+        )
+        if existing is not None:
+            if existing != expected:
+                raise EconomyError("The circulation account exists with conflicting properties.")
+            return {"created": False, "account": existing, "balance_minor": 0}
+        self.engine.record_domain_event(
+            "economy.account_opened",
+            {"account": expected, "actor_id": "OWNER"},
+        )
+        return {"created": True, "account": expected, "balance_minor": 0}
+
+    def request_issuance(
+        self,
+        request_id: str,
+        requester_id: str,
+        beneficiary_account_id: str,
+        amount_minor: int,
+        purpose: str,
+        justification: str,
+        reference: str,
+    ) -> dict[str, Any]:
+        request_id = _require_identifier(request_id, "request_id")
+        requester_id = _require_identifier(requester_id, "requester_id")
+        beneficiary_account_id = _require_identifier(
+            beneficiary_account_id, "beneficiary_account_id"
+        )
+        amount_minor = _require_amount(amount_minor)
+        purpose = _require_text(purpose, "purpose")
+        justification = _require_text(justification, "justification")
+        reference = _require_text(reference, "reference")
+
+        accounts, _, _, _ = self._load_snapshot()
+        if request_id in self._issuance_requests:
+            raise EconomyError(f"Issuance request already exists: {request_id}")
+        account = next(
+            (item for item in accounts if item["account_id"] == beneficiary_account_id),
+            None,
+        )
+        if account is None or account["status"] != "ACTIVE" or account["account_type"] != "ASSET":
+            raise EconomyError("Issuance beneficiary must be an existing ACTIVE ASSET account.")
+
+        request = {
+            "request_id": request_id,
+            "requester_id": requester_id,
+            "beneficiary_account_id": beneficiary_account_id,
+            "amount_minor": amount_minor,
+            "purpose": purpose,
+            "justification": justification,
+            "reference": reference,
+            "created_at": utc_iso(self.engine.simulation_time),
+        }
+        event = self.engine.record_domain_event(
+            "economy.issuance_requested",
+            {"request": request},
+        )
+        return {
+            "created": True,
+            "status": "PROPOSED",
+            "request": request,
+            "request_event_id": event.event_id,
+            "owner_approval_phrase": _issuance_approval_phrase(request),
+            "approval_changes_no_balance": True,
+            "execution_is_separate": True,
+        }
+
+    def approve_issuance(
+        self,
+        request_id: str,
+        approver_id: str,
+        owner_confirmation: str,
+        approval_reference: str,
+    ) -> dict[str, Any]:
+        request_id = _require_identifier(request_id, "request_id")
+        if approver_id != "OWNER":
+            raise EconomyError("Only OWNER may approve an SRT issuance.")
+        approval_reference = _require_text(approval_reference, "approval_reference")
+        self._load_snapshot()
+        request = self._issuance_requests.get(request_id)
+        if request is None:
+            raise EconomyError(f"Unknown issuance request: {request_id}")
+        if request["status"] != "PROPOSED":
+            raise EconomyError("Only a PROPOSED issuance request can be approved.")
+        expected = _issuance_approval_phrase(request)
+        if owner_confirmation != expected:
+            raise EconomyError(
+                "Owner confirmation must exactly match the request ID, amount and beneficiary."
+            )
+        approval = {
+            "request_id": request_id,
+            "approver_id": "OWNER",
+            "request_event_id": request["event_id"],
+            "beneficiary_account_id": request["beneficiary_account_id"],
+            "amount_minor": request["amount_minor"],
+            "purpose": request["purpose"],
+            "justification": request["justification"],
+            "reference": request["reference"],
+            "approval_reference": approval_reference,
+            "owner_confirmation": expected,
+        }
+        event = self.engine.record_domain_event(
+            "economy.issuance_approved",
+            {"approval": approval},
+        )
+        return {
+            "approved": True,
+            "status": "APPROVED",
+            "request_id": request_id,
+            "amount_minor": request["amount_minor"],
+            "approval_reference": approval_reference,
+            "approval_event_id": event.event_id,
+            "balance_changed": False,
+            "execution_is_separate": True,
+        }
+
+    def execute_issuance(
+        self,
+        request_id: str,
+        actor_id: str,
+        execution_confirmation: str,
+    ) -> dict[str, Any]:
+        request_id = _require_identifier(request_id, "request_id")
+        if actor_id != "OWNER":
+            raise EconomyError("Only OWNER may execute an approved SRT issuance.")
+        self._load_snapshot()
+        request = self._issuance_requests.get(request_id)
+        approval = self._issuance_approvals.get(request_id)
+        if request is None or approval is None or request["status"] != "APPROVED":
+            raise EconomyError("Issuance execution requires an APPROVED request.")
+        if request_id in self._issuance_executions:
+            raise EconomyError(f"Issuance request was already executed: {request_id}")
+        expected_confirmation = _issuance_execution_phrase(request_id)
+        if execution_confirmation != expected_confirmation:
+            raise EconomyError(
+                "Execution confirmation must exactly match the approved issuance request."
+            )
+
+        accounts, transactions, entries, _ = self._load_snapshot()
+        account_index = {item["account_id"]: item for item in accounts}
+        beneficiary = account_index.get(request["beneficiary_account_id"])
+        circulation = account_index.get(CIRCULATION_ACCOUNT_ID)
+        if beneficiary is None or beneficiary["status"] != "ACTIVE" or beneficiary["account_type"] != "ASSET":
+            raise EconomyError("Approved issuance beneficiary is no longer an ACTIVE ASSET account.")
+        if circulation is None or (
+            circulation["owner_type"] != "BANK"
+            or circulation["owner_id"] != "CENTRAL_BANK"
+            or circulation["account_type"] != "LIABILITY"
+            or circulation["normal_side"] != "CREDIT"
+            or circulation["status"] != "ACTIVE"
+        ):
+            raise EconomyError("Initialize the canonical central-bank circulation account first.")
+
+        amount_minor = request["amount_minor"]
+        timestamp = utc_iso(self.engine.simulation_time)
+        transaction_id = f"TXN-{len(transactions) + 1:08d}"
+        entry_number = len(entries) + 1
+        transaction = {
+            "transaction_id": transaction_id,
+            "operation_id": _issuance_operation_id(request_id),
+            "actor_id": "OWNER",
+            "timestamp": timestamp,
+            "transaction_type": "OWNER_APPROVED_ISSUANCE",
+            "status": "POSTED",
+            "reference": approval["approval_reference"],
+            "description": f"Owner-approved SRT issuance: {request['purpose']}",
+            "reverses_transaction_id": "",
+        }
+        posted_entries = [
+            {
+                "entry_id": f"ENT-{entry_number:08d}",
+                "transaction_id": transaction_id,
+                "account_id": request["beneficiary_account_id"],
+                "side": "DEBIT",
+                "amount_minor": str(amount_minor),
+            },
+            {
+                "entry_id": f"ENT-{entry_number + 1:08d}",
+                "transaction_id": transaction_id,
+                "account_id": CIRCULATION_ACCOUNT_ID,
+                "side": "CREDIT",
+                "amount_minor": str(amount_minor),
+            },
+        ]
+        prospective_files = {
+            ACCOUNTS_PATH: _csv_content(ACCOUNT_FIELDS, accounts),
+            TRANSACTIONS_PATH: _csv_content(
+                TRANSACTION_FIELDS, transactions + [transaction],
+            ),
+            JOURNAL_PATH: _csv_content(
+                JOURNAL_FIELDS, entries + posted_entries,
+            ),
+        }
+        try:
+            validate_economy_ledger(prospective_files)
+        except LedgerValidationError as exc:
+            raise EconomyError(str(exc)) from exc
+
+        event = self.engine.record_domain_event(
+            "economy.issuance_executed",
+            {
+                "request_id": request_id,
+                "approval_event_id": approval["event_id"],
+                "transaction": transaction,
+                "entries": posted_entries,
+            },
+        )
+        return {
+            "executed": True,
+            "status": "EXECUTED",
+            "request_id": request_id,
+            "transaction_id": transaction_id,
+            "amount_minor": amount_minor,
+            "amount_srt": _format_srt(amount_minor),
+            "beneficiary_account_id": request["beneficiary_account_id"],
+            "circulation_account_id": CIRCULATION_ACCOUNT_ID,
+            "event_id": event.event_id,
+        }
