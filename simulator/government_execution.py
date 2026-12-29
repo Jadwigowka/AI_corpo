@@ -56,11 +56,16 @@ class GovernmentExecutionSimulator:
         return f"gov-work-{digest}"
 
     def _linked_items(self, directive_id: str) -> list[dict[str, Any]]:
-        return [
-            item for item in self.companies.list_work_items()
-            if item.get("source_reference", {}).get("source_type") == "GOVERNMENT_DIRECTIVE"
-            and item.get("source_reference", {}).get("source_id") == directive_id
-        ]
+        linked = []
+        for item in self.companies.list_work_items():
+            source = item.get("source_reference")
+            if (
+                isinstance(source, dict)
+                and source.get("source_type") == "GOVERNMENT_DIRECTIVE"
+                and source.get("source_id") == directive_id
+            ):
+                linked.append(item)
+        return linked
 
     def _require_executable_directive(self, directive_id: str) -> dict[str, Any]:
         try:
@@ -279,6 +284,7 @@ class GovernmentExecutionSimulator:
                 item is not None
                 and item.get("due_at")
                 and item["status"] not in self.TERMINAL_WORK_STATUSES
+                and result["execution_status"] != "SUSPENDED"
                 and now >= parse_datetime(item["due_at"])
             ):
                 overdue += 1
