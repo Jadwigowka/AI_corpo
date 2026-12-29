@@ -205,7 +205,7 @@ W GUI dostępna jest zakładka **Magazyny i logistyka**.
 
 ## Przewoźnicy i transport ładunków — sandbox
 
-Moduł `simulator.transport.TransportSimulator` dodaje ewidencję przewoźników, floty, tras i przesyłek. Przewoźnik jest przypisany do organizacji, pojazd do przewoźnika, a trasa do tego samego przewoźnika. Pojemność pojazdu jest sprawdzana przed utworzeniem przesyłki, a jeden pojazd nie może obsługiwać dwóch przesyłek jednocześnie w transporcie.
+Moduł `simulator.transport.TransportSimulator` dodaje ewidencję przewoźników, floty, tras i przesyłek. Przewoźnik jest przypisany do organizacji, pojazd do przewoźnika, a trasa do tego samego przewoźnika. Przy przewozach magazynowych początek i koniec trasy muszą odpowiadać lokalizacjom magazynu źródłowego i docelowego (porównanie bez uwzględniania wielkości liter). Pojemność pojazdu jest sprawdzana przed utworzeniem przesyłki, a jeden pojazd nie może obsługiwać dwóch przesyłek jednocześnie w transporcie.
 
 Cykl przesyłki:
 1. Zarejestruj przewoźnika i jego pojazd z pojemnością wyrażoną w jednostkach ładunku.
