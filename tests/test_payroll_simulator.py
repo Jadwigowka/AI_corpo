@@ -456,6 +456,9 @@ class PayrollSimulatorTests(unittest.TestCase):
             self.assertEqual(replay_report["completed_batch_count"], 1)
             self.assertEqual(replay_report["total_payroll_paid_minor"], 3000)
             self.assertEqual(replay_report["total_payroll_withheld_minor"], 300)
+            self.assertEqual(replay_report["total_payroll_withholding_gross_minor"], 300)
+            self.assertEqual(replay_report["total_payroll_withholding_reversed_minor"], 125)
+            self.assertEqual(replay_report["total_payroll_withholding_net_collected_minor"], 175)
             self.assertTrue(replay.audit()["ok"])
 
     def test_withholding_batch_resumes_after_net_payment_without_double_pay(self):
