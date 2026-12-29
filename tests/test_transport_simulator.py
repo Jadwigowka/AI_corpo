@@ -158,6 +158,12 @@ class TransportSimulatorTests(unittest.TestCase):
             transfer["transfer_id"], self.carrier["carrier_id"],
             self.vehicle["vehicle_id"], self.route["route_id"],
         )
+        self.assertEqual(
+            logistics._transfer(transfer["transfer_id"])["transport_shipment_id"],
+            shipment["shipment_id"],
+        )
+        with self.assertRaisesRegex(SimulationError, "assigned to freight"):
+            logistics.dispatch_transfer(transfer["transfer_id"])
 
         count_before_dispatch = self.engine.store.count()
         original_append = self.engine.store.append
@@ -181,6 +187,8 @@ class TransportSimulatorTests(unittest.TestCase):
 
         self.transport.dispatch_shipment(shipment["shipment_id"], note="Truck departed.")
         self.assertEqual(logistics._transfer(transfer["transfer_id"])["status"], "IN_TRANSIT")
+        with self.assertRaisesRegex(SimulationError, "receive it through the transport shipment"):
+            logistics.receive_transfer(transfer["transfer_id"])
         self.assertEqual(
             logistics.warehouse_inventory(source["warehouse_id"])["items"][0]["quantity"], 3,
         )
