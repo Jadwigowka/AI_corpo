@@ -1560,6 +1560,39 @@ class EconomySimulator:
             }) != 6:
                 raise EconomyError(f"Bank loan {loan_id} must use six distinct ledger accounts.")
 
+        linked_customer_deposit_accounts: set[str] = set()
+        for deposit_id, deposit in bank_deposit_accounts.items():
+            expected_accounts = (
+                ("bank_cash_account_id", "BANK", deposit["bank_id"], "ASSET", "bank cash"),
+                ("bank_deposit_liability_account_id", "BANK", deposit["bank_id"], "LIABILITY", "bank deposit liability"),
+                ("customer_cash_account_id", deposit["customer_owner_type"], deposit["customer_owner_id"], "ASSET", "customer cash"),
+                ("customer_deposit_asset_account_id", deposit["customer_owner_type"], deposit["customer_owner_id"], "ASSET", "customer deposit claim"),
+            )
+            for field, owner_type, owner_id, account_type, label in expected_accounts:
+                account = account_index.get(deposit[field])
+                if account is None or (
+                    account["owner_type"] != owner_type
+                    or account["owner_id"] != owner_id
+                    or account["account_type"] != account_type
+                    or account["currency"] != "SRT"
+                    or account["status"] != "ACTIVE"
+                ):
+                    raise EconomyError(
+                        f"Bank deposit account {deposit_id} requires an ACTIVE SRT {account_type} account for {label} owned by {owner_type} {owner_id}."
+                    )
+            if len({
+                deposit["bank_cash_account_id"],
+                deposit["bank_deposit_liability_account_id"],
+                deposit["customer_cash_account_id"],
+                deposit["customer_deposit_asset_account_id"],
+            }) != 4:
+                raise EconomyError(
+                    f"Bank deposit account {deposit_id} must use four distinct ledger accounts."
+                )
+            if deposit["customer_deposit_asset_account_id"] in linked_customer_deposit_accounts:
+                raise EconomyError("A customer deposit asset account cannot back more than one bank deposit account.")
+            linked_customer_deposit_accounts.add(deposit["customer_deposit_asset_account_id"])
+
         for policy_id, policy in sales_tax_policies.items():
             tax_account = account_index.get(policy["government_account_id"])
             if tax_account is None or (
@@ -1682,6 +1715,15 @@ class EconomySimulator:
         self._sales_tax_collections = sales_tax_collections
         self._public_expenditure_contracts = public_expenditure_contracts
         self._bank_loans = bank_loans
+        self._bank_deposit_accounts = bank_deposit_accounts
+        self._protected_bank_deposit_accounts = {
+            account_id
+            for deposit in bank_deposit_accounts.values()
+            for account_id in (
+                deposit["bank_deposit_liability_account_id"],
+                deposit["customer_deposit_asset_account_id"],
+            )
+        }
         assessments = []
         for sale in market_sales:
             policy = _sales_tax_policy_for_sale(sales_tax_policies, sale)
@@ -1919,6 +1961,30 @@ class EconomySimulator:
                 for contract in self._public_expenditure_contracts.values()
                 if contract["status"] == "PAID"
             ),
+            "bank_deposit_accounts": [
+                {
+                    **deposit,
+                    "balance_minor": ledger.balances_minor.get(
+                        deposit["customer_deposit_asset_account_id"], 0
+                    ),
+                    "balance_srt": _format_srt(
+                        ledger.balances_minor.get(
+                            deposit["customer_deposit_asset_account_id"], 0
+                        )
+                    ),
+                    "bank_liability_balance_minor": ledger.balances_minor.get(
+                        deposit["bank_deposit_liability_account_id"], 0
+                    ),
+                    "payment_count": len(deposit["payments"]),
+                }
+                for deposit in self._bank_deposit_accounts.values()
+            ],
+            "bank_deposit_balance_total_minor": sum(
+                ledger.balances_minor.get(
+                    deposit["customer_deposit_asset_account_id"], 0
+                )
+                for deposit in self._bank_deposit_accounts.values()
+            ),
             "bank_loans": [
                 {
                     **loan,
@@ -2118,6 +2184,14 @@ class EconomySimulator:
         self._verify_owner_secret(owner_secret or "")
 
         accounts, transactions, entries, ledger = self._load_snapshot()
+        protected_deposit_accounts = self._protected_bank_deposit_accounts
+        if (
+            source_account_id in protected_deposit_accounts
+            or destination_account_id in protected_deposit_accounts
+        ):
+            raise EconomyError(
+                "Bank deposit asset and liability accounts can be changed only through bank deposit/withdrawal operations."
+            )
         existing = next(
             (item for item in transactions if item["operation_id"] == operation_id),
             None,
