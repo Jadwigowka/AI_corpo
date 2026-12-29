@@ -263,3 +263,26 @@ python -m simulator --sandbox-arrive-freight-shipment FREIGHT_SHIPMENT_ID
 ```
 
 W GUI przyciski **Przypisz przewóz** są dostępne w zakładkach **Handel międzyfirmowy** i **Zwroty międzyfirmowe**. Samo wysłanie, opóźnienie, incydent i przyjazd obsługuje wspólna zakładka **Transport**.
+
+## Uzupełnianie zapasów i rekomendacje produkcji — sandbox
+
+Dla produktu fizycznego można ustawić **próg ponownego uzupełnienia** i **docelowy stan magazynowy**. Raport firmy zgłasza alert `FINISHED_STOCK_REORDER`, gdy dostępny stan spadnie do progu lub poniżej.
+
+Moduł rekomendacji bierze pod uwagę:
+- dostępny stan produktu po odjęciu rezerwacji;
+- ilości już objęte zleceniami produkcyjnymi w statusie `RESERVED` lub `IN_PROGRESS`;
+- ilość brakującą do osiągnięcia stanu docelowego;
+- recepturę oraz dostępność każdego surowca po odjęciu jego rezerwacji.
+
+Rekomendacja pokazuje ilość potrzebną do osiągnięcia celu, maksymalną ilość możliwą do wyprodukowania z aktualnych materiałów i ilość, dla której można utworzyć zlecenie od razu. Przy częściowym braku materiałów zlecenie może zostać utworzone na mniejszą, wykonalną ilość. Produkt bez receptury, bez materiałów albo wycofany z produkcji nie dostanie wykonalnej rekomendacji.
+
+CLI:
+
+```bash
+python -m simulator --sandbox-set-product-reorder-policy PRODUCT_ID 5 20
+python -m simulator --sandbox-list-production-recommendations
+python -m simulator --sandbox-create-recommended-production-order PRODUCT_ID
+python -m simulator --sandbox-list-production-orders
+```
+
+W GUI zakładka **Produkcja** pokazuje rekomendacje i pozwala ustawić progi dla produktu wybranego w zakładce **Produkty i usługi** oraz utworzyć sugerowane zlecenie. Utworzone zlecenie pozostaje w statusie `RESERVED`; rozpoczęcie i ukończenie wymagają osobnych operacji operatora. System nie kupuje materiałów, nie uruchamia produkcji samodzielnie i nie wykonuje płatności.
