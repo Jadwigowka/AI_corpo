@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import tempfile
 import unittest
+from datetime import timedelta
 from pathlib import Path
 
 from simulator.companies import CompanySimulator
@@ -10,6 +11,10 @@ from simulator.intercompany import IntercompanySimulator
 from simulator.logistics import LogisticsSimulator
 from simulator.economy import EconomyError, EconomySimulator
 from simulator.engine import SimulationEngine, SimulationError
+from simulator.legislation import LegislationSimulator
+from simulator.parliament import ParliamentSimulator
+from simulator.politics import PoliticsSimulator
+from simulator.store import utc_iso
 from simulator.transport import TransportSimulator
 
 
@@ -1592,6 +1597,98 @@ class EconomySimulatorTests(unittest.TestCase):
         self.assertTrue(self.engine.audit()["ok"])
 
 
+    def _create_active_tax_law(self):
+        politics = PoliticsSimulator(self.engine)
+        opening = self.engine.simulation_time
+        closing = opening + timedelta(days=1)
+        politics.create_party(
+            "TAX-PARTY-001",
+            "Public Finance Group",
+            "A political platform for transparent public budgets, accountable taxation and reliable services.",
+            "TAX-PARTY-APPROVAL-001",
+            self.owner_secret,
+        )
+        politics.create_election(
+            "TAX-ELECTION-001",
+            "Sandbox taxation authority election",
+            1,
+            0,
+            utc_iso(opening),
+            utc_iso(closing),
+            "TAX-ELECTION-APPROVAL-001",
+            self.owner_secret,
+        )
+        politics.register_candidate(
+            "TAX-ELECTION-001",
+            "TAX-CANDIDATE-001",
+            "TAX-PARTY-001",
+            "Public Finance Representative",
+            "The candidate supports a transparent taxation framework and auditable public services.",
+            self.owner_secret,
+        )
+        voter_token = politics.register_voter(
+            "TAX-ELECTION-001",
+            "TAX-LAW-VOTER-001",
+            self.owner_secret,
+        )["voter_token"]
+        politics.open_election("TAX-ELECTION-001", self.owner_secret)
+        politics.cast_ballot(
+            "TAX-ELECTION-001",
+            voter_token,
+            "TAX-CANDIDATE-001",
+        )
+        self.engine.advance_time(days=1)
+        politics.close_election("TAX-ELECTION-001", self.owner_secret)
+        politics.certify_election("TAX-ELECTION-001", self.owner_secret)
+
+        parliament = ParliamentSimulator(self.engine)
+        term_start = self.engine.simulation_time
+        term_end = term_start + timedelta(days=3)
+        parliament.create_parliament(
+            "TAX-PARLIAMENT-001",
+            "TAX-ELECTION-001",
+            utc_iso(term_start),
+            utc_iso(term_end),
+            self.owner_secret,
+        )
+        member_token = parliament.register_member_token(
+            "TAX-PARLIAMENT-001",
+            "TAX-CANDIDATE-001",
+            self.owner_secret,
+        )["member_token"]
+        parliament.introduce_bill(
+            "TAX-PARLIAMENT-001",
+            "TAX-BILL-001",
+            "Sales taxation authority act",
+            "This act authorizes the simulated government to assess sales tax under a published rate and an auditable SRT ledger.",
+            "TAXATION",
+            member_token,
+        )
+        vote_closes = term_start + timedelta(days=1)
+        parliament.open_bill_vote(
+            "TAX-BILL-001",
+            utc_iso(term_start),
+            utc_iso(vote_closes),
+            10000,
+            5000,
+            self.owner_secret,
+        )
+        parliament.cast_bill_vote("TAX-BILL-001", member_token, "FOR")
+        self.engine.advance_time(days=1)
+        parliament.close_bill_vote("TAX-BILL-001", self.owner_secret)
+        parliament.certify_bill_vote("TAX-BILL-001", self.owner_secret)
+        effective_at = utc_iso(self.engine.simulation_time)
+        law = LegislationSimulator(self.engine).promulgate_bill(
+            "TAX-BILL-001",
+            "LAW-TAX-001",
+            "TAXATION",
+            "GAZETTE-TAX-001",
+            effective_at,
+            self.owner_secret,
+        )
+        self.assertEqual(law["status"], "ACTIVE")
+        return law["law_id"]
+
     def _create_sales_tax_policy(self, rate_bps=500):
         self.economy.open_account(
             "PUBLIC-TAX",
@@ -1599,10 +1696,12 @@ class EconomySimulatorTests(unittest.TestCase):
             "GOVERNMENT",
             "OWNER",
         )
+        legal_basis_law_id = self._create_active_tax_law()
         return self.economy.set_sales_tax_policy(
             "SALES-TAX-001",
             rate_bps,
             "PUBLIC-TAX",
+            legal_basis_law_id,
             "OWNER-SALES-TAX-APPROVAL-001",
             self.owner_secret,
         )
@@ -1738,11 +1837,13 @@ class EconomySimulatorTests(unittest.TestCase):
             "ACME-001",
             "OWNER",
         )
+        legal_basis_law_id = self._create_active_tax_law()
         with self.assertRaisesRegex(EconomyError, "ACTIVE GOVERNMENT SRT asset account"):
             self.economy.set_sales_tax_policy(
                 "SALES-TAX-INVALID",
                 500,
                 "NOT-GOVERNMENT",
+                legal_basis_law_id,
                 "OWNER-SALES-TAX-INVALID",
                 self.owner_secret,
             )
@@ -1760,6 +1861,7 @@ class EconomySimulatorTests(unittest.TestCase):
                 "SALES-TAX-UNAUTHORIZED",
                 500,
                 "PUBLIC-TAX",
+                "LAW-TAX-001",
                 "OWNER-SALES-TAX-UNAUTHORIZED",
                 "incorrect-owner-secret-for-tax",
             )
