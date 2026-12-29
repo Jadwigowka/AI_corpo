@@ -132,6 +132,23 @@ class LogisticsSimulator:
             raise SimulationError("Warehouse is not active.")
         return item
 
+    @staticmethod
+    def _in_transit_quantity(state: dict[str, Any], product_id: str) -> int:
+        return sum(
+            item["quantity"] for item in state["transfers"].values()
+            if item["product_id"] == product_id and item["status"] == "IN_TRANSIT"
+        )
+
+    @staticmethod
+    def _warehouse_occupancy(state: dict[str, Any], warehouse_id: str) -> int:
+        current = sum(state["stock"].get(warehouse_id, {}).values())
+        incoming = sum(
+            item["quantity"] for item in state["transfers"].values()
+            if item["destination_warehouse_id"] == warehouse_id
+            and item["status"] in {"PREPARING", "IN_TRANSIT"}
+        )
+        return current + incoming
+
     def initialize_stock(
         self, warehouse_id: str, product_id: str, quantity: int, *,
         actor_id: str = "OWNER", note: str = "",
@@ -147,10 +164,13 @@ class LogisticsSimulator:
         state = self._state()
         allocated = sum(
             quantities.get(product_id, 0) for quantities in state["stock"].values()
-        )
+        ) + self._in_transit_quantity(state, product_id)
         unallocated = product["stock_quantity"] - product["stock_reserved"] - allocated
         if quantity > unallocated:
             raise SimulationError(f"Only {max(0, unallocated)} unallocated units are available.")
+        capacity = warehouse.get("capacity_units")
+        if capacity is not None and self._warehouse_occupancy(state, warehouse_id) + quantity > capacity:
+            raise SimulationError("Warehouse capacity would be exceeded.")
         self.engine.record_domain_event("company.logistics.stock_initialized", {
             "warehouse_id": warehouse_id, "product_id": product_id,
             "quantity": quantity, "actor_id": actor_id, "note": note.strip(),
@@ -206,6 +226,9 @@ class LogisticsSimulator:
             raise SimulationError("A transfer reason of 4–1000 characters is required.")
         state = self._state()
         available = state["stock"].get(source_warehouse_id, {}).get(product_id, 0)
+        destination_capacity = destination.get("capacity_units")
+        if destination_capacity is not None and self._warehouse_occupancy(state, destination_warehouse_id) + quantity > destination_capacity:
+            raise SimulationError("Destination warehouse capacity would be exceeded.")
         reserved = sum(
             item["quantity"] for item in state["transfers"].values()
             if item["source_warehouse_id"] == source_warehouse_id
