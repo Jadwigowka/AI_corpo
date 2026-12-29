@@ -245,6 +245,8 @@ class IntercompanySimulator:
         shipment = self._get_shipment(shipment_id)
         if shipment["status"] != "PREPARING":
             raise SimulationError("Only shipments being prepared can be dispatched.")
+        if shipment.get("transport_shipment_id"):
+            raise SimulationError("This shipment is assigned to freight; dispatch it through transport.")
         order = self._get_order(shipment["order_id"])
         self.engine.record_domain_event("company.intercompany.shipment_dispatched", {
             "shipment_id": shipment_id, "status": "IN_TRANSIT",
@@ -259,6 +261,8 @@ class IntercompanySimulator:
         shipment = self._get_shipment(shipment_id)
         if shipment["status"] != "IN_TRANSIT":
             raise SimulationError("Only in-transit shipments can be delivered.")
+        if shipment.get("transport_shipment_id"):
+            raise SimulationError("This shipment is assigned to freight; confirm arrival through transport.")
         order = self._get_order(shipment["order_id"])
         supplier_order = self.companies._get_customer_order(order["supplier_order_id"])
         product = self.companies._get_product(order["product_id"])
@@ -394,6 +398,8 @@ class IntercompanySimulator:
         shipment = self._get_return_shipment(shipment_id)
         if shipment["status"] != "PREPARING":
             raise SimulationError("Only return shipments being prepared can be dispatched.")
+        if shipment.get("transport_shipment_id"):
+            raise SimulationError("This return is assigned to freight; dispatch it through transport.")
         item = self._get_return(shipment["return_id"])
         self.engine.record_domain_event("company.intercompany.return_shipment_dispatched", {
             "shipment_id": shipment_id, "return_id": item["return_id"], "status": "IN_TRANSIT",
@@ -405,6 +411,8 @@ class IntercompanySimulator:
         shipment = self._get_return_shipment(shipment_id)
         if shipment["status"] != "IN_TRANSIT":
             raise SimulationError("Only in-transit return shipments can be delivered.")
+        if shipment.get("transport_shipment_id"):
+            raise SimulationError("This return is assigned to freight; confirm arrival through transport.")
         item = self._get_return(shipment["return_id"])
         available = self._state()["incoming_inventory"].get(
             f'{item["buyer_organization_id"]}:{item["product_id"]}', {}
