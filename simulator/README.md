@@ -165,7 +165,11 @@ python -m simulator --sandbox-deliver-intercompany-return-shipment SHIPMENT_ID
 Limit zgłaszanych zwrotów uwzględnia już otwarte i zakończone zwroty, aby nie można było zwrócić większej ilości niż pierwotnie dostarczono. W GUI dostępna jest osobna zakładka **Zwroty międzyfirmowe**. Pozwala zgłaszać zwroty z wybranego dostarczonego zamówienia, akceptować lub odrzucać zgłoszenia oraz obsługiwać przesyłki zwrotne. Operacje działają wyłącznie w izolowanym sandboxie.
 
 
-### Magazyny i przesunięcia wewnętrzne — sandbox
+#Ewidencja magazynowa jest powiązana z realizacją zamówień klientów: akceptacja rezerwuje dostępne ilości w magazynach (FIFO), dostawa zmniejsza stan lokalizacyjny, a anulowanie zwalnia rezerwację. Rezerwacje zamówień klientów i przesunięć wewnętrznych współdzielą limit dostępnego stanu. Jeżeli organizacja nie ma aktywnych magazynów, zachowana jest dotychczasowa obsługa globalnego stanu.
+
+Produkcja, dostawy międzyfirmowe i zwroty nadal nie aktualizują automatycznie stanów magazynowych; ich integracja pozostaje otwarta.
+
+## Magazyny i przesunięcia wewnętrzne — sandbox
 
 Moduł `simulator.logistics.LogisticsSimulator` udostępnia katalog magazynów firmy, przydzielanie istniejącego stanu produktu do lokalizacji oraz przesunięcia między magazynami tej samej organizacji.
 
