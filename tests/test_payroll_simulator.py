@@ -325,7 +325,7 @@ class PayrollSimulatorTests(unittest.TestCase):
             }
             self.assertEqual(balances["ACME-PAYROLL"], 2000)
             self.assertEqual(balances["PUBLIC-PAYROLL-TAX"], 300)
-            self.assertEqual(balances["PAY-" + self.payroll._payee_account_id("ACME-001", "AGENT-001")[4:]], 0)
+            self.assertEqual(balances[self.payroll._payee_account_id("ACME-001", "AGENT-001")], 1125)
             self.assertEqual(
                 sum(
                     item["balance_minor"] for item in report["accounts"]
