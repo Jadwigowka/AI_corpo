@@ -287,6 +287,20 @@ python -m simulator --sandbox-list-production-orders
 
 W GUI zakładka **Produkcja** pokazuje rekomendacje i pozwala ustawić progi dla produktu wybranego w zakładce **Produkty i usługi** oraz utworzyć sugerowane zlecenie. Utworzone zlecenie pozostaje w statusie `RESERVED`; rozpoczęcie i ukończenie wymagają osobnych operacji operatora. System nie kupuje materiałów, nie uruchamia produkcji samodzielnie i nie wykonuje płatności.
 
+## Propozycje szkoleń i weryfikacji — sandbox
+
+`get_skill_training_recommendations` buduje odczytową listę sugestii na podstawie luk z otwartych zadań. Brak wpisu lub zbyt niski zweryfikowany poziom daje propozycję szkolenia z poziomem docelowym równym najwyższemu wymaganiu działu. Kompetencja istniejąca, ale niezweryfikowana, daje osobną sugestię weryfikacji dowodów — nie jest automatycznie traktowana jako potrzeba szkolenia.
+
+Raport niczego nie tworzy ani nie zapisuje. Operator musi zatwierdzić dalszy krok i dopiero wtedy skorzystać z istniejącego `create_employee_training` albo procesu weryfikacji kompetencji.
+
+CLI:
+```bash
+python -m simulator --sandbox-skill-training-recommendations
+python -m simulator --sandbox-skill-training-recommendations ACME-001
+```
+
+W GUI zakładka **Zadania** → **Propozycje szkoleń**.
+
 ## Analiza luk kompetencyjnych — sandbox
 
 Raport `get_skill_gap_report` porównuje wymagania kompetencyjne zadań otwartych (`OPEN`, `ASSIGNED`, `FAILED`, `CHANGES_REQUESTED`) z aktualnymi profilami aktywnych pracowników w tym samym dziale. Pokazuje wymagane kompetencje, najwyższy wymagany poziom, liczbę osób spełniających wymaganie oraz braki: brak wpisu, brak weryfikacji albo zbyt niski poziom. Zawiera widok działów i pracowników.
