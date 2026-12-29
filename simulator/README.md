@@ -162,4 +162,4 @@ python -m simulator --sandbox-dispatch-intercompany-return-shipment SHIPMENT_ID
 python -m simulator --sandbox-deliver-intercompany-return-shipment SHIPMENT_ID
 ```
 
-Limit zgłaszanych zwrotów uwzględnia już otwarte i zakończone zwroty, aby nie można było zwrócić większej ilości niż pierwotnie dostarczono. Operacje działają wyłącznie w izolowanym sandboxie.
+Limit zgłaszanych zwrotów uwzględnia już otwarte i zakończone zwroty, aby nie można było zwrócić większej ilości niż pierwotnie dostarczono. W GUI dostępna jest osobna zakładka **Zwroty międzyfirmowe**. Pozwala zgłaszać zwroty z wybranego dostarczonego zamówienia, akceptować lub odrzucać zgłoszenia oraz obsługiwać przesyłki zwrotne. Operacje działają wyłącznie w izolowanym sandboxie.
