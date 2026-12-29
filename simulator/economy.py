@@ -660,10 +660,10 @@ class EconomySimulator:
         self._load_snapshot()
         request = self._issuance_requests.get(request_id)
         approval = self._issuance_approvals.get(request_id)
-        if request is None or approval is None or request["status"] != "APPROVED":
-            raise EconomyError("Issuance execution requires an APPROVED request.")
         if request_id in self._issuance_executions:
             raise EconomyError(f"Issuance request was already executed: {request_id}")
+        if request is None or approval is None or request["status"] != "APPROVED":
+            raise EconomyError("Issuance execution requires an APPROVED request.")
         expected_confirmation = _issuance_execution_phrase(request_id)
         if execution_confirmation != expected_confirmation:
             raise EconomyError(
