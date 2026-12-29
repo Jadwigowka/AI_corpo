@@ -8,6 +8,7 @@ from .companies import CompanySimulator
 from .economy import EconomyError, EconomySimulator
 from .engine import SimulationEngine, SimulationError, parse_datetime
 from .government import GovernmentError, GovernmentSimulator
+from .store import utc_iso
 
 
 class GovernmentExecutionError(RuntimeError):
@@ -132,7 +133,7 @@ class GovernmentExecutionSimulator:
                 or item["department"] != department.strip()
                 or item["priority"] != str(priority).upper()
                 or item["due_at"] != (
-                    parse_datetime(due_at).isoformat().replace("+00:00", "Z")
+                    utc_iso(parse_datetime(due_at))
                     if due_at is not None else None
                 )
                 or item.get("source_reference") != source_reference
@@ -146,6 +147,7 @@ class GovernmentExecutionSimulator:
             f"Government directive: {directive['directive_id']}\n"
             f"Government: {directive['government_id']}\n"
             f"Ministry: {directive['portfolio']} ({directive['ministry_id']})\n"
+            f"Title: {directive['title']}\n"
             f"Target: {directive['target']}\n"
             f"Instruction: {directive['instruction']}\n"
             f"Legal basis: {directive['legal_basis_law_id']}\n"
