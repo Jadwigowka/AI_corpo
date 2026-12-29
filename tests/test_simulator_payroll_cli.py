@@ -26,6 +26,35 @@ class PayrollCliTests(unittest.TestCase):
     def tearDown(self):
         self.temp.cleanup()
 
+    def test_set_tax_policy_command_passes_owner_approved_terms(self):
+        output = io.StringIO()
+        with (
+            patch(
+                "sys.argv",
+                [
+                    "simulator", "--root", str(self.root),
+                    "--sandbox-payroll-set-tax-policy",
+                    "POLICY-001", "ACME-001", "1000", "2026-01",
+                    "PUBLIC-TAX", "LAW-TAX-001", "OWNER-TAX-APPROVAL-001",
+                ],
+            ),
+            patch("simulator.__main__.getpass", return_value="owner-secret"),
+            patch(
+                "simulator.__main__.PayrollSimulator.set_withholding_policy",
+                return_value={"created": True, "owner_approved": True},
+            ) as set_policy,
+            redirect_stdout(output),
+        ):
+            code = main()
+
+        self.assertEqual(code, 0)
+        self.assertEqual(json.loads(output.getvalue())["owner_approved"], True)
+        set_policy.assert_called_once_with(
+            "POLICY-001", "ACME-001", 1000, "2026-01",
+            "PUBLIC-TAX", "LAW-TAX-001", "OWNER-TAX-APPROVAL-001",
+            "owner-secret",
+        )
+
     def test_payroll_report_command_uses_isolated_sandbox(self):
         output = io.StringIO()
         with patch(
