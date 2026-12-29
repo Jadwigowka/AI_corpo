@@ -298,6 +298,29 @@ Raport firmy wylicza wskaźniki operacyjne z historii zadań:
 
 Wskaźniki są odczytowe i odtwarzane z dziennika zdarzeń. Nie tworzą ocen pracowniczych, nie zmieniają zatrudnienia, nie przypisują automatycznie zadań i nie wpływają na wynagrodzenia. W GUI znajduje się osobna zakładka **Wydajność**.
 
+## Szkolenia i rozwój kompetencji — sandbox
+
+Szkolenia pracowników mają osobny, odtwarzalny cykl:
+1. Operator tworzy plan szkolenia dla aktywnego pracownika i wskazuje kompetencję, poziom docelowy 1–5 oraz nazwę szkolenia.
+2. Operator rozpoczyna szkolenie.
+3. Pracownik zgłasza ukończenie wraz z opisem dowodów i wykonanych ćwiczeń.
+4. Recenzent inny niż szkolony pracownik akceptuje albo odrzuca wynik.
+5. Dopiero akceptacja aktualizuje profil kompetencji: podnosi poziom, oznacza kompetencję jako zweryfikowaną i dopisuje identyfikator szkolenia do historii.
+
+Nie można utworzyć równoległych aktywnych szkoleń tej samej kompetencji dla tego samego pracownika. Poziom docelowy musi być wyższy od aktualnego. Odrzucone, zaplanowane i trwające szkolenia nie zmieniają profilu. Akceptacja i zmiana profilu są zapisane jednym zdarzeniem, więc odtwarzanie dziennika nie rozdziela decyzji od skutku.
+
+CLI:
+```bash
+python -m simulator --sandbox-create-employee-training ORG_ID EMPLOYEE_ID "Python" 3 "Advanced Python"
+python -m simulator --sandbox-list-employee-trainings
+python -m simulator --sandbox-start-employee-training TRAINING_ID
+python -m simulator --sandbox-submit-employee-training TRAINING_ID EMPLOYEE_ID "Opis wykonanych ćwiczeń i dowodów."
+python -m simulator --sandbox-review-employee-training TRAINING_ID ACCEPTED
+python -m simulator --sandbox-review-employee-training TRAINING_ID REJECTED
+```
+
+W GUI dostępna jest zakładka **Szkolenia** z tworzeniem, rozpoczynaniem, zgłaszaniem ukończenia i oceną wyników. Rejestr jest wyłącznie sandboxowy: nie uruchamia kursów ani agentów, nie zmienia HR, wynagrodzeń, zatrudnienia ani statusów runtime.
+
 ## Rekomendacje przydziału zadań — sandbox
 
 Dla zadania w statusie `OPEN`, `ASSIGNED`, `FAILED` lub `CHANGES_REQUESTED` można wyświetlić rekomendowanych pracowników. Lista obejmuje wyłącznie osoby:
