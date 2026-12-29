@@ -91,7 +91,7 @@ def audit_world_configuration(root: Path) -> WorldAudit:
         )
     if world.get("currency_issuance_enabled") is True:
         result.errors.append(
-            "Currency issuance is blocked: the owner-approval execution workflow is not implemented."
+            "Currency issuance is blocked in the official world: the sandbox owner-approval workflow does not activate official monetary operations."
         )
     if world.get("agent_autostart_enabled") is not False:
         result.warnings.append(
