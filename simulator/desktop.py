@@ -35,6 +35,7 @@ class CompanySimulationWindow:
         self.trade = IntercompanySimulator(self.engine)
         self.logistics = LogisticsSimulator(self.engine)
         self.transport = TransportSimulator(self.engine)
+        self._promotion_suggestion_rows: dict[str, dict[str, Any]] = {}
 
         self.summary_var = tk.StringVar()
         self.status_var = tk.StringVar(value="SANDBOX — dane lokalne, bez uruchamiania agentów i finansów")
@@ -65,6 +66,7 @@ class CompanySimulationWindow:
         performance_tab = ttk.Frame(tabs, padding=8)
         work_tab = ttk.Frame(tabs, padding=8)
         training_tab = ttk.Frame(tabs, padding=8)
+        career_tab = ttk.Frame(tabs, padding=8)
         project_tab = ttk.Frame(tabs, padding=8)
         resource_tab = ttk.Frame(tabs, padding=8)
         product_tab = ttk.Frame(tabs, padding=8)
@@ -79,6 +81,7 @@ class CompanySimulationWindow:
         tabs.add(performance_tab, text="Wydajność")
         tabs.add(work_tab, text="Zadania firmowe")
         tabs.add(training_tab, text="Szkolenia")
+        tabs.add(career_tab, text="Kariera i awanse")
         tabs.add(project_tab, text="Projekty")
         tabs.add(resource_tab, text="Zasoby")
         tabs.add(product_tab, text="Produkty i usługi")
@@ -237,6 +240,75 @@ class CompanySimulationWindow:
         self.training_tree.configure(yscrollcommand=training_scroll.set)
         self.training_tree.pack(side="left", fill="both", expand=True)
         training_scroll.pack(side="right", fill="y")
+
+        career_toolbar = ttk.Frame(career_tab)
+        career_toolbar.pack(fill="x", pady=(0, 6))
+        ttk.Button(career_toolbar, text="Kryteria stanowiska", command=self.configure_position_career_requirements).pack(side="left", padx=(0, 4))
+        ttk.Button(career_toolbar, text="Rekomendacje awansów", command=self.show_promotion_recommendations).pack(side="left", padx=4)
+        ttk.Button(career_toolbar, text="Utwórz propozycję", command=self.create_selected_promotion_proposal).pack(side="left", padx=4)
+        ttk.Button(career_toolbar, text="Oceń propozycję", command=self.review_selected_promotion_proposal).pack(side="left", padx=4)
+        ttk.Label(
+            career_tab,
+            text="Rekomendacje są odczytowe. Akceptacja oznacza przekazanie propozycji do HR; nie zmienia zatrudnienia ani rejestrów źródłowych.",
+            wraplength=1180,
+        ).pack(anchor="w", pady=(0, 6))
+
+        recommendation_frame = ttk.LabelFrame(career_tab, text="Kandydaci do awansu", padding=4)
+        recommendation_frame.pack(fill="both", expand=True, pady=(0, 6))
+        self.promotion_recommendation_tree = ttk.Treeview(
+            recommendation_frame,
+            columns=("position", "target_role", "employee", "current_role", "tenure", "accepted", "skills", "eligible", "reasons"),
+            show="headings",
+            height=9,
+        )
+        recommendation_columns = {
+            "position": ("Stanowisko", 145),
+            "target_role": ("Rola docelowa", 170),
+            "employee": ("Pracownik", 135),
+            "current_role": ("Obecna rola", 145),
+            "tenure": ("Staż dni", 70),
+            "accepted": ("Zadania OK", 80),
+            "skills": ("Kompetencje", 90),
+            "eligible": ("Kwalifikacja", 95),
+            "reasons": ("Braki / uwagi", 340),
+        }
+        for column, (heading, width) in recommendation_columns.items():
+            self.promotion_recommendation_tree.heading(column, text=heading)
+            self.promotion_recommendation_tree.column(column, width=width, minwidth=60, anchor="w")
+        recommendation_scroll = ttk.Scrollbar(
+            recommendation_frame, orient="vertical",
+            command=self.promotion_recommendation_tree.yview,
+        )
+        self.promotion_recommendation_tree.configure(yscrollcommand=recommendation_scroll.set)
+        self.promotion_recommendation_tree.pack(side="left", fill="both", expand=True)
+        recommendation_scroll.pack(side="right", fill="y")
+
+        proposal_frame = ttk.LabelFrame(career_tab, text="Propozycje i decyzje", padding=4)
+        proposal_frame.pack(fill="both", expand=True)
+        self.promotion_proposal_tree = ttk.Treeview(
+            proposal_frame,
+            columns=("id", "employee", "source", "target", "status", "reviewer"),
+            show="headings",
+            height=6,
+        )
+        proposal_columns = {
+            "id": ("ID", 155),
+            "employee": ("Pracownik", 150),
+            "source": ("Obecna rola", 190),
+            "target": ("Proponowana rola", 210),
+            "status": ("Status", 175),
+            "reviewer": ("Recenzent", 120),
+        }
+        for column, (heading, width) in proposal_columns.items():
+            self.promotion_proposal_tree.heading(column, text=heading)
+            self.promotion_proposal_tree.column(column, width=width, minwidth=60, anchor="w")
+        proposal_scroll = ttk.Scrollbar(
+            proposal_frame, orient="vertical",
+            command=self.promotion_proposal_tree.yview,
+        )
+        self.promotion_proposal_tree.configure(yscrollcommand=proposal_scroll.set)
+        self.promotion_proposal_tree.pack(side="left", fill="both", expand=True)
+        proposal_scroll.pack(side="right", fill="y")
 
         project_toolbar = ttk.Frame(project_tab)
         project_toolbar.pack(fill="x", pady=(0, 6))
@@ -813,6 +885,22 @@ class CompanySimulationWindow:
                         training["target_level"],
                         training["title"],
                         training["status"],
+                    ),
+                )
+            for item in self.promotion_proposal_tree.get_children():
+                self.promotion_proposal_tree.delete(item)
+            for proposal in self.company.list_promotion_proposals():
+                self.promotion_proposal_tree.insert(
+                    "",
+                    "end",
+                    iid=proposal["proposal_id"],
+                    values=(
+                        proposal["proposal_id"],
+                        proposal["display_name"],
+                        proposal["source_role"],
+                        proposal["target_role"],
+                        proposal["status"],
+                        proposal.get("reviewer_id") or "—",
                     ),
                 )
             for item in self.project_tree.get_children():
@@ -2764,6 +2852,212 @@ class CompanySimulationWindow:
             self.refresh()
         except SimulationError as exc:
             messagebox.showerror("Nie wygenerowano rekomendacji", str(exc), parent=self.window)
+
+    def _promotion_position_choices(self) -> list[dict[str, Any]]:
+        return self.company.list_promotion_positions(vacant_only=True)
+
+    def configure_position_career_requirements(self) -> None:
+        positions = self._promotion_position_choices()
+        if not positions:
+            messagebox.showinfo(
+                "Brak wakatów", "Nie znaleziono wolnych stanowisk w sandboxie.",
+                parent=self.window,
+            )
+            return
+        choices = "\n".join(
+            f'{item["position_entity_id"]} — {item["role"]} ({item["department"]}), '
+            f'polityka: {"ustawiona" if item["career_policy_configured"] else "brak"}'
+            for item in positions
+        )
+        position_entity_id = simpledialog.askstring(
+            "Kryteria stanowiska",
+            "Podaj pełny identyfikator stanowiska z listy:\n\n" + choices,
+            parent=self.window,
+        )
+        if not position_entity_id:
+            return
+        current = self.company.get_position_career_requirements(position_entity_id.strip())
+        default = {
+            "min_tenure_days": 30,
+            "min_accepted_tasks": 2,
+            "max_failed_attempts": 1,
+            "required_skills": [],
+            "eligible_source_departments": [],
+            "eligible_source_roles": [],
+        }
+        if current:
+            default = {
+                key: current[key] for key in (
+                    "min_tenure_days", "min_accepted_tasks", "max_failed_attempts",
+                    "required_skills", "eligible_source_departments", "eligible_source_roles",
+                )
+            }
+        requirements_json = simpledialog.askstring(
+            "Kryteria awansu",
+            "Wprowadź obiekt JSON. Staż w dniach, zaakceptowane zadania, limit błędów "
+            "(null = bez limitu), wymagane kompetencje oraz opcjonalne role/działy źródłowe:",
+            initialvalue=json.dumps(default, ensure_ascii=False, separators=(",", ":")),
+            parent=self.window,
+        )
+        if requirements_json is None:
+            return
+        try:
+            requirements = json.loads(requirements_json)
+            saved = self.company.set_position_career_requirements(
+                position_entity_id.strip(), requirements,
+            )
+            self.refresh()
+            messagebox.showinfo(
+                "Kryteria zapisane",
+                f'Zapisano wymagania dla {saved["target_role"]}.',
+                parent=self.window,
+            )
+        except (SimulationError, ValueError) as exc:
+            messagebox.showerror("Nie zapisano kryteriów", str(exc), parent=self.window)
+
+    def show_promotion_recommendations(self) -> None:
+        positions = self._promotion_position_choices()
+        if not positions:
+            messagebox.showinfo(
+                "Brak wakatów", "Nie znaleziono wolnych stanowisk w sandboxie.",
+                parent=self.window,
+            )
+            return
+        choices = "\n".join(
+            f'{item["position_entity_id"]} — {item["role"]} ({item["department"]}); '
+            f'kryteria: {"ustawione" if item["career_policy_configured"] else "brak"}'
+            for item in positions
+        )
+        position_entity_id = simpledialog.askstring(
+            "Rekomendacje awansów",
+            "Podaj ID stanowiska albo pozostaw puste, aby sprawdzić wszystkie "
+            "stanowiska z ustawionymi kryteriami:\n\n" + choices,
+            parent=self.window,
+        )
+        if position_entity_id is None:
+            return
+        try:
+            recommendations = self.company.recommend_promotions(
+                position_entity_id.strip() or None,
+            )
+            self._promotion_suggestion_rows.clear()
+            for item in self.promotion_recommendation_tree.get_children():
+                self.promotion_recommendation_tree.delete(item)
+            for index, row in enumerate(recommendations):
+                iid = f"promotion-candidate-{index}"
+                self._promotion_suggestion_rows[iid] = row
+                self.promotion_recommendation_tree.insert(
+                    "",
+                    "end",
+                    iid=iid,
+                    values=(
+                        row["position_entity_id"],
+                        row["target_role"],
+                        f'{row["display_name"]} ({row["employee_id"]})',
+                        row["current_role"],
+                        row["tenure_days"] if row["tenure_days"] is not None else "brak daty",
+                        row["accepted_tasks"],
+                        f'{row["matched_skill_count"]}/{row["required_skill_count"]}',
+                        "TAK" if row["eligible"] else "NIE",
+                        "; ".join(row["reasons"]) or "Spełnia wszystkie kryteria",
+                    ),
+                )
+            if not recommendations:
+                messagebox.showinfo(
+                    "Brak rekomendacji",
+                    "Nie ma skonfigurowanych kryteriów dla wskazanego wakatu albo "
+                    "nie ma aktywnych kandydatów.",
+                    parent=self.window,
+                )
+        except SimulationError as exc:
+            messagebox.showerror("Nie wygenerowano rekomendacji", str(exc), parent=self.window)
+
+    def create_selected_promotion_proposal(self) -> None:
+        selection = self.promotion_recommendation_tree.selection()
+        if not selection:
+            messagebox.showwarning(
+                "Wybór kandydata", "Najpierw wybierz rekomendowanego pracownika.",
+                parent=self.window,
+            )
+            return
+        row = self._promotion_suggestion_rows.get(selection[0])
+        if row is None:
+            return
+        if not row["eligible"]:
+            messagebox.showerror(
+                "Kandydat nie spełnia wymagań",
+                "Nie można utworzyć propozycji dla osoby, która nie spełnia kryteriów awansu.",
+                parent=self.window,
+            )
+            return
+        if not messagebox.askyesno(
+            "Utwórz propozycję awansu",
+            f'Złożyć propozycję awansu dla {row["display_name"]} na stanowisko '
+            f'{row["target_role"]}? Nie zmieni to HR ani zatrudnienia.',
+            parent=self.window,
+        ):
+            return
+        try:
+            proposal = self.company.create_promotion_proposal(
+                row["position_entity_id"], row["employee_id"],
+            )
+            self.refresh()
+            messagebox.showinfo(
+                "Propozycja zapisana",
+                f'Zapisano propozycję {proposal["proposal_id"]}.',
+                parent=self.window,
+            )
+        except SimulationError as exc:
+            messagebox.showerror("Nie utworzono propozycji", str(exc), parent=self.window)
+
+    def review_selected_promotion_proposal(self) -> None:
+        selection = self.promotion_proposal_tree.selection()
+        if not selection:
+            messagebox.showwarning(
+                "Wybór propozycji", "Najpierw wybierz propozycję awansu.",
+                parent=self.window,
+            )
+            return
+        proposal_id = selection[0]
+        decision = simpledialog.askstring(
+            "Ocena propozycji", "Wpisz APPROVED albo REJECTED:",
+            parent=self.window,
+        )
+        if not decision:
+            return
+        decision = decision.strip().upper()
+        if decision not in {"APPROVED", "REJECTED"}:
+            messagebox.showerror(
+                "Nieprawidłowa decyzja",
+                "Dozwolone decyzje: APPROVED lub REJECTED.",
+                parent=self.window,
+            )
+            return
+        if decision == "APPROVED" and not messagebox.askyesno(
+            "Zatwierdzenie do HR",
+            "Czy zatwierdzasz propozycję do dalszego rozpatrzenia przez HR? "
+            "To nie zmieni stanowiska, działu ani danych HR.",
+            parent=self.window,
+        ):
+            return
+        feedback = simpledialog.askstring(
+            "Ocena propozycji", "Uwagi recenzenta (opcjonalnie):",
+            parent=self.window,
+        )
+        if feedback is None:
+            return
+        try:
+            reviewed = self.company.review_promotion_proposal(
+                proposal_id, decision, reviewer_id="OWNER", feedback=feedback,
+            )
+            self.refresh()
+            messagebox.showinfo(
+                "Ocena zapisana",
+                f'Status propozycji: {reviewed["status"]}. HR nie zostało zmienione.',
+                parent=self.window,
+            )
+        except SimulationError as exc:
+            messagebox.showerror("Nie oceniono propozycji", str(exc), parent=self.window)
 
     def _selected_employee_training_id(self) -> str | None:
         selection = self.training_tree.selection()
