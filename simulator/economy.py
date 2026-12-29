@@ -1088,6 +1088,10 @@ class EconomySimulator:
         if len(acceptance_criteria) < 12 or len(acceptance_criteria) > 2000:
             raise EconomyError("Acceptance criteria must contain 12–2000 characters.")
 
+        accounts, _, _, ledger = self._load_snapshot()
+        if work_item_id in self._development_reward_contracts:
+            raise EconomyError(f"A development reward contract already exists for {work_item_id}.")
+
         from .companies import CompanySimulator
 
         company = CompanySimulator(self.engine)
@@ -1101,10 +1105,6 @@ class EconomySimulator:
             raise EconomyError("A reward contract must be approved after assignment and before work starts.")
         if item.get("assignee_id") != agent_id:
             raise EconomyError("Reward contract agent must match the assigned agent.")
-        if work_item_id in self._development_reward_contracts:
-            raise EconomyError(f"A development reward contract already exists for {work_item_id}.")
-
-        accounts, _, _, ledger = self._load_snapshot()
         account_index = {account["account_id"]: account for account in accounts}
         agent_account = account_index.get(agent_account_id)
         budget_account = account_index.get(budget_account_id)
