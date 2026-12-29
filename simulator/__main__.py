@@ -333,7 +333,7 @@ def main() -> int:
             )
         elif args.sandbox_economy_transfer is not None:
             source_id, destination_id, amount_text, actor_id, operation_id = args.sandbox_economy_transfer
-            owner_secret = getpass("Owner authorization secret: ") if actor_id == "OWNER" else None
+            owner_secret = getpass("Owner authorization secret: ")
             result = EconomySimulator(engine).transfer(
                 source_id,
                 destination_id,
