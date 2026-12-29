@@ -4267,6 +4267,51 @@ class EconomySimulator:
                 deposit for deposit in report["bank_deposit_accounts"]
                 if deposit["bank_id"] == bank_id
             ]
+            bank_cash_account_ids = {
+                deposit["bank_cash_account_id"] for deposit in deposit_accounts
+            } | {
+                loan["bank_cash_account_id"] for loan in loans
+            }
+            bank_loan_asset_account_ids = {
+                loan["bank_loan_asset_account_id"] for loan in loans
+            }
+            bank_deposit_liability_account_ids = {
+                deposit["bank_deposit_liability_account_id"]
+                for deposit in deposit_accounts
+            }
+            cash_balance_minor = sum(
+                item["balance_minor"] for item in accounts
+                if item["account_id"] in bank_cash_account_ids
+            )
+            deposit_liability_minor = sum(
+                item["balance_minor"] for item in accounts
+                if item["account_id"] in bank_deposit_liability_account_ids
+            )
+            loan_portfolio_minor = sum(
+                item["balance_minor"] for item in accounts
+                if item["account_id"] in bank_loan_asset_account_ids
+            )
+            outstanding_loan_minor = sum(
+                loan["principal_outstanding_minor"] for loan in loans
+                if loan["status"] == "ACTIVE"
+            )
+            cash_to_deposits_bps = (
+                cash_balance_minor * 10000 // deposit_liability_minor
+                if deposit_liability_minor
+                else None
+            )
+            loan_to_deposits_bps = (
+                outstanding_loan_minor * 10000 // deposit_liability_minor
+                if deposit_liability_minor
+                else None
+            )
+            liquidity_status = (
+                "NO_DEPOSIT_LIABILITIES"
+                if deposit_liability_minor == 0
+                else "COVERED"
+                if cash_balance_minor >= deposit_liability_minor
+                else "SHORTFALL"
+            )
             banks.append({
                 "bank_id": bank_id,
                 "account_count": len(accounts),
@@ -4275,14 +4320,17 @@ class EconomySimulator:
                     item["balance_minor"] for item in accounts
                     if item["account_type"] == "ASSET"
                 ),
-                "deposit_liability_minor": sum(
-                    item["balance_minor"] for item in accounts
-                    if item["account_type"] == "LIABILITY"
-                    and item["account_id"] in {
-                        deposit["bank_deposit_liability_account_id"]
-                        for deposit in deposit_accounts
-                    }
+                "deposit_liability_minor": deposit_liability_minor,
+                "cash_balance_minor": cash_balance_minor,
+                "cash_account_ids": sorted(bank_cash_account_ids),
+                "loan_portfolio_asset_minor": loan_portfolio_minor,
+                "loan_portfolio_account_ids": sorted(bank_loan_asset_account_ids),
+                "deposit_liquidity_status": liquidity_status,
+                "deposit_liquidity_shortfall_minor": max(
+                    0, deposit_liability_minor - cash_balance_minor
                 ),
+                "cash_to_deposits_coverage_bps": cash_to_deposits_bps,
+                "loan_to_deposits_ratio_bps": loan_to_deposits_bps,
                 "deposit_account_count": len(deposit_accounts),
                 "customer_deposit_claims_minor": sum(
                     item["balance_minor"] for item in deposit_accounts
