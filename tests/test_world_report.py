@@ -45,6 +45,7 @@ class WorldReportSimulatorTests(unittest.TestCase):
         self.assertEqual(report["summary"]["payroll_salary_policies"], 0)
         self.assertEqual(report["summary"]["payroll_tax_policies"], 0)
         self.assertEqual(report["summary"]["completed_payroll_batches"], 0)
+        self.assertEqual(report["summary"]["payroll_paid_minor"], 0)
         self.assertEqual(report["summary"]["payroll_gross_paid_minor"], 0)
         self.assertEqual(report["summary"]["payroll_net_paid_minor"], 0)
         self.assertEqual(report["summary"]["payroll_withheld_minor"], 0)
