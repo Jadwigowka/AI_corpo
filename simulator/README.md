@@ -201,4 +201,4 @@ python -m simulator --sandbox-receive-warehouse-transfer TRANSFER_ID
 
 W GUI dostępna jest zakładka **Magazyny i logistyka**.
 
-**Ograniczenia:** produkcja, dostawy międzyfirmowe i zwroty nie są jeszcze automatycznie księgowane w lokalizacjach magazynowych. Dla organizacji z aktywnymi magazynami realizacja nowych zamówień klientów korzysta już z rezerwacji i rozchodu stanów lokalizacyjnych. Przesunięcia nie generują kosztów ani płatności.
+**Ograniczenia:** integracja stanów lokalizacyjnych obejmuje produkcję, zamówienia klientów, dostawy i zwroty międzyfirmowe oraz przesunięcia wewnętrzne. Dla stron bez aktywnych magazynów pozostaje zgodność ze starszą ewidencją globalną. Przesunięcia nie generują kosztów ani płatności.
