@@ -32,7 +32,7 @@ class CommunicationWindow:
 
         header = ttk.Frame(outer)
         header.pack(fill="x")
-        ttk.Label(header, text="Wybrana tożsamość", font=("TkDefaultFont", 10, "bold")).pack(side="left")
+        ttk.Label(header, text="Widok administratora — skrzynka", font=("TkDefaultFont", 10, "bold")).pack(side="left")
         self.agent_var = tk.StringVar()
         self.agent_box = ttk.Combobox(header, textvariable=self.agent_var, values=self.agent_ids, state="readonly", width=28)
         self.agent_box.pack(side="left", padx=8)
@@ -75,7 +75,7 @@ class CommunicationWindow:
         ttk.Button(left, text="Odpowiedz nadawcy", command=self.reply).pack(anchor="e", pady=(6, 0))
 
         ttk.Label(right, text="Nowa wiadomość", font=("TkDefaultFont", 11, "bold")).pack(anchor="w")
-        ttk.Label(right, text="Nadawca (ID)").pack(anchor="w", pady=(8, 0))
+        ttk.Label(right, text="Nadawca (ID; administrator wybiera tożsamość)").pack(anchor="w", pady=(8, 0))
         self.sender_var = tk.StringVar()
         self.sender_box = ttk.Combobox(right, textvariable=self.sender_var, values=self.agent_ids, state="readonly")
         self.sender_box.pack(fill="x")
@@ -93,10 +93,10 @@ class CommunicationWindow:
         self.body = tk.Text(right, height=16, wrap="word")
         self.body.pack(fill="both", expand=True)
         self.reply_to: str | None = None
-        ttk.Button(right, text="Wyślij wiadomość", command=self.send).pack(anchor="e", pady=8)
+        ttk.Button(right, text="Wyślij jako wybrany agent", command=self.send).pack(anchor="e", pady=8)
         ttk.Label(
             right,
-            text="DEV = prywatna korespondencja techniczna. Typ nie nadaje uprawnień deweloperskich. Panel działa administracyjnie i nie uruchamia agentów ani modeli.",
+            text="Panel administracyjny może przeglądać treść wszystkich skrzynek. Lokalny JSONL nie jest szyfrowany end-to-end ani prywatny wobec administratora komputera. Nie wysyłaj tu sekretów ani danych poufnych.",
             wraplength=330,
         ).pack(anchor="w", pady=8)
 
@@ -142,7 +142,7 @@ class CommunicationWindow:
         for message in messages:
             widget.insert(
                 tk.END,
-                f'{message["timestamp"][:19]} | {message["type"]} | {message["sender_id"]} | {message["subject"]}',
+                f'{message["timestamp"][:19]} | {message["type"]} | {message["status"]} | {message["sender_id"]} | {message["subject"]}',
             )
 
     def show_selected(self, widget: tk.Listbox) -> None:
@@ -151,9 +151,15 @@ class CommunicationWindow:
             return
         messages = self.incoming if widget is self.inbox else self.outgoing
         message = messages[selection[0]]
+        recipient_status = ", ".join(
+            f"{recipient}: {details['status']}"
+            for recipient, details in message.get("recipient_status", {}).items()
+        )
         text = (
             f'Od: {message["sender_id"]}\n'
             f'Do: {", ".join(message["recipient_ids"])}\n'
+            f'Status odbiorców: {recipient_status or "brak"}\n'
+            f'Odpowiedź: {message.get("replied_by") or "brak"}\n'
             f'Typ: {message["type"]}\n'
             f'Klasyfikacja: {message["classification"]}\n'
             f'Temat: {message["subject"]}\n'
