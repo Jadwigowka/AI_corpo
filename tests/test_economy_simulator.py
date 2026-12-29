@@ -1331,9 +1331,8 @@ class EconomySimulatorTests(unittest.TestCase):
             "BUYER-ORG-001",
         )
 
-        trade_report = trade.report()
         self.assertEqual(
-            next(item for item in trade_report["orders"] if item["order_id"] == order["order_id"])["status"],
+            trade._get_order(order["order_id"])["status"],
             "DELIVERED",
         )
         replayed = SimulationEngine(self.root, self.database, sandbox=True)
