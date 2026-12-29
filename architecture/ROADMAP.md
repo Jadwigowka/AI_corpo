@@ -2,6 +2,16 @@
 
 **Status: plan. Nie oznacza zgody na uruchomienie kolejnych etapów.**
 
+## Raport efektywności działów i pokrycia kompetencji
+
+- [x] Dodać odczytowy raport działów: przydzielone/przesłane/zaakceptowane zadania, poprawki, błędy i terminowość.
+- [x] Pokazać bieżący backlog i zaległości jako migawkę oddzieloną od metryk okresowych.
+- [x] Pokazać liczbę zweryfikowanych kompetencji i udział pracowników z co najmniej jedną zweryfikowaną kompetencją.
+- [x] Udostępnić raport przez CLI i desktop GUI.
+- [x] Dodać testy granic okresu i charakteru odczytowego.
+
+Ograniczenie interpretacyjne: raport nie wylicza zbiorczego wyniku produktywności. Liczby zadań zależą od wolumenu i trudności pracy, a obecność zweryfikowanej kompetencji nie dowodzi jej wykorzystania w danym okresie.
+
 ## Etap 1 — architektura i dokumentacja
 - [x] Określić moduły i ich zależności.
 - [x] Opisać prawo, walutę, organizacje i komunikację.
