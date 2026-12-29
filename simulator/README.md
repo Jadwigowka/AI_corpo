@@ -83,17 +83,37 @@ Przykładowe operacje:
     python -m simulator --sandbox-complete-production-order ORDER_ID
     python -m simulator --sandbox-complete-production-order ORDER_ID --warehouse-id WAREHOUSE_ID
 
+### Payroll — sandbox
+
+Payroll obsługuje miesięczne wynagrodzenia aktywnych pracowników. Stawki są przypisywane do konkretnej osoby i miesiąca obowiązywania; nie ma domyślnych ani automatycznie wymyślanych pensji. Każda zmiana stawki wymaga lokalnej autoryzacji właściciela oraz referencji zatwierdzenia.
+
+Przed wypłatą można wykonać podgląd. Sprawdza on aktywne zatrudnienie, brakujące stawki, saldo i środki zarezerwowane przez inne kontrakty. Wypłata jest blokowana, jeśli choć jeden aktywny pracownik nie ma zatwierdzonej stawki albo konto firmy nie ma wystarczających dostępnych środków. Konta SRT pracowników są tworzone przy pierwszej wypłacie. Każda wypłata korzysta z księgowania dwustronnego i deterministycznego identyfikatora operacji; ponowienie przerwanego batcha nie powinno wypłacić tej samej pensji drugi raz.
+
+Konto źródłowe musi być aktywnym kontem typu ASSET należącym do wypłacającej organizacji. Kwoty w komendzie ustawiania pensji podaje się w minor units SRT (100 minor units = 1 SRT). Okres podaje się jako YYYY-MM. Wypłata wymaga lokalnego sekretu właściciela; oficjalny świat pozostaje nieaktywny.
+
+Przykład:
+
+```bash
+python -m simulator --sandbox-configure-owner-auth
+python -m simulator --sandbox-payroll-set-salary AI-CORPO-000 GPT-6-CEO-001 125000 2026-12 OWNER-SALARY-APPROVAL-001
+python -m simulator --sandbox-payroll-preview AI-CORPO-000 2026-12 AI-CORPO-000-PAYROLL
+python -m simulator --sandbox-payroll-run AI-CORPO-000 2026-12 AI-CORPO-000-PAYROLL
+python -m simulator --sandbox-payroll-report
+```
+
+Wypłata nie nalicza jeszcze podatku dochodowego ani składek pracownika. Potrącenia, płaca minimalna, premie, urlopy, nieobecności i automatyczny harmonogram miesięczny wymagają osobnych reguł i zatwierdzonych parametrów.
+
 ## Granice sandboxa
 
 Sandbox nie:
 - uruchamia agentów ani sam nie wywołuje API LLM;
 - zapisuje zmian do HR, Society ani rejestrów organizacji;
 - aktywuje korporacji, rządu, bankowości ani polityki;
-- wykonuje płatności, sprzedaży, podatków, opłat za utrzymanie ani wypłat;
+- nie wykonuje dowolnych płatności, podatków dochodowych, składek ani opłat za utrzymanie;
 - nie tworzy ani nie emituje SRT;
 - nie zapisuje oficjalnego statusu świata w core/WORLD_CONFIG.json.
 
-Rejestr zasobów przechowuje wyłącznie ilości i jednostki. Katalog produktów nie prowadzi sprzedaży ani przychodów. Ceny, księgowanie, płace minimalne i dzienne opłaty utrzymania pozostają nieaktywne i wymagają osobnego wdrożenia oraz zatwierdzenia parametrów.
+Rejestr zasobów przechowuje wyłącznie ilości i jednostki. Katalog produktów nie prowadzi sprzedaży ani przychodów. Automatyczne cykliczne uruchamianie payroll, potrącenia od wynagrodzeń, składki, podatek dochodowy, płaca minimalna i dzienne opłaty utrzymania pozostają nieaktywne. Ceny produktów i podatki od sprzedaży są obsługiwane przez odrębne przepływy SRT wymagające odpowiednich zatwierdzeń.
 
 Lokalna baza znajduje się w ignorowanym przez Git katalogu agent_manager_data/simulator/sandbox.sqlite3. Oficjalna baza jest odrębna: agent_manager_data/simulator/world.sqlite3. Zmiana runtime_status na RUNNING nie jest wykonywana przez silnik.
 
