@@ -298,7 +298,7 @@ Ocena okresowa tworzy migawkę danych pracownika za wskazany, zamknięty okres (
 Współpraca jest oceniana przez człowieka i wymaga notatki dowodowej, ponieważ symulator nie zapisuje obecnie zdarzeń współpracy między pracownikami. Każda z czterech ocen — jakość, terminowość, współpraca i rozwój kompetencji — ma skalę 1–5 oraz osobną notatkę o długości 8–1500 znaków. Średnia arytmetyczna jest informacją pomocniczą, nie automatyczną decyzją kadrową.
 
 Cykl oceny:
-1. Operator tworzy szkic dla aktywnego pracownika i dat początkowej/końcowej. Okres nie może wykraczać poza zegar symulacji.
+1. Operator tworzy szkic dla aktywnego pracownika i dat początkowej/końcowej. Okres musi być zamknięty: jego data końcowa musi poprzedzać bieżącą datę zegara symulacji.
 2. System zapisuje migawkę mierzalnych danych.
 3. Oceniający uzupełnia cztery oceny i dowody.
 4. Oceniającym musi być aktywny pracownik tej samej organizacji, inny niż osoba oceniana. Właściciel niezależnie zatwierdza albo odrzuca ocenę; nie może zatwierdzić własnej oceny, a decyzje końcowe są ograniczone do `OWNER`.
