@@ -743,7 +743,7 @@ class EconomySimulatorTests(unittest.TestCase):
             "transaction_id": "TXN-00000003",
             "operation_id": "OP-EXTERNAL-OVERRIDE-001",
             "actor_id": "OWNER",
-            "timestamp": "2026-01-01T00:00:00.000000Z",
+            "timestamp": "2026-01-01T00:00:00.000002Z",
             "transaction_type": "INTERNAL_TRANSFER",
             "status": "POSTED",
             "reference": "TEST-EXTERNAL-OVERRIDE",
@@ -775,6 +775,7 @@ class EconomySimulatorTests(unittest.TestCase):
         self.engine.record_domain_event(
             "economy.transaction_posted",
             external_payload,
+            occurred_at=external_tx["timestamp"],
         )
         self._complete_reward_task(company, work_item_id)
         reviewed = company.review_work_item(
