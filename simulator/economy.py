@@ -4287,3 +4287,329 @@ class EconomySimulator:
             "loan_outstanding_principal_minor": report["bank_loan_outstanding_principal_minor"],
             "loan_accrued_interest_minor": report["bank_loan_accrued_interest_minor"],
         }
+
+
+    def create_bank_deposit_account(
+        self,
+        deposit_account_id: str,
+        bank_id: str,
+        bank_cash_account_id: str,
+        bank_deposit_liability_account_id: str,
+        customer_owner_type: str,
+        customer_owner_id: str,
+        customer_cash_account_id: str,
+        customer_deposit_asset_account_id: str,
+        approval_reference: str,
+        owner_secret: str,
+    ) -> dict[str, Any]:
+        self._verify_owner_secret(owner_secret)
+        deposit_account_id = _require_identifier(
+            deposit_account_id, "deposit_account_id"
+        )
+        bank_id = _require_identifier(bank_id, "bank_id")
+        customer_owner_type = str(customer_owner_type).strip().upper()
+        if customer_owner_type not in {"AGENT", "ORGANIZATION"}:
+            raise EconomyError("Bank deposit accounts may belong only to agents or organizations.")
+        customer_owner_id = _require_identifier(customer_owner_id, "customer_owner_id")
+        approval_reference = _require_text(approval_reference, "approval_reference")
+        account_fields = {
+            "bank_cash_account_id": _require_identifier(
+                bank_cash_account_id, "bank_cash_account_id"
+            ),
+            "bank_deposit_liability_account_id": _require_identifier(
+                bank_deposit_liability_account_id, "bank_deposit_liability_account_id"
+            ),
+            "customer_cash_account_id": _require_identifier(
+                customer_cash_account_id, "customer_cash_account_id"
+            ),
+            "customer_deposit_asset_account_id": _require_identifier(
+                customer_deposit_asset_account_id, "customer_deposit_asset_account_id"
+            ),
+        }
+        if len(set(account_fields.values())) != 4:
+            raise EconomyError("Bank deposit relationship requires four distinct ledger accounts.")
+
+        accounts, _, _, _ = self._load_snapshot()
+        if deposit_account_id in self._bank_deposit_accounts:
+            raise EconomyError(f"Bank deposit account already exists: {deposit_account_id}")
+        account_index = {item["account_id"]: item for item in accounts}
+        expected_accounts = (
+            ("bank_cash_account_id", "BANK", bank_id, "ASSET", "bank cash"),
+            ("bank_deposit_liability_account_id", "BANK", bank_id, "LIABILITY", "bank deposit liability"),
+            ("customer_cash_account_id", customer_owner_type, customer_owner_id, "ASSET", "customer cash"),
+            ("customer_deposit_asset_account_id", customer_owner_type, customer_owner_id, "ASSET", "customer deposit claim"),
+        )
+        for field, owner_type, owner_id, account_type, label in expected_accounts:
+            account = account_index.get(account_fields[field])
+            if account is None or (
+                account["owner_type"] != owner_type
+                or account["owner_id"] != owner_id
+                or account["account_type"] != account_type
+                or account["currency"] != "SRT"
+                or account["status"] != "ACTIVE"
+            ):
+                raise EconomyError(
+                    f"Bank deposit requires an ACTIVE SRT {account_type} account for {label} owned by {owner_type} {owner_id}."
+                )
+        if any(
+            item["customer_deposit_asset_account_id"]
+            == account_fields["customer_deposit_asset_account_id"]
+            for item in self._bank_deposit_accounts.values()
+        ):
+            raise EconomyError("Customer deposit asset account is already linked to another deposit account.")
+
+        deposit = {
+            "deposit_account_id": deposit_account_id,
+            "bank_id": bank_id,
+            **account_fields,
+            "customer_owner_type": customer_owner_type,
+            "customer_owner_id": customer_owner_id,
+            "approval_reference": approval_reference,
+            "opened_by": "OWNER",
+        }
+        payload = {"deposit_account": deposit}
+        payload["owner_signature"] = self._sign_owner_payload(
+            "economy.bank_deposit_account_opened",
+            payload,
+            owner_secret,
+        )
+        event = self.engine.record_domain_event(
+            "economy.bank_deposit_account_opened",
+            payload,
+        )
+        return {
+            "created": True,
+            "deposit_account_id": deposit_account_id,
+            "bank_id": bank_id,
+            "customer_owner_type": customer_owner_type,
+            "customer_owner_id": customer_owner_id,
+            "customer_deposit_asset_account_id": account_fields[
+                "customer_deposit_asset_account_id"
+            ],
+            "bank_deposit_liability_account_id": account_fields[
+                "bank_deposit_liability_account_id"
+            ],
+            "balance_minor": 0,
+            "balance_srt": "0.00",
+            "approval_reference": approval_reference,
+            "event_id": event.event_id,
+            "owner_approved": True,
+        }
+
+    def _bank_deposit_operation(
+        self,
+        deposit_account_id: str,
+        amount_minor: int,
+        payment_reference: str,
+        owner_secret: str,
+        *,
+        action: str,
+    ) -> dict[str, Any]:
+        self._verify_owner_secret(owner_secret)
+        deposit_account_id = _require_identifier(
+            deposit_account_id, "deposit_account_id"
+        )
+        amount_minor = _require_amount(amount_minor)
+        payment_reference = _require_identifier(
+            payment_reference, "payment_reference"
+        )
+        action = action.upper()
+        if action not in {"DEPOSIT", "WITHDRAWAL"}:
+            raise EconomyError("Unsupported bank deposit action.")
+
+        accounts, transactions, entries, ledger = self._load_snapshot()
+        deposit = self._bank_deposit_accounts.get(deposit_account_id)
+        if deposit is None or deposit["status"] != "ACTIVE":
+            raise EconomyError("Bank deposit operation requires an active deposit account.")
+
+        existing_payment = next(
+            (
+                item for item in deposit["payments"]
+                if item["payment_reference"] == payment_reference
+            ),
+            None,
+        )
+        if existing_payment is not None:
+            if (
+                existing_payment["action"] != action
+                or existing_payment["amount_minor"] != amount_minor
+            ):
+                raise EconomyError(
+                    "Payment reference was already used for a different bank deposit operation."
+                )
+            return {
+                "created": False,
+                "paid": True,
+                "idempotent_replay": True,
+                "action": action,
+                "deposit_account_id": deposit_account_id,
+                "payment_reference": payment_reference,
+                "amount_minor": amount_minor,
+                "amount_srt": _format_srt(amount_minor),
+                "transaction_id": existing_payment["transaction_id"],
+                "balance_minor": ledger.balances_minor.get(
+                    deposit["customer_deposit_asset_account_id"], 0
+                ),
+            }
+
+        account_index = {item["account_id"]: item for item in accounts}
+        bank_cash = account_index[deposit["bank_cash_account_id"]]
+        bank_liability = account_index[deposit["bank_deposit_liability_account_id"]]
+        customer_cash = account_index[deposit["customer_cash_account_id"]]
+        customer_deposit = account_index[deposit["customer_deposit_asset_account_id"]]
+
+        if action == "DEPOSIT":
+            if ledger.balances_minor.get(deposit["customer_cash_account_id"], 0) < amount_minor:
+                raise EconomyError("Customer does not have enough SRT cash to make this deposit.")
+            transaction_type = "BANK_DEPOSIT"
+            event_type = "economy.bank_deposit_posted"
+            expected_entries = [
+                (deposit["bank_cash_account_id"], "DEBIT", amount_minor),
+                (deposit["customer_cash_account_id"], "CREDIT", amount_minor),
+                (deposit["customer_deposit_asset_account_id"], "DEBIT", amount_minor),
+                (deposit["bank_deposit_liability_account_id"], "CREDIT", amount_minor),
+            ]
+        else:
+            customer_claim_balance = ledger.balances_minor.get(
+                deposit["customer_deposit_asset_account_id"], 0
+            )
+            bank_liability_balance = ledger.balances_minor.get(
+                deposit["bank_deposit_liability_account_id"], 0
+            )
+            bank_cash_balance = ledger.balances_minor.get(
+                deposit["bank_cash_account_id"], 0
+            )
+            if amount_minor > customer_claim_balance:
+                raise EconomyError("Withdrawal exceeds the customer's deposit balance.")
+            if amount_minor > bank_liability_balance:
+                raise EconomyError("Withdrawal exceeds the bank's deposit liability balance.")
+            if amount_minor > bank_cash_balance:
+                raise EconomyError("Bank does not have enough SRT cash to fulfil the withdrawal.")
+            transaction_type = "BANK_WITHDRAWAL"
+            event_type = "economy.bank_withdrawal_posted"
+            expected_entries = [
+                (deposit["customer_cash_account_id"], "DEBIT", amount_minor),
+                (deposit["bank_cash_account_id"], "CREDIT", amount_minor),
+                (deposit["bank_deposit_liability_account_id"], "DEBIT", amount_minor),
+                (deposit["customer_deposit_asset_account_id"], "CREDIT", amount_minor),
+            ]
+
+        operation_id = _bank_deposit_operation_id(
+            deposit_account_id, action, payment_reference
+        )
+        existing_transaction = next(
+            (item for item in transactions if item["operation_id"] == operation_id),
+            None,
+        )
+        if existing_transaction is not None:
+            raise EconomyError(
+                "Bank deposit operation_id already exists without its matching deposit event."
+            )
+
+        timestamp = _next_transaction_timestamp(self.engine.simulation_time, transactions)
+        transaction_id = f"TXN-{len(transactions) + 1:08d}"
+        entry_number = len(entries) + 1
+        transaction = {
+            "transaction_id": transaction_id,
+            "operation_id": operation_id,
+            "actor_id": "OWNER",
+            "timestamp": timestamp,
+            "transaction_type": transaction_type,
+            "status": "POSTED",
+            "reference": deposit_account_id,
+            "description": f"Bank {action.lower()} {deposit_account_id}: {payment_reference}",
+            "reverses_transaction_id": "",
+        }
+        posted_entries = [
+            {
+                "entry_id": f"ENT-{entry_number + index:08d}",
+                "transaction_id": transaction_id,
+                "account_id": account_id,
+                "side": side,
+                "amount_minor": str(amount),
+            }
+            for index, (account_id, side, amount) in enumerate(expected_entries)
+        ]
+        prospective_files = {
+            ACCOUNTS_PATH: _csv_content(ACCOUNT_FIELDS, accounts),
+            TRANSACTIONS_PATH: _csv_content(
+                TRANSACTION_FIELDS, transactions + [transaction],
+            ),
+            JOURNAL_PATH: _csv_content(
+                JOURNAL_FIELDS, entries + posted_entries,
+            ),
+        }
+        try:
+            validate_economy_ledger(prospective_files)
+        except LedgerValidationError as exc:
+            raise EconomyError(str(exc)) from exc
+
+        payload = {
+            "deposit_account_id": deposit_account_id,
+            "payment_reference": payment_reference,
+            "amount_minor": amount_minor,
+            "processed_by": "OWNER",
+            "transaction": transaction,
+            "entries": posted_entries,
+        }
+        payload["owner_signature"] = self._sign_owner_payload(
+            event_type,
+            payload,
+            owner_secret,
+        )
+        event = self.engine.record_domain_event(
+            event_type,
+            payload,
+            occurred_at=timestamp,
+        )
+        resulting_balance = (
+            ledger.balances_minor[deposit["customer_deposit_asset_account_id"]]
+            + amount_minor
+            if action == "DEPOSIT"
+            else ledger.balances_minor[deposit["customer_deposit_asset_account_id"]]
+            - amount_minor
+        )
+        return {
+            "created": True,
+            "paid": True,
+            "idempotent_replay": False,
+            "action": action,
+            "deposit_account_id": deposit_account_id,
+            "payment_reference": payment_reference,
+            "amount_minor": amount_minor,
+            "amount_srt": _format_srt(amount_minor),
+            "transaction_id": transaction_id,
+            "event_id": event.event_id,
+            "balance_minor": resulting_balance,
+            "balance_srt": _format_srt(resulting_balance),
+        }
+
+    def deposit_to_bank(
+        self,
+        deposit_account_id: str,
+        amount_minor: int,
+        payment_reference: str,
+        owner_secret: str,
+    ) -> dict[str, Any]:
+        return self._bank_deposit_operation(
+            deposit_account_id,
+            amount_minor,
+            payment_reference,
+            owner_secret,
+            action="DEPOSIT",
+        )
+
+    def withdraw_from_bank(
+        self,
+        deposit_account_id: str,
+        amount_minor: int,
+        payment_reference: str,
+        owner_secret: str,
+    ) -> dict[str, Any]:
+        return self._bank_deposit_operation(
+            deposit_account_id,
+            amount_minor,
+            payment_reference,
+            owner_secret,
+            action="WITHDRAWAL",
+        )
