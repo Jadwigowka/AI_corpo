@@ -34,6 +34,11 @@ def main() -> int:
     modes.add_argument("--sandbox-configure-owner-auth", action="store_true", help="Configure the local owner secret for treasury and issuance approvals")
     modes.add_argument("--sandbox-economy-report", action="store_true", help="Show SRT accounts and balances in the isolated sandbox")
     modes.add_argument("--sandbox-public-budget-report", action="store_true", help="Show government SRT budget balances, reservations, tax receipts and expenditures")
+    modes.add_argument("--sandbox-banking-report", action="store_true", help="Show bank accounts, loan commitments, outstanding principal and interest estimates")
+    modes.add_argument("--sandbox-economy-create-loan-contract", nargs=14, metavar=("LOAN_ID", "BANK_ID", "BANK_CASH_ACCOUNT_ID", "BANK_LOAN_ASSET_ACCOUNT_ID", "BANK_INTEREST_REVENUE_ACCOUNT_ID", "BORROWER_OWNER_TYPE", "BORROWER_OWNER_ID", "BORROWER_CASH_ACCOUNT_ID", "BORROWER_LOAN_LIABILITY_ACCOUNT_ID", "BORROWER_INTEREST_EXPENSE_ACCOUNT_ID", "PRINCIPAL_MINOR", "ANNUAL_INTEREST_BPS", "TERM_DAYS", "APPROVAL_REFERENCE"), help="Approve and reserve a bank loan before disbursement")
+    modes.add_argument("--sandbox-economy-disburse-loan", metavar="LOAN_ID", help="Disburse an approved SRT bank loan")
+    modes.add_argument("--sandbox-economy-repay-loan", nargs=3, metavar=("LOAN_ID", "PAYMENT_MINOR", "PAYMENT_REFERENCE"), help="Record a bank loan repayment with interest and principal split")
+    modes.add_argument("--sandbox-economy-cancel-loan-contract", nargs=2, metavar=("LOAN_ID", "REASON"), help="Cancel an undisbursed bank loan and release reserved cash")
     modes.add_argument("--sandbox-economy-open-account", nargs=4, metavar=("ACCOUNT_ID", "OWNER_TYPE", "OWNER_ID", "ACTOR_ID"), help="Open a zero-balance SRT asset account in the isolated sandbox")
     modes.add_argument("--sandbox-economy-open-account-typed", nargs=5, metavar=("ACCOUNT_ID", "OWNER_TYPE", "OWNER_ID", "ACCOUNT_TYPE", "ACTOR_ID"), help="Open a typed SRT account (ASSET, LIABILITY, EQUITY, REVENUE or EXPENSE)")
     modes.add_argument("--sandbox-economy-transfer", nargs=5, metavar=("SOURCE_ID", "DESTINATION_ID", "AMOUNT_MINOR", "ACTOR_ID", "OPERATION_ID"), help="Transfer existing SRT funds in the isolated sandbox")
@@ -196,6 +201,11 @@ def main() -> int:
         or args.sandbox_configure_owner_auth
         or args.sandbox_economy_report
         or args.sandbox_public_budget_report
+        or args.sandbox_banking_report
+        or args.sandbox_economy_create_loan_contract is not None
+        or args.sandbox_economy_disburse_loan is not None
+        or args.sandbox_economy_repay_loan is not None
+        or args.sandbox_economy_cancel_loan_contract is not None
         or args.sandbox_economy_open_account is not None
         or args.sandbox_economy_open_account_typed is not None
         or args.sandbox_economy_transfer is not None
@@ -353,6 +363,66 @@ def main() -> int:
             result = EconomySimulator(engine).report()
         elif args.sandbox_public_budget_report:
             result = EconomySimulator(engine).public_budget_report()
+        elif args.sandbox_banking_report:
+            result = EconomySimulator(engine).banking_report()
+        elif args.sandbox_economy_create_loan_contract is not None:
+            (
+                loan_id,
+                bank_id,
+                bank_cash_account_id,
+                bank_loan_asset_account_id,
+                bank_interest_revenue_account_id,
+                borrower_owner_type,
+                borrower_owner_id,
+                borrower_cash_account_id,
+                borrower_loan_liability_account_id,
+                borrower_interest_expense_account_id,
+                principal_text,
+                rate_text,
+                term_text,
+                approval_reference,
+            ) = args.sandbox_economy_create_loan_contract
+            owner_secret = getpass("Owner authorization secret: ")
+            result = EconomySimulator(engine).create_bank_loan_contract(
+                loan_id,
+                bank_id,
+                bank_cash_account_id,
+                bank_loan_asset_account_id,
+                bank_interest_revenue_account_id,
+                borrower_owner_type,
+                borrower_owner_id,
+                borrower_cash_account_id,
+                borrower_loan_liability_account_id,
+                borrower_interest_expense_account_id,
+                int(principal_text),
+                int(rate_text),
+                int(term_text),
+                approval_reference,
+                owner_secret,
+            )
+        elif args.sandbox_economy_disburse_loan is not None:
+            owner_secret = getpass("Owner authorization secret: ")
+            result = EconomySimulator(engine).disburse_bank_loan(
+                args.sandbox_economy_disburse_loan,
+                owner_secret,
+            )
+        elif args.sandbox_economy_repay_loan is not None:
+            loan_id, payment_text, payment_reference = args.sandbox_economy_repay_loan
+            owner_secret = getpass("Owner authorization secret: ")
+            result = EconomySimulator(engine).repay_bank_loan(
+                loan_id,
+                int(payment_text),
+                payment_reference,
+                owner_secret,
+            )
+        elif args.sandbox_economy_cancel_loan_contract is not None:
+            loan_id, cancellation_reason = args.sandbox_economy_cancel_loan_contract
+            owner_secret = getpass("Owner authorization secret: ")
+            result = EconomySimulator(engine).cancel_bank_loan_contract(
+                loan_id,
+                owner_secret,
+                cancellation_reason,
+            )
         elif args.sandbox_economy_open_account_typed is not None:
             account_id, owner_type, owner_id, account_type, actor_id = args.sandbox_economy_open_account_typed
             result = EconomySimulator(engine).open_account(
