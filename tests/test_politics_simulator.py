@@ -262,6 +262,7 @@ class PoliticsSimulatorTests(unittest.TestCase):
 
     def test_voter_token_is_scoped_to_one_election(self):
         self._create_party("PARTY-A", "Civic Group")
+        voter_tokens = {}
         for election_id in ("ELECTION-ONE", "ELECTION-TWO"):
             self._create_election(election_id)
             self.elections.register_candidate(
@@ -272,21 +273,16 @@ class PoliticsSimulatorTests(unittest.TestCase):
                 "A candidate programme with clear public service and fiscal priorities.",
                 self.owner_secret,
             )
-            self.elections.register_voter(
+            voter_tokens[election_id] = self.elections.register_voter(
                 election_id, f"VOTER-{election_id}", self.owner_secret
-            )
-        first_token = next(
-            event["payload"]["voter_token_hash"]
-            for event in self.engine.state["domain_events"]
-            if event["event_type"] == "politics.voter_token_registered"
-        )
+            )["voter_token"]
         self.elections.open_election("ELECTION-ONE", self.owner_secret)
         self.elections.open_election("ELECTION-TWO", self.owner_secret)
         with self.assertRaisesRegex(PoliticsError, "invalid or not eligible"):
             self.elections.cast_ballot(
                 "ELECTION-TWO",
-                first_token,
-                f"CAND-ELECTION-TWO",
+                voter_tokens["ELECTION-ONE"],
+                "CAND-ELECTION-TWO",
             )
 
     def test_politics_module_rejects_official_world_engine(self):
