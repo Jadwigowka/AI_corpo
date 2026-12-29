@@ -41,6 +41,7 @@ def main() -> int:
     modes.add_argument("--sandbox-review-employee-training", nargs=2, metavar=("TRAINING_ID", "DECISION"), help="Review employee training: ACCEPTED or REJECTED")
     modes.add_argument("--sandbox-list-performance-reviews", action="store_true", help="List sandbox employee performance reviews")
     modes.add_argument("--sandbox-list-collaboration-events", action="store_true", help="List documented collaboration events in the sandbox")
+    modes.add_argument("--sandbox-collaboration-report", nargs=3, metavar=("ORG_ID_OR_ALL", "PERIOD_START", "PERIOD_END"), help="Show read-only collaboration report by employee and department for a closed period")
     modes.add_argument("--sandbox-record-collaboration-event", nargs=5, metavar=("WORK_ITEM_ID", "EVENT_TYPE", "ACTOR_ID", "OTHER_EMPLOYEE_ID", "EVIDENCE"), help="Record a documented collaboration event; does not change task assignment")
     modes.add_argument("--sandbox-get-performance-evidence", nargs=4, metavar=("ORG_ID", "EMPLOYEE_ID", "PERIOD_START", "PERIOD_END"), help="Calculate read-only performance evidence for a period")
     modes.add_argument("--sandbox-create-performance-review", nargs=4, metavar=("ORG_ID", "EMPLOYEE_ID", "PERIOD_START", "PERIOD_END"), help="Create a performance review with an evidence snapshot")
@@ -321,6 +322,12 @@ def main() -> int:
                 )
             elif args.sandbox_list_collaboration_events:
                 result = {"collaboration_events": company.list_employee_collaboration_events()}
+            elif args.sandbox_collaboration_report is not None:
+                organization_id, period_start, period_end = args.sandbox_collaboration_report
+                result = company.get_collaboration_report(
+                    period_start, period_end,
+                    organization_id=None if organization_id.upper() == "ALL" else organization_id,
+                )
             elif args.sandbox_record_collaboration_event is not None:
                 work_item_id, event_type, actor_id, other_employee_id, evidence = args.sandbox_record_collaboration_event
                 result = company.record_employee_collaboration_event(
