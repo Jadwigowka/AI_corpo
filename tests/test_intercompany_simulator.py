@@ -1,88 +1,92 @@
 from __future__ import annotations
 
+import json
+import tempfile
 import unittest
+from pathlib import Path
 
 from simulator.companies import CompanySimulator
 from simulator.engine import SimulationEngine, SimulationError
 from simulator.intercompany import IntercompanySimulator
 
-from tests.test_simulator_companies import CompanySimulatorTests
 
-
-class IntercompanySimulatorTests(CompanySimulatorTests):
+class IntercompanySimulatorTests(unittest.TestCase):
     def setUp(self):
-        super().setUp()
-        self.engine.create_entity("org-BETA-001", "organization", {
-            "organization_id": "BETA-001",
-            "name": "Beta Supplier",
-            "type": "CORPORATION",
-            "status": "EXISTING",
-            "agents_enabled": "false",
-            "financial_operations_enabled": "false",
-        }, status="EXISTING")
-        self.supplier_product = self.company.create_product(
+        self.temp = tempfile.TemporaryDirectory()
+        self.root = Path(self.temp.name)
+        (self.root / "core").mkdir()
+        (self.root / "core/WORLD_CONFIG.json").write_text(json.dumps({
+            "world_id": "AI-SOCIETY-INTERCOMPANY-TEST",
+            "name": "Intercompany Test World",
+            "runtime_status": "STOPPED",
+            "simulation_time": "2026-01-01T00:00:00Z",
+        }), encoding="utf-8")
+        self.engine = SimulationEngine(
+            self.root, self.root / "sandbox/company.sqlite3", sandbox=True,
+        )
+        for org_id, name in (("ACME-001", "Acme Buyer"), ("BETA-001", "Beta Supplier")):
+            self.engine.create_entity(f"org-{org_id}", "organization", {
+                "organization_id": org_id, "name": name, "type": "CORPORATION",
+                "status": "EXISTING", "agents_enabled": "false",
+                "financial_operations_enabled": "false",
+            }, status="EXISTING")
+        self.company = CompanySimulator(self.engine)
+        product = self.company.create_product(
             "BETA-001", "Steel component", "PHYSICAL_PRODUCT",
             "A physical component supplied to another company.",
         )
-        product_id = self.supplier_product["product_id"]
+        self.product_id = product["product_id"]
         for status in ("PLANNING", "DEVELOPMENT", "PROTOTYPE"):
-            self.company.change_product_status(product_id, status)
+            self.company.change_product_status(self.product_id, status)
         material = self.company.create_resource(
             "BETA-001", "Steel", "MATERIAL", "pcs", quantity=8,
         )
-        self.company.set_product_recipe(product_id, [{
+        self.company.set_product_recipe(self.product_id, [{
             "resource_id": material["resource_id"], "quantity_per_unit": 1,
         }])
-        production = self.company.create_production_order(product_id, 8)
+        production = self.company.create_production_order(self.product_id, 8)
         self.company.start_production_order(production["production_order_id"])
         self.company.complete_production_order(production["production_order_id"])
         self.company.change_product_status(
-            product_id, "AVAILABLE", release_note="Supplier stock released.",
+            self.product_id, "AVAILABLE", release_note="Supplier stock released.",
         )
         self.trade = IntercompanySimulator(self.engine)
 
+    def tearDown(self):
+        self.temp.cleanup()
+
     def test_intercompany_order_shipment_and_inventory_replay(self):
-        order = self.trade.create_order(
-            "ACME-001", "BETA-001", self.supplier_product["product_id"], 5,
-        )
+        order = self.trade.create_order("ACME-001", "BETA-001", self.product_id, 5)
         self.assertEqual(order["status"], "REQUESTED")
-        accepted = self.trade.accept_order(order["order_id"])
-        self.assertEqual(accepted["status"], "ACCEPTED")
-        self.assertEqual(self.company._get_product(self.supplier_product["product_id"])["stock_reserved"], 5)
+        self.assertEqual(self.trade.accept_order(order["order_id"])["status"], "ACCEPTED")
+        self.assertEqual(self.company._get_product(self.product_id)["stock_reserved"], 5)
         shipment = self.trade.create_shipment(order["order_id"])
         self.assertEqual(shipment["status"], "PREPARING")
         shipment = self.trade.dispatch_shipment(shipment["shipment_id"], note="Truck departed.")
         self.assertEqual(shipment["status"], "IN_TRANSIT")
-        shipment = self.trade.deliver_shipment(shipment["shipment_id"], note="Received by buyer.")
+        shipment = self.trade.deliver_shipment(shipment["shipment_id"], note="Received.")
         self.assertEqual(shipment["status"], "DELIVERED")
         self.assertEqual(self.trade.list_orders()[0]["status"], "DELIVERED")
         self.assertEqual(self.trade.incoming_inventory("ACME-001")[0]["quantity_received"], 5)
-        stock = self.company._get_product(self.supplier_product["product_id"])
-        self.assertEqual(stock["stock_quantity"], 3)
-        self.assertEqual(stock["stock_reserved"], 0)
+        stock = self.company._get_product(self.product_id)
+        self.assertEqual((stock["stock_quantity"], stock["stock_reserved"]), (3, 0))
         self.engine.store.verify()
         replayed = SimulationEngine(self.root, self.root / "sandbox/company.sqlite3", sandbox=True)
         replay_trade = IntercompanySimulator(replayed)
         self.assertEqual(replay_trade.list_orders()[0]["status"], "DELIVERED")
         self.assertEqual(replay_trade.list_shipments()[0]["status"], "DELIVERED")
         self.assertEqual(replay_trade.incoming_inventory("ACME-001")[0]["quantity_received"], 5)
-        replay_company = CompanySimulator(replayed)
-        self.assertEqual(replay_company._get_product(self.supplier_product["product_id"])["stock_quantity"], 3)
+        self.assertEqual(CompanySimulator(replayed)._get_product(self.product_id)["stock_quantity"], 3)
 
     def test_rejection_releases_supplier_stock(self):
-        order = self.trade.create_order(
-            "ACME-001", "BETA-001", self.supplier_product["product_id"], 4,
-        )
+        order = self.trade.create_order("ACME-001", "BETA-001", self.product_id, 4)
         rejected = self.trade.reject_order(order["order_id"], "Supplier capacity unavailable.")
         self.assertEqual(rejected["status"], "REJECTED")
-        stock = self.company._get_product(self.supplier_product["product_id"])
-        self.assertEqual(stock["stock_reserved"], 0)
-        self.assertEqual(stock["stock_quantity"], 8)
+        stock = self.company._get_product(self.product_id)
+        self.assertEqual((stock["stock_reserved"], stock["stock_quantity"]), (0, 8))
 
     def test_dispatched_shipment_cannot_be_cancelled(self):
-        order = self.trade.create_order(
-            "ACME-001", "BETA-001", self.supplier_product["product_id"], 2,
-        )
+        order = self.trade.create_order("ACME-001", "BETA-001", self.product_id, 2)
         self.trade.accept_order(order["order_id"])
         shipment = self.trade.create_shipment(order["order_id"])
         self.trade.dispatch_shipment(shipment["shipment_id"])
