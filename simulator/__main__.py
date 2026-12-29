@@ -35,6 +35,7 @@ def main() -> int:
     modes.add_argument("--sandbox-list-employee-skill-profiles", action="store_true", help="List sandbox employee skill profiles")
     modes.add_argument("--sandbox-set-employee-skill-profile", nargs=3, metavar=("ORG_ID", "EMPLOYEE_ID", "SKILLS_JSON"), help="Set employee skills from a JSON array")
     modes.add_argument("--sandbox-list-employee-trainings", action="store_true", help="List sandbox employee training records")
+    modes.add_argument("--sandbox-training-program-catalog", nargs="?", const="", metavar="SKILL", help="List read-only training programmes, optionally filtered by skill")
     modes.add_argument("--sandbox-create-employee-training", nargs=5, metavar=("ORG_ID", "EMPLOYEE_ID", "SKILL", "TARGET_LEVEL", "TITLE"), help="Create a planned employee training record")
     modes.add_argument("--sandbox-start-employee-training", metavar="TRAINING_ID", help="Start a planned employee training")
     modes.add_argument("--sandbox-submit-employee-training", nargs=3, metavar=("TRAINING_ID", "EMPLOYEE_ID", "EVIDENCE"), help="Submit completed training evidence for review")
@@ -170,6 +171,7 @@ def main() -> int:
         or args.sandbox_list_employee_skill_profiles
         or args.sandbox_set_employee_skill_profile is not None
         or args.sandbox_list_employee_trainings
+        or args.sandbox_training_program_catalog is not None
         or args.sandbox_create_employee_training is not None
         or args.sandbox_start_employee_training is not None
         or args.sandbox_submit_employee_training is not None
@@ -324,6 +326,9 @@ def main() -> int:
                 result = company.review_employee_training(
                     training_id, decision, reviewer_id="OWNER", feedback=args.training_feedback,
                 )
+            elif args.sandbox_training_program_catalog is not None:
+                skill = args.sandbox_training_program_catalog or None
+                result = company.get_training_program_catalog(skill)
             elif args.sandbox_list_collaboration_events:
                 result = {"collaboration_events": company.list_employee_collaboration_events()}
             elif args.sandbox_skill_training_recommendations is not None:
