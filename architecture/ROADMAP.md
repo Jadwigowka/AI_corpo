@@ -57,7 +57,7 @@ Nie rozpoczynać równolegle wielu etapów. Najpierw zakończyć i zweryfikować
 - [x] Izolowany sandbox importujący kopię rejestrów Society, HR i stanowisk.
 - [x] Raporty zatrudnienia, struktur działów i wakatów dla firm.\n- [x] Raporty operacyjne pracowników i działów: przydziały, akceptacje, błędy, poprawki, terminowość i średni czas realizacji zadań.\n- [x] Rekomendacje przydziału zadań na podstawie zgodności działu, obciążenia i zaległości; wyłącznie zweryfikowani pracownicy, bez automatycznego przydziału.\n- [x] Profile kompetencji pracowników i wymagane kompetencje zadań; ranking uwzględnia wyłącznie zweryfikowane umiejętności, ich poziom i dopasowanie.
 - [x] Szkolenia pracowników w sandboxie: odtwarzalny cykl planowania, rozpoczęcia, zgłoszenia i niezależnej akceptacji; aktualizacja zweryfikowanego poziomu kompetencji dopiero po akceptacji, z GUI, CLI i testami replay.
-- [ ] Kryteria ścieżek kariery, ranking kandydatów do wolnych stanowisk i zatwierdzane propozycje awansów; zatwierdzenie nie modyfikuje HR bez osobnej procedury.
+- [x] Kryteria ścieżek kariery, ranking kandydatów do wolnych stanowisk i zatwierdzane propozycje awansów; akceptacja przekazuje wniosek do HR bez automatycznej zmiany zatrudnienia lub danych źródłowych. GUI, CLI, dziennik zdarzeń i testy replay.
 - [x] Cykl dnia firmy i kolejka zadań z walidacją statusów pracowników.
 - [x] Panel Symulator firm z widokami firm, zatrudnienia, zadań, projektów, zasobów i produktów.
 - [x] Projekty, kamienie milowe i zadania powiązane z etapami.
