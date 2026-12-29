@@ -247,4 +247,19 @@ python -m simulator --sandbox-step-hours 8
 python -m simulator --sandbox-arrive-freight-shipment SHIPMENT_ID
 ```
 
-Dostawy międzyfirmowe i zwroty nadal korzystają z wcześniejszego mechanizmu transportowego i nie są jeszcze automatycznie powiązane z przewoźnikami, pojazdami ani ETA.
+Dostawy i zwroty międzyfirmowe można również przypisywać przewoźnikom. Wysyłka przewoźnika jednocześnie zmienia status przesyłki handlowej i wydaje stan z magazynu dostawcy (lub kupującego przy zwrocie). Przyjazd przyjmuje towar do magazynu odbiorcy. Uszkodzone sztuki trafiają do kwarantanny, a utracone są wyłączane z ilości możliwej do sprzedaży. Nie można potwierdzić wysyłki ani odbioru ręcznie po przypisaniu przewoźnika, aby nie wykonać operacji dwa razy.
+
+CLI dla dostaw i zwrotów międzyfirmowych:
+```bash
+python -m simulator --sandbox-create-intercompany-freight TRADE_SHIPMENT_ID CARRIER_ID VEHICLE_ID ROUTE_ID
+python -m simulator --sandbox-dispatch-freight-shipment FREIGHT_SHIPMENT_ID
+python -m simulator --sandbox-step-hours 8
+python -m simulator --sandbox-arrive-freight-shipment FREIGHT_SHIPMENT_ID
+
+python -m simulator --sandbox-create-intercompany-return-freight RETURN_SHIPMENT_ID CARRIER_ID VEHICLE_ID ROUTE_ID
+python -m simulator --sandbox-dispatch-freight-shipment FREIGHT_SHIPMENT_ID
+python -m simulator --sandbox-step-hours 8
+python -m simulator --sandbox-arrive-freight-shipment FREIGHT_SHIPMENT_ID
+```
+
+W GUI przyciski **Przypisz przewóz** są dostępne w zakładkach **Handel międzyfirmowy** i **Zwroty międzyfirmowe**. Samo wysłanie, opóźnienie, incydent i przyjazd obsługuje wspólna zakładka **Transport**.
