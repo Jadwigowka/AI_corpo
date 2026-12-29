@@ -648,8 +648,7 @@ class EconomySimulator:
         if not hmac.compare_digest(actual, expected):
             raise EconomyError("Owner authorization failed.")
 
-    @staticmethod
-    def _owner_signature_message(event_type: str, payload: dict[str, Any]) -> bytes:
+    def _owner_signature_message(self, event_type: str, payload: dict[str, Any]) -> bytes:
         if not isinstance(event_type, str) or not isinstance(payload, dict):
             raise EconomyError("Owner signature requires an event type and payload object.")
         unsigned_payload = {
@@ -658,7 +657,11 @@ class EconomySimulator:
         }
         try:
             envelope = json.dumps(
-                {"event_type": event_type, "payload": unsigned_payload},
+                {
+                    "world_id": self.engine.world_id,
+                    "event_type": event_type,
+                    "payload": unsigned_payload,
+                },
                 ensure_ascii=False,
                 sort_keys=True,
                 separators=(",", ":"),
