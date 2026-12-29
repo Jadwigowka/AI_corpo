@@ -78,7 +78,7 @@ Nie rozpoczynać równolegle wielu etapów. Najpierw zakończyć i zweryfikować
 - [x] Atomowe przyjęcie ukończonej produkcji do wskazanego lub domyślnego magazynu.
 - [x] Integracja lokalnych stanów z wysyłką i odbiorem zamówień międzyfirmowych (rezerwacja FIFO u dostawcy, wydanie przy wysyłce, przyjęcie do magazynu kupującego).
 - [x] Integracja zwrotów międzyfirmowych z lokalnymi stanami magazynowymi: rezerwacja FIFO u kupującego, rozchód przy wysyłce i przyjęcie u dostawcy z kontrolą pojemności.
-- [ ] Przewoźnicy, pojazdy, trasy, czas transportu, opóźnienia i szkody.
+- [x] Backend sandboxowy przewoźników, pojazdów, tras, ETA, opóźnień, incydentów i reklamacji bez rozliczeń finansowych.\n- [ ] Integracja przewozów z fizycznymi przesunięciami magazynowymi i dostawami międzyfirmowymi oraz obsługa w GUI/CLI.
 - [ ] Osobna, bezpieczna implementacja gospodarki; bez uruchamiania SRT na tym etapie.
 
 Sandbox nie aktywuje istniejących korporacji, nie uruchamia agentów i nie wykonuje transakcji.
