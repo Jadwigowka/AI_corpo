@@ -3997,14 +3997,26 @@ class CompanySimulator:
                 except EconomyError as exc:
                     raise SimulationError(str(exc)) from exc
 
+        review_payload = {
+            "work_item_id": work_item_id,
+            "decision": decision,
+            "feedback": feedback.strip(),
+            "reviewer_id": reviewer_id,
+        }
+        if (
+            decision == "ACCEPTED"
+            and reward_contract is not None
+            and reward_contract["status"] != "CANCELLED"
+            and economy is not None
+        ):
+            review_payload["owner_signature"] = economy._sign_owner_payload(
+                "company.work_item_reviewed",
+                review_payload,
+                owner_secret or "",
+            )
         self.engine.record_domain_event(
             "company.work_item_reviewed",
-            {
-                "work_item_id": work_item_id,
-                "decision": decision,
-                "feedback": feedback.strip(),
-                "reviewer_id": reviewer_id,
-            },
+            review_payload,
         )
         reviewed = self._get_work_item(work_item_id)
         milestone_id = reviewed.get("milestone_id")
