@@ -31,7 +31,10 @@ def main() -> int:
     modes.add_argument("--sandbox-company-report", action="store_true", help="Show company, workforce and work-queue reports")
     modes.add_argument("--sandbox-run-days", type=int, metavar="DAYS", help="Run deterministic company-day cycles in the isolated sandbox")
     modes.add_argument("--sandbox-list-work-items", action="store_true", help="List sandbox work items")
-    modes.add_argument("--sandbox-suggest-work-item-assignees", metavar="WORK_ITEM_ID", help="Suggest verified employees based on department and workload")
+    modes.add_argument("--sandbox-suggest-work-item-assignees", metavar="WORK_ITEM_ID", help="Suggest verified employees based on skills, department and workload")
+    modes.add_argument("--sandbox-list-employee-skill-profiles", action="store_true", help="List sandbox employee skill profiles")
+    modes.add_argument("--sandbox-set-employee-skill-profile", nargs=3, metavar=("ORG_ID", "EMPLOYEE_ID", "SKILLS_JSON"), help="Set employee skills from a JSON array")
+    modes.add_argument("--sandbox-set-work-item-required-skills", nargs=2, metavar=("WORK_ITEM_ID", "SKILLS_JSON"), help="Set task skill requirements from a JSON array")
     modes.add_argument("--sandbox-create-work-item", nargs=2, metavar=("ORG_ID", "TITLE"), help="Create a work item for an organization")
     modes.add_argument("--sandbox-assign-work-item", nargs=2, metavar=("WORK_ITEM_ID", "AGENT_ID"), help="Assign a work item to an active employee")
     modes.add_argument("--sandbox-start-work-item", metavar="WORK_ITEM_ID", help="Start a work item as its verified assignee")
@@ -137,6 +140,9 @@ def main() -> int:
         or args.sandbox_run_days is not None
         or args.sandbox_list_work_items
         or args.sandbox_suggest_work_item_assignees is not None
+        or args.sandbox_list_employee_skill_profiles
+        or args.sandbox_set_employee_skill_profile is not None
+        or args.sandbox_set_work_item_required_skills is not None
         or args.sandbox_create_work_item is not None
         or args.sandbox_assign_work_item is not None
         or args.sandbox_start_work_item is not None
@@ -248,6 +254,18 @@ def main() -> int:
                 result = company.run_days(args.sandbox_run_days)
             elif args.sandbox_list_work_items:
                 result = {"work_items": company.list_work_items()}
+            elif args.sandbox_list_employee_skill_profiles:
+                result = {"employee_skill_profiles": company.list_employee_skill_profiles()}
+            elif args.sandbox_set_employee_skill_profile is not None:
+                organization_id, employee_id, skills_json = args.sandbox_set_employee_skill_profile
+                result = company.set_employee_skill_profile(
+                    organization_id, employee_id, json.loads(skills_json),
+                )
+            elif args.sandbox_set_work_item_required_skills is not None:
+                work_item_id, skills_json = args.sandbox_set_work_item_required_skills
+                result = company.set_work_item_required_skills(
+                    work_item_id, json.loads(skills_json),
+                )
             elif args.sandbox_suggest_work_item_assignees is not None:
                 result = {
                     "work_item_id": args.sandbox_suggest_work_item_assignees,
