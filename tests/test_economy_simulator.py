@@ -162,6 +162,67 @@ class EconomySimulatorTests(unittest.TestCase):
             "The feature was implemented and the test suite passed.",
         )
 
+
+    def _prepare_priced_market(self, buyer_funding_minor=1000):
+        self._seed_test_capital(10000)
+        self.economy.open_account(
+            "ACME-SELLER", "ORGANIZATION", "ACME-001", "OWNER"
+        )
+        self.economy.open_account(
+            "BUYER-001", "AGENT", "BUYER-001", "OWNER"
+        )
+        if buyer_funding_minor:
+            self.economy.transfer(
+                "RESERVE-001",
+                "BUYER-001",
+                buyer_funding_minor,
+                "OWNER",
+                "OP-FUND-BUYER-001",
+                "TEST-FUND-BUYER-001",
+                owner_secret=self.owner_secret,
+            )
+        self.engine.create_entity("org-ACME-001", "organization", {
+            "organization_id": "ACME-001",
+            "name": "Acme Market",
+            "type": "CORPORATION",
+            "status": "EXISTING",
+            "agents_enabled": "true",
+            "financial_operations_enabled": "false",
+        }, status="EXISTING")
+        company = CompanySimulator(self.engine)
+        product = company.create_product(
+            "ACME-001",
+            "SRT Widget",
+            "PHYSICAL_PRODUCT",
+            "A physical product sold for SRT.",
+        )
+        product_id = product["product_id"]
+        company.change_product_status(product_id, "PLANNING")
+        company.change_product_status(product_id, "DEVELOPMENT")
+        company.change_product_status(product_id, "PROTOTYPE")
+        resource = company.create_resource(
+            "ACME-001", "Widget material", "MATERIAL", "pcs", quantity=4
+        )
+        company.set_product_recipe(product_id, [
+            {"resource_id": resource["resource_id"], "quantity_per_unit": 1},
+        ])
+        production = company.create_production_order(product_id, 4)
+        company.start_production_order(production["production_order_id"])
+        company.complete_production_order(production["production_order_id"])
+        company.change_product_status(
+            product_id,
+            "AVAILABLE",
+            release_note="The product is ready for SRT customer sales.",
+        )
+        price = self.economy.set_product_price(
+            product_id,
+            "ACME-SELLER",
+            250,
+            "PRICE-APPROVAL-001",
+            self.owner_secret,
+        )
+        return company, product_id, price
+
     def test_account_creation_is_sandbox_only_and_starts_at_zero(self):
         created = self.economy.open_account(
             "AGENT-001-SRT", "AGENT", "AGENT-001", "OWNER"
@@ -999,6 +1060,187 @@ class EconomySimulatorTests(unittest.TestCase):
                 "feedback": "",
                 "reviewer_id": "OWNER",
             },
+        )
+        with self.assertRaisesRegex(EconomyError, "missing or invalid local owner HMAC signature"):
+            EconomySimulator(self.engine)
+
+
+    def test_priced_customer_order_freezes_price_and_settles_with_atomic_delivery(self):
+        company, product_id, price = self._prepare_priced_market(1000)
+        order = company.create_customer_order(
+            "ACME-001",
+            product_id,
+            2,
+            "Buyer One",
+            buyer_account_id="BUYER-001",
+        )
+        self.assertEqual(order["unit_price_minor"], 250)
+        self.assertEqual(order["total_price_minor"], 500)
+        self.assertEqual(order["currency"], "SRT")
+        self.assertEqual(order["seller_account_id"], "ACME-SELLER")
+
+        self.economy.set_product_price(
+            product_id,
+            "ACME-SELLER",
+            400,
+            "PRICE-APPROVAL-002",
+            self.owner_secret,
+        )
+        frozen = company._get_customer_order(order["order_id"])
+        self.assertEqual(frozen["unit_price_minor"], 250)
+        self.assertEqual(frozen["total_price_minor"], 500)
+
+        company.accept_customer_order(order["order_id"])
+        before = self.economy.report()
+        before_balances = {
+            item["account_id"]: item["balance_minor"] for item in before["accounts"]
+        }
+        with self.assertRaisesRegex(SimulationError, "Owner authorization secret is required"):
+            company.deliver_customer_order(order["order_id"])
+        self.assertEqual(company._get_customer_order(order["order_id"])["status"], "ACCEPTED")
+        self.assertEqual(
+            {item["account_id"]: item["balance_minor"] for item in self.economy.report()["accounts"]},
+            before_balances,
+        )
+
+        delivered = company.deliver_customer_order(
+            order["order_id"],
+            delivery_note="Shipment handed to buyer.",
+            owner_secret=self.owner_secret,
+        )
+        self.assertEqual(delivered["status"], "DELIVERED")
+        self.assertEqual(delivered["settlement"]["total_price_minor"], 500)
+        report = self.economy.report()
+        balances = {item["account_id"]: item["balance_minor"] for item in report["accounts"]}
+        self.assertEqual(balances["BUYER-001"], 500)
+        self.assertEqual(balances["ACME-SELLER"], 500)
+        self.assertEqual(report["market_sales_count"], 1)
+        self.assertEqual(report["market_sales_total_minor"], 500)
+        self.assertEqual(report["transactions"][-1]["transaction_type"], "INTERNAL_TRANSFER")
+        self.assertEqual(report["transactions"][-1]["reference"], order["order_id"])
+        product = company._get_product(product_id)
+        self.assertEqual(product["stock_quantity"], 2)
+        self.assertEqual(product["stock_reserved"], 0)
+
+        replayed = SimulationEngine(self.root, self.database, sandbox=True)
+        replay_company = CompanySimulator(replayed)
+        replay_economy = EconomySimulator(replayed)
+        self.assertEqual(
+            replay_company._get_customer_order(order["order_id"])["status"],
+            "DELIVERED",
+        )
+        replay_report = replay_economy.report()
+        replay_balances = {
+            item["account_id"]: item["balance_minor"] for item in replay_report["accounts"]
+        }
+        self.assertEqual(replay_balances, balances)
+        self.assertEqual(replay_report["market_sales_count"], 1)
+        self.assertTrue(replayed.audit()["ok"])
+
+    def test_priced_order_with_insufficient_buyer_funds_does_not_deliver_or_charge(self):
+        company, product_id, price = self._prepare_priced_market(100)
+        order = company.create_customer_order(
+            "ACME-001",
+            product_id,
+            1,
+            "Buyer One",
+            buyer_account_id="BUYER-001",
+        )
+        company.accept_customer_order(order["order_id"])
+        before_sequence = self.engine.state["sequence"]
+        with self.assertRaisesRegex(SimulationError, "Customer lacks available SRT funds"):
+            company.deliver_customer_order(
+                order["order_id"],
+                owner_secret=self.owner_secret,
+            )
+        self.assertEqual(self.engine.state["sequence"], before_sequence)
+        self.assertEqual(company._get_customer_order(order["order_id"])["status"], "ACCEPTED")
+        report = self.economy.report()
+        balances = {item["account_id"]: item["balance_minor"] for item in report["accounts"]}
+        self.assertEqual(balances["BUYER-001"], 100)
+        self.assertEqual(balances["ACME-SELLER"], 0)
+        self.assertEqual(report["market_sales_count"], 0)
+        product = company._get_product(product_id)
+        self.assertEqual(product["stock_quantity"], 4)
+        self.assertEqual(product["stock_reserved"], 1)
+
+    def test_priced_order_cancellation_releases_stock_without_creating_sale(self):
+        company, product_id, price = self._prepare_priced_market(1000)
+        order = company.create_customer_order(
+            "ACME-001",
+            product_id,
+            2,
+            "Buyer One",
+            buyer_account_id="BUYER-001",
+        )
+        company.accept_customer_order(order["order_id"])
+        company.cancel_customer_order(
+            order["order_id"],
+            "Buyer cancelled the priced order.",
+        )
+        report = self.economy.report()
+        self.assertEqual(report["market_sales_count"], 0)
+        product = company._get_product(product_id)
+        self.assertEqual(product["stock_quantity"], 4)
+        self.assertEqual(product["stock_reserved"], 0)
+        self.assertEqual(company._get_customer_order(order["order_id"])["status"], "CANCELLED")
+
+    def test_unsigned_sale_settlement_event_is_rejected(self):
+        company, product_id, price = self._prepare_priced_market(1000)
+        order = company.create_customer_order(
+            "ACME-001",
+            product_id,
+            1,
+            "Buyer One",
+            buyer_account_id="BUYER-001",
+        )
+        company.accept_customer_order(order["order_id"])
+        forged = {
+            "settlement": {
+                "order_id": order["order_id"],
+                "product_id": product_id,
+                "organization_id": "ACME-001",
+                "buyer_account_id": "BUYER-001",
+                "buyer_owner_type": "AGENT",
+                "buyer_owner_id": "BUYER-001",
+                "seller_account_id": "ACME-SELLER",
+                "quantity": 1,
+                "unit_price_minor": 250,
+                "total_price_minor": 250,
+                "currency": "SRT",
+            },
+            "transaction": {
+                "transaction_id": "TXN-FORGED-SALE-001",
+                "operation_id": "SALE-FORGED-SALE-001",
+                "actor_id": "OWNER",
+                "timestamp": "2026-01-01T00:00:00.000001Z",
+                "transaction_type": "INTERNAL_TRANSFER",
+                "status": "POSTED",
+                "reference": order["order_id"],
+                "description": f"Customer sale settlement for {order['order_id']}",
+                "reverses_transaction_id": "",
+            },
+            "entries": [
+                {
+                    "entry_id": "ENT-FORGED-SALE-001",
+                    "transaction_id": "TXN-FORGED-SALE-001",
+                    "account_id": "BUYER-001",
+                    "side": "CREDIT",
+                    "amount_minor": "250",
+                },
+                {
+                    "entry_id": "ENT-FORGED-SALE-002",
+                    "transaction_id": "TXN-FORGED-SALE-001",
+                    "account_id": "ACME-SELLER",
+                    "side": "DEBIT",
+                    "amount_minor": "250",
+                },
+            ],
+        }
+        self.engine.record_domain_event(
+            "company.customer_order_settled",
+            forged,
+            occurred_at="2026-01-01T00:00:00.000001Z",
         )
         with self.assertRaisesRegex(EconomyError, "missing or invalid local owner HMAC signature"):
             EconomySimulator(self.engine)
