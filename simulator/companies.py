@@ -93,7 +93,10 @@ class CompanySimulator:
                         order["accepted_at"] = event["occurred_at"]
                         if product is not None:
                             product["stock_reserved"] = product.get("stock_reserved", 0) + order["quantity"]
-                    elif event_type == "company.customer_order_delivered":
+                    elif event_type in {
+                        "company.customer_order_delivered",
+                        "company.intercompany.shipment_delivered",
+                    }:
                         order["status"] = "DELIVERED"
                         order["delivered_at"] = event["occurred_at"]
                         if product is not None:
