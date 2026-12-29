@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import math
 import uuid
 from copy import deepcopy
 from datetime import timedelta
@@ -135,9 +136,9 @@ class TransportSimulator:
         carrier = self._state()["carriers"].get(carrier_id)
         if carrier is None or carrier["status"] != "ACTIVE":
             raise SimulationError("An active carrier is required.")
-        if not isinstance(distance_km, (int, float)) or isinstance(distance_km, bool) or distance_km <= 0:
+        if not isinstance(distance_km, (int, float)) or isinstance(distance_km, bool) or not math.isfinite(distance_km) or distance_km <= 0:
             raise SimulationError("Route distance must be a positive number.")
-        if not isinstance(estimated_hours, (int, float)) or isinstance(estimated_hours, bool) or estimated_hours <= 0:
+        if not isinstance(estimated_hours, (int, float)) or isinstance(estimated_hours, bool) or not math.isfinite(estimated_hours) or estimated_hours <= 0:
             raise SimulationError("Estimated travel time must be a positive number of hours.")
         origin = self._required_text(origin, "Route origin", 2, 200)
         destination = self._required_text(destination, "Route destination", 2, 200)
@@ -179,7 +180,7 @@ class TransportSimulator:
             raise SimulationError("Cargo exceeds vehicle capacity.")
         if not isinstance(reference_type, str) or not reference_type.strip():
             raise SimulationError("Reference type must be a non-empty string.")
-        if reference_id and not isinstance(reference_id, str):
+        if not isinstance(reference_id, str):
             raise SimulationError("Reference ID must be text.")
         item = {
             "shipment_id": f"freight-{uuid.uuid4().hex[:16]}",
@@ -224,7 +225,7 @@ class TransportSimulator:
         item = self._shipment(shipment_id)
         if item["status"] != "IN_TRANSIT":
             raise SimulationError("Only in-transit shipments can be delayed.")
-        if not isinstance(additional_hours, (int, float)) or isinstance(additional_hours, bool) or additional_hours <= 0:
+        if not isinstance(additional_hours, (int, float)) or isinstance(additional_hours, bool) or not math.isfinite(additional_hours) or additional_hours <= 0:
             raise SimulationError("Additional delay must be a positive number of hours.")
         note = self._required_text(note, "Delay reason", 4, 1000)
         eta = parse_datetime(item["estimated_arrival"]) + timedelta(hours=additional_hours)
