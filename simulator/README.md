@@ -117,6 +117,7 @@ python -m simulator --sandbox-payroll-set-salary AI-CORPO-000 GPT-6-CEO-001 1250
 python -m simulator --sandbox-payroll-set-salary AI-CORPO-000 GPT-6-HR-001 90000 2026-12 OWNER-SALARY-APPROVAL-002
 python -m simulator --sandbox-payroll-set-tax-policy PAYROLL-TAX-2026 AI-CORPO-000 1200 2026-12 GOVERNMENT-TAX-ACCOUNT TAX-LAW-2026 OWNER-TAX-APPROVAL-001
 python -m simulator --sandbox-payroll-preview AI-CORPO-000 2026-12 EMPLOYER-PAYROLL
+python -m simulator --sandbox-payroll-reverse-withholding TXN-00000042 "Correct an erroneous withholding"
 python -m simulator --sandbox-payroll-run AI-CORPO-000 2026-12 EMPLOYER-PAYROLL
 python -m simulator --sandbox-payroll-report
 ```
