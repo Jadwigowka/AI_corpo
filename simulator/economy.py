@@ -27,6 +27,17 @@ from .store import utc_iso
 _IDENTIFIER = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{2,127}$")
 _ALLOWED_OWNER_TYPES = {"AGENT", "ORGANIZATION", "GOVERNMENT", "BANK", "SYSTEM"}
 CIRCULATION_ACCOUNT_ID = "SRT-CIRCULATION"
+_PUBLIC_EXPENDITURE_CATEGORIES = {
+    "PROCUREMENT",
+    "INFRASTRUCTURE",
+    "EDUCATION",
+    "HEALTH",
+    "TRANSPORT",
+    "ADMINISTRATION",
+    "WELFARE",
+    "MAINTENANCE",
+    "OTHER",
+}
 
 
 def _require_text(value: str, label: str) -> str:
@@ -75,6 +86,11 @@ def _sale_operation_id(order_id: str) -> str:
 def _tax_operation_id(policy_id: str, sale_event_id: str) -> str:
     digest = hashlib.sha256(f"{policy_id}:{sale_event_id}".encode("utf-8")).hexdigest()[:32]
     return f"TAX-{digest}"
+
+
+def _public_expenditure_operation_id(contract_id: str) -> str:
+    digest = hashlib.sha256(contract_id.encode("utf-8")).hexdigest()[:32]
+    return f"PUBEXP-{digest}"
 
 
 def _sales_tax_amount_minor(tax_base_minor: int, rate_bps: int) -> int:
@@ -181,6 +197,7 @@ class EconomySimulator:
         market_sales: list[dict[str, Any]] = []
         sales_tax_policies: dict[str, dict[str, Any]] = {}
         sales_tax_collections: dict[str, dict[str, Any]] = {}
+        public_expenditure_contracts: dict[str, dict[str, Any]] = {}
 
         for event_sequence, event in enumerate(self.engine.state["domain_events"], start=1):
             event_type = event["event_type"]
@@ -554,6 +571,134 @@ class EconomySimulator:
                     "collected_at": event["occurred_at"],
                 }
 
+            elif event_type == "economy.public_expenditure_contract_approved":
+                self._verify_owner_payload_signature(event_type, payload)
+                contract = payload.get("contract")
+                if not isinstance(contract, dict):
+                    raise EconomyError("Stored public expenditure contract is invalid.")
+                contract_id = _require_identifier(contract.get("contract_id"), "contract_id")
+                if contract_id in public_expenditure_contracts:
+                    raise EconomyError(f"Duplicate public expenditure contract: {contract_id}")
+                category = str(contract.get("category", "")).strip().upper()
+                if category not in _PUBLIC_EXPENDITURE_CATEGORIES:
+                    raise EconomyError("Unsupported public expenditure category.")
+                if contract.get("approved_by") != "OWNER":
+                    raise EconomyError("Public expenditure contracts require owner approval.")
+                public_expenditure_contracts[contract_id] = {
+                    "contract_id": contract_id,
+                    "budget_account_id": _require_identifier(
+                        contract.get("budget_account_id"), "budget_account_id"
+                    ),
+                    "payee_account_id": _require_identifier(
+                        contract.get("payee_account_id"), "payee_account_id"
+                    ),
+                    "amount_minor": _require_amount(contract.get("amount_minor")),
+                    "category": category,
+                    "purpose": _require_text(contract.get("purpose"), "purpose"),
+                    "deliverable": _require_text(contract.get("deliverable"), "deliverable"),
+                    "approval_reference": _require_text(
+                        contract.get("approval_reference"), "approval_reference"
+                    ),
+                    "approved_by": "OWNER",
+                    "approval_event_id": event["event_id"],
+                    "approved_at": event["occurred_at"],
+                    "status": "APPROVED",
+                    "transaction_id": "",
+                    "paid_at": "",
+                    "acceptance_reference": "",
+                }
+
+            elif event_type == "economy.public_expenditure_contract_cancelled":
+                self._verify_owner_payload_signature(event_type, payload)
+                contract_id = _require_identifier(payload.get("contract_id"), "contract_id")
+                contract = public_expenditure_contracts.get(contract_id)
+                if contract is None:
+                    raise EconomyError("Public expenditure cancellation references an unknown contract.")
+                if contract["status"] == "PAID":
+                    raise EconomyError("A paid public expenditure contract cannot be cancelled.")
+                if contract["status"] == "CANCELLED":
+                    raise EconomyError("A public expenditure contract cannot be cancelled twice.")
+                if payload.get("approval_event_id") != contract["approval_event_id"]:
+                    raise EconomyError("Public expenditure cancellation references the wrong approval event.")
+                if payload.get("cancelled_by") != "OWNER":
+                    raise EconomyError("Only OWNER may cancel a public expenditure contract.")
+                contract["status"] = "CANCELLED"
+                contract["cancelled_at"] = event["occurred_at"]
+                contract["cancellation_reason"] = _require_text(
+                    payload.get("reason"), "cancellation reason"
+                )
+
+            elif event_type == "economy.public_expenditure_paid":
+                self._verify_owner_payload_signature(event_type, payload)
+                contract_id = _require_identifier(payload.get("contract_id"), "contract_id")
+                contract = public_expenditure_contracts.get(contract_id)
+                if contract is None or contract["status"] != "APPROVED":
+                    raise EconomyError("Only an approved unpaid public expenditure can be paid.")
+                if payload.get("approval_event_id") != contract["approval_event_id"]:
+                    raise EconomyError("Public expenditure payment references the wrong contract approval.")
+                if payload.get("paid_by") != "OWNER":
+                    raise EconomyError("Public expenditure payment requires owner authorization.")
+                acceptance_reference = _require_text(
+                    payload.get("acceptance_reference"), "acceptance_reference"
+                )
+                transaction = payload.get("transaction")
+                posted_entries = payload.get("entries")
+                if not isinstance(transaction, dict) or not isinstance(posted_entries, list):
+                    raise EconomyError("Public expenditure payment has an invalid journal payload.")
+                amount = contract["amount_minor"]
+                expected_entries = sorted([
+                    (contract["payee_account_id"], "DEBIT", str(amount)),
+                    (contract["budget_account_id"], "CREDIT", str(amount)),
+                ])
+                actual_entries = []
+                for entry in posted_entries:
+                    if not isinstance(entry, dict):
+                        raise EconomyError("Public expenditure journal entry is invalid.")
+                    actual_entries.append((
+                        str(entry.get("account_id", "")),
+                        str(entry.get("side", "")),
+                        str(entry.get("amount_minor", "")),
+                    ))
+                mismatches = []
+                if transaction.get("transaction_type") != "PUBLIC_EXPENDITURE":
+                    mismatches.append("transaction_type")
+                if transaction.get("status") != "POSTED":
+                    mismatches.append("status")
+                if transaction.get("actor_id") != "OWNER":
+                    mismatches.append("actor_id")
+                if transaction.get("operation_id") != _public_expenditure_operation_id(contract_id):
+                    mismatches.append("operation_id")
+                if transaction.get("reference") != contract_id:
+                    mismatches.append("reference")
+                if transaction.get("description") != f"Public expenditure {contract_id}: {contract['purpose']}":
+                    mismatches.append("description")
+                if transaction.get("timestamp") != event["occurred_at"]:
+                    mismatches.append("timestamp")
+                if transaction.get("reverses_transaction_id"):
+                    mismatches.append("reverses_transaction_id")
+                if len(posted_entries) != 2:
+                    mismatches.append("entry_count")
+                if sorted(actual_entries) != expected_entries:
+                    mismatches.append("journal_entries")
+                if mismatches:
+                    raise EconomyError(
+                        "Public expenditure payment does not match its approved contract: "
+                        + ", ".join(mismatches)
+                    )
+                transactions.append({
+                    field: str(transaction.get(field, ""))
+                    for field in TRANSACTION_FIELDS
+                })
+                for entry in posted_entries:
+                    entries.append({
+                        field: str(entry.get(field, ""))
+                        for field in JOURNAL_FIELDS
+                    })
+                contract["status"] = "PAID"
+                contract["transaction_id"] = transaction["transaction_id"]
+                contract["paid_at"] = event["occurred_at"]
+                contract["acceptance_reference"] = acceptance_reference
+
             elif event_type == "economy.transaction_posted":
                 self._verify_owner_payload_signature(event_type, payload)
                 transaction = payload.get("transaction")
@@ -864,6 +1009,27 @@ class EconomySimulator:
                 or circulation["normal_side"] != "CREDIT"
             ):
                 raise EconomyError("Executed issuance requires the canonical circulation liability account.")
+        for contract_id, contract in public_expenditure_contracts.items():
+            budget = account_index.get(contract["budget_account_id"])
+            payee = account_index.get(contract["payee_account_id"])
+            if budget is None or (
+                budget["owner_type"] != "GOVERNMENT"
+                or budget["account_type"] != "ASSET"
+                or budget["currency"] != "SRT"
+                or budget["status"] != "ACTIVE"
+            ):
+                raise EconomyError(
+                    f"Public expenditure contract {contract_id} requires an ACTIVE GOVERNMENT SRT asset budget account."
+                )
+            if payee is None or (
+                payee["owner_type"] not in {"AGENT", "ORGANIZATION"}
+                or payee["account_type"] != "ASSET"
+                or payee["currency"] != "SRT"
+                or payee["status"] != "ACTIVE"
+            ):
+                raise EconomyError(
+                    f"Public expenditure contract {contract_id} requires an ACTIVE AGENT or ORGANIZATION SRT asset payee account."
+                )
         for policy_id, policy in sales_tax_policies.items():
             tax_account = account_index.get(policy["government_account_id"])
             if tax_account is None or (
@@ -946,20 +1112,35 @@ class EconomySimulator:
         self._development_reward_contracts = reward_contracts
         self._development_reward_waiting = reward_waiting
         self._development_reward_paid = reward_paid
+        development_reserved: dict[str, int] = {}
+        public_expenditure_reserved: dict[str, int] = {}
         reserved_by_budget: dict[str, int] = {}
         for contract in reward_contracts.values():
             if contract["status"] not in {"PAID", "CANCELLED"}:
                 budget_id = contract["budget_account_id"]
-                reserved_by_budget[budget_id] = (
-                    reserved_by_budget.get(budget_id, 0) + contract["amount_minor"]
+                development_reserved[budget_id] = (
+                    development_reserved.get(budget_id, 0) + contract["amount_minor"]
                 )
-        self._development_reward_reserved = reserved_by_budget
+        for contract in public_expenditure_contracts.values():
+            if contract["status"] == "APPROVED":
+                budget_id = contract["budget_account_id"]
+                public_expenditure_reserved[budget_id] = (
+                    public_expenditure_reserved.get(budget_id, 0) + contract["amount_minor"]
+                )
+        for budget_id, amount in development_reserved.items():
+            reserved_by_budget[budget_id] = reserved_by_budget.get(budget_id, 0) + amount
+        for budget_id, amount in public_expenditure_reserved.items():
+            reserved_by_budget[budget_id] = reserved_by_budget.get(budget_id, 0) + amount
+        self._development_reward_reserved = development_reserved
+        self._public_expenditure_reserved = public_expenditure_reserved
+        self._reserved_funds_by_account = reserved_by_budget
         self._product_prices = product_prices
         self._customer_orders = customer_orders
         self._settled_customer_orders = settled_customer_orders
         self._market_sales = market_sales
         self._sales_tax_policies = sales_tax_policies
         self._sales_tax_collections = sales_tax_collections
+        self._public_expenditure_contracts = public_expenditure_contracts
         assessments = []
         for sale in market_sales:
             policy = _sales_tax_policy_for_sale(sales_tax_policies, sale)
