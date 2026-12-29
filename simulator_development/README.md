@@ -31,7 +31,7 @@ Not allowed: Agent Manager, HR/Society registries, personal memories, project po
 
 ## Compensation for accepted features
 
-See [`REWARD_POLICY.md`](REWARD_POLICY.md). An agent's feature earns the reward amount agreed before work begins only after the owner formally accepts the completed functionality. The payment must come from an existing funded SRT development budget and is recorded as `DEVELOPMENT_REWARD`; no acceptance event can mint currency. The reward system is documented only and is not active while finance remains disabled.
+See [`REWARD_POLICY.md`](REWARD_POLICY.md). An agent's feature earns the reward amount agreed before work begins only after the owner formally accepts the completed functionality. The sandbox implements owner-approved reward contracts, budget reservations and `DEVELOPMENT_REWARD` double-entry payouts after explicit owner acceptance. Insufficient funds leave the reward in `ACCEPTED_AWAITING_FUNDS`; accepted rewards cannot be cancelled, and unpaid contracts can be cancelled to release reservations. The workflow is not connected to official-world finances, and no official payment has been made.
 
 ## API cost estimate
 
