@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from .communication import AgentMailbox, CommunicationService
+from .communication import AgentMailbox, CommunicationError, CommunicationService
 from .registry import AuditReport
 from .shared_memory_service import SharedMemoryService
 
@@ -60,6 +60,19 @@ class AgentRuntimeGateway:
             raise RuntimeGateError("Communication is disabled.")
         return AgentMailbox(self.communication, authenticated_agent_id)
 
+    def mark_inbox_read(
+        self,
+        authenticated_agent_id: str,
+        message_ids: list[str],
+    ) -> list[dict[str, Any]]:
+        mailbox = self.mailbox_for(authenticated_agent_id)
+        if not isinstance(message_ids, list):
+            raise RuntimeGateError("message_ids must be a list.")
+        try:
+            return [mailbox.read(message_id) for message_id in message_ids]
+        except CommunicationError as exc:
+            raise RuntimeGateError(str(exc)) from exc
+
     def _read_personal_context(self, agent_id: str) -> tuple[dict[str, Any], dict[str, str]]:
         memory_path = (self.root / "personal_memory" / agent_id).resolve()
         if self.root not in memory_path.parents:
@@ -92,7 +105,7 @@ class AgentRuntimeGateway:
         profile, memory = self._read_personal_context(authenticated_agent_id)
         inbox: tuple[dict[str, Any], ...] = ()
         if self.communication.enabled:
-            inbox = tuple(self.communication.inbox(authenticated_agent_id))
+            inbox = tuple(self.mailbox_for(authenticated_agent_id).inbox())
         return AgentContext(
             agent_id=authenticated_agent_id,
             profile=profile,

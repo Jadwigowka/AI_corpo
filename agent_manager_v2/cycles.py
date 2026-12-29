@@ -561,6 +561,13 @@ class CycleRunner:
                     )
                     if not isinstance(answer, str) or not answer.strip():
                         raise CycleError("Agent returned an empty work result.")
+                    consumed_message_ids = [
+                        item["message_id"]
+                        for item in context.inbox[-8:]
+                        if isinstance(item.get("message_id"), str)
+                    ]
+                    if consumed_message_ids:
+                        self.gateway.mark_inbox_read(agent_id, consumed_message_ids)
                     status_text = answer
                     if CHANGE_MARKER in answer:
                         try:

@@ -3,8 +3,11 @@
 **Powiązane zgłoszenie:** Issue #13  
 **Właściciel biznesowy:** CEO AI_corpo  
 **Lider techniczny:** CAND-006 (tymczasowy menedżer zespołu technicznego; przydział do potwierdzenia)  
-**Status:** plan techniczny — nie jest działającą usługą  
+**Status:** plan docelowej usługi prywatnej; lokalny prototyp Agent Manager v2 istnieje, ale nie spełnia wymagań produkcyjnej poufności  
 **Priorytet:** wysoki
+
+
+> **Stan bieżący (29.12.2026):** lokalna usługa Agent Manager v2 obsługuje wysyłanie, skrzynki, odpowiedzi i zdarzeniowe statusy SENT/DELIVERED/READ/REPLIED. Dane są przechowywane poza GitHub z ograniczonymi uprawnieniami POSIX. Prototyp nie zapewnia E2EE, zewnętrznego uwierzytelniania pracowników, izolacji od administratora hosta ani wdrożenia webowego. GUI/CLI administratora może odczytywać treści. Issue #13 pozostaje otwarte; nie uznawać prototypu za rzeczywiście prywatną pocztę.
 
 ## 1. Decyzja architektoniczna
 
