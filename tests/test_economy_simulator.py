@@ -2570,6 +2570,15 @@ class EconomySimulatorTests(unittest.TestCase):
             "DEPOSIT-OVERDRAW-001",
             self.owner_secret,
         )
+        self.economy.transfer(
+            "DEPOSIT-BANK-CASH",
+            "RESERVE-001",
+            250,
+            "OWNER",
+            "OP-DRAIN-BANK-DEPOSIT-CASH-001",
+            "TEST-DRAIN-BANK-CASH-BEFORE-WITHDRAWAL",
+            owner_secret=self.owner_secret,
+        )
         before_sequence = self.engine.state["sequence"]
         with self.assertRaisesRegex(EconomyError, "exceeds the customer's deposit balance"):
             self.economy.withdraw_from_bank(
