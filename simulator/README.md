@@ -235,4 +235,16 @@ python -m simulator --sandbox-create-transport-claim SHIPMENT_ID "Reklamacja usz
 python -m simulator --sandbox-decide-transport-claim CLAIM_ID ACCEPTED --reason "Dokumentacja potwierdza incydent"
 ```
 
-**Zakres obecnej wersji:** backend i podstawowe operacje CLI są dostępne. Backend transportowy jest osobnym rejestrem przewozów. Powiązanie przesyłki z `WAREHOUSE_TRANSFER` lub zamówieniem zapisuje referencję, ale jeszcze nie steruje automatycznie rozchodem i przyjęciem stanów magazynowych. Integracja z istniejącymi przesunięciami i dostawami oraz GUI pozostaje kolejnym krokiem.
+**Zakres obecnej wersji:** transport jest zintegrowany z wewnętrznymi przesunięciami magazynowymi. Przydzielenie przesyłki zapisuje powiązanie z transferem. Wysyłka przewoźnika i wydanie towaru są jednym zdarzeniem; przyjazd i przyjęcie są drugim zdarzeniem. Nie można równolegle wysłać ani przyjąć tego samego transferu ręcznie, ponieważ prowadziłoby to do podwójnego rozchodu lub przyjęcia. Przy dostawie uszkodzone sztuki trafiają do stanu kwarantanny i nie są dostępne do rezerwacji; utracone sztuki są wyłączane z globalnego stanu produktu. Pojemność magazynu docelowego obejmuje także kwarantannę.
+
+W GUI dostępna jest zakładka **Transport**, która pozwala rejestrować przewoźników, pojazdy i trasy, przypisywać pojazd do wybranego przesunięcia, wysyłać przesyłki, rejestrować opóźnienia i incydenty, potwierdzać przyjazd oraz obsługiwać reklamacje.
+
+CLI dla transportu przesunięcia:
+```bash
+python -m simulator --sandbox-create-transfer-freight TRANSFER_ID CARRIER_ID VEHICLE_ID ROUTE_ID
+python -m simulator --sandbox-dispatch-freight-shipment SHIPMENT_ID
+python -m simulator --sandbox-step-hours 8
+python -m simulator --sandbox-arrive-freight-shipment SHIPMENT_ID
+```
+
+Dostawy międzyfirmowe i zwroty nadal korzystają z wcześniejszego mechanizmu transportowego i nie są jeszcze automatycznie powiązane z przewoźnikami, pojazdami ani ETA.
