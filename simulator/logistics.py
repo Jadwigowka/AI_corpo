@@ -49,6 +49,17 @@ class LogisticsSimulator:
             elif kind == "company.logistics.transfer_created":
                 item = deepcopy(payload["transfer"])
                 transfers[item["transfer_id"]] = item
+            elif kind == "company.transport.shipment_created":
+                shipment = payload.get("shipment", {})
+                if shipment.get("reference_type") == "WAREHOUSE_TRANSFER":
+                    transfer = transfers.get(shipment.get("reference_id"))
+                    if transfer is not None and transfer.get("status") == "PREPARING":
+                        transfer["transport_shipment_id"] = shipment.get("shipment_id", "")
+            elif kind == "company.transport.shipment_cancelled":
+                shipment_id = payload.get("shipment_id")
+                for transfer in transfers.values():
+                    if transfer.get("transport_shipment_id") == shipment_id and transfer.get("status") == "PREPARING":
+                        transfer.pop("transport_shipment_id", None)
             elif kind in {"company.logistics.transfer_dispatched", "company.transport.warehouse_transfer_dispatched"}:
                 item = transfers.get(payload["transfer_id"])
                 if item:
@@ -78,7 +89,7 @@ class LogisticsSimulator:
                     item["status"] = "RECEIVED_WITH_ISSUE" if damaged or lost else "RECEIVED"
                     item["updated_at"] = event["occurred_at"]
                     item.setdefault("history", []).append({
-                        "status": "RECEIVED", "at": event["occurred_at"],
+                        "status": item["status"], "at": event["occurred_at"],
                         "actor_id": payload.get("actor_id", "OWNER"),
                         "note": payload.get("note", ""),
                     })
@@ -484,6 +495,8 @@ class LogisticsSimulator:
         item = self._transfer(transfer_id)
         if item["status"] != "PREPARING":
             raise SimulationError("Only prepared transfers can be dispatched.")
+        if item.get("transport_shipment_id"):
+            raise SimulationError("This transfer is assigned to freight; dispatch it through the transport shipment.")
         self.engine.record_domain_event("company.logistics.transfer_dispatched", {
             "transfer_id": transfer_id, "actor_id": actor_id, "note": note.strip(),
         })
@@ -493,6 +506,8 @@ class LogisticsSimulator:
         item = self._transfer(transfer_id)
         if item["status"] != "IN_TRANSIT":
             raise SimulationError("Only in-transit transfers can be received.")
+        if item.get("transport_shipment_id"):
+            raise SimulationError("This transfer is assigned to freight; receive it through the transport shipment.")
         self.engine.record_domain_event("company.logistics.transfer_received", {
             "transfer_id": transfer_id, "actor_id": actor_id, "note": note.strip(),
         })
