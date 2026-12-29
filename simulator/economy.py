@@ -1368,21 +1368,21 @@ class EconomySimulator:
                 posted_entries = payload.get("entries")
                 if not isinstance(transaction, dict) or not isinstance(posted_entries, list):
                     raise EconomyError("Stored transaction event has an invalid payload.")
-                if transaction.get("transaction_type") not in {"INTERNAL_TRANSFER", "PAYROLL"}:
+                if transaction.get("transaction_type") not in {"INTERNAL_TRANSFER", "PAYROLL", "PAYROLL_WITHHOLDING"}:
                     raise EconomyError("Unsupported transaction type for a normal economy posting.")
                 if (
                     transaction.get("status") != "POSTED"
                     or transaction.get("reverses_transaction_id")
                 ):
                     raise EconomyError("Stored economy transaction metadata is invalid.")
-                if transaction.get("transaction_type") == "PAYROLL":
+                if transaction.get("transaction_type") in {"PAYROLL", "PAYROLL_WITHHOLDING"}:
                     if (
                         transaction.get("actor_id") != "OWNER"
                         or transaction.get("timestamp") != event["occurred_at"]
                     ):
                         raise EconomyError("PAYROLL transactions require OWNER authorization and a matching posting timestamp.")
                     if len(posted_entries) != 2:
-                        raise EconomyError("A payroll payment must contain exactly two journal entries.")
+                        raise EconomyError("Payroll and payroll-withholding transfers must contain exactly two journal entries.")
                     payroll_rows = []
                     for entry in posted_entries:
                         if not isinstance(entry, dict):
@@ -1409,15 +1409,19 @@ class EconomySimulator:
                         ))
                     credits = [item for item in payroll_rows if item[1] == "CREDIT"]
                     debits = [item for item in payroll_rows if item[1] == "DEBIT"]
+                    transaction_type = transaction["transaction_type"]
+                    expected_destination_owner = (
+                        "AGENT" if transaction_type == "PAYROLL" else "GOVERNMENT"
+                    )
                     if (
                         len(credits) != 1
                         or len(debits) != 1
                         or credits[0][0] != "ORGANIZATION"
-                        or debits[0][0] != "AGENT"
+                        or debits[0][0] != expected_destination_owner
                         or credits[0][2] != debits[0][2]
                     ):
                         raise EconomyError(
-                            "PAYROLL must credit one organization asset account and debit one agent asset account for the same amount."
+                            f"{transaction_type} must credit one organization asset account and debit one {expected_destination_owner.lower()} asset account for the same amount."
                         )
                 transactions.append({
                     field: str(transaction.get(field, ""))
@@ -2525,10 +2529,10 @@ class EconomySimulator:
             raise EconomyError("A non-empty transaction reference is required.")
         if not isinstance(description, str):
             raise EconomyError("description must be a string.")
-        if transaction_type not in {"INTERNAL_TRANSFER", "PAYROLL"}:
-            raise EconomyError("transfer transaction_type must be INTERNAL_TRANSFER or PAYROLL.")
-        if transaction_type == "PAYROLL" and actor_id != "OWNER":
-            raise EconomyError("PAYROLL transfers require OWNER authorization.")
+        if not isinstance(transaction_type, str) or transaction_type not in {"INTERNAL_TRANSFER", "PAYROLL", "PAYROLL_WITHHOLDING"}:
+            raise EconomyError("Unsupported transfer transaction_type.")
+        if transaction_type in {"PAYROLL", "PAYROLL_WITHHOLDING"} and actor_id != "OWNER":
+            raise EconomyError(f"{transaction_type} transfers require OWNER authorization.")
         self._verify_owner_secret(owner_secret or "")
 
         accounts, transactions, entries, ledger = self._load_snapshot()
@@ -2589,11 +2593,17 @@ class EconomySimulator:
             raise EconomyError("Transfers require two ACTIVE accounts.")
         if source["account_type"] != "ASSET" or destination["account_type"] != "ASSET":
             raise EconomyError("Transfers require two asset accounts.")
-        if transaction_type == "PAYROLL" and (
-            source["owner_type"] != "ORGANIZATION"
-            or destination["owner_type"] != "AGENT"
-        ):
-            raise EconomyError("PAYROLL must transfer from an organization asset account to an agent asset account.")
+        if transaction_type in {"PAYROLL", "PAYROLL_WITHHOLDING"}:
+            expected_destination_owner = (
+                "AGENT" if transaction_type == "PAYROLL" else "GOVERNMENT"
+            )
+            if (
+                source["owner_type"] != "ORGANIZATION"
+                or destination["owner_type"] != expected_destination_owner
+            ):
+                raise EconomyError(
+                    f"{transaction_type} must transfer from an organization asset account to a {expected_destination_owner.lower()} asset account."
+                )
         if actor_id not in {source["owner_id"], "OWNER"}:
             raise EconomyError("Only the source account owner or sandbox owner may transfer these funds.")
         reserved_minor = self._reserved_funds_by_account.get(source_account_id, 0)
