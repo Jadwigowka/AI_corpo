@@ -3936,9 +3936,50 @@ class CompanySimulationWindow:
         )
         if feedback is None:
             return
+        criterion_results = None
+        if decision == "ACCEPTED":
+            checklist = self.company.get_employee_training_review_checklist(training_id)
+            if checklist["requires_criterion_review"]:
+                criterion_results = {}
+                for criterion in checklist["criteria"]:
+                    status = simpledialog.askstring(
+                        "Weryfikacja kryterium",
+                        f'{criterion["module_title"]}\\n{criterion["description"]}\\n'
+                        "Wpisz MET, NOT_MET albo NEEDS_MORE_EVIDENCE:",
+                        parent=self.window,
+                    )
+                    if status is None:
+                        return
+                    status = status.strip().upper()
+                    if status not in {"MET", "NOT_MET", "NEEDS_MORE_EVIDENCE"}:
+                        messagebox.showerror(
+                            "Nieprawidłowa ocena",
+                            "Dozwolone wartości: MET, NOT_MET, NEEDS_MORE_EVIDENCE.",
+                            parent=self.window,
+                        )
+                        return
+                    note = simpledialog.askstring(
+                        "Uzasadnienie kryterium",
+                        "Uzasadnienie lub odnośnik do dowodu (opcjonalnie):",
+                        parent=self.window,
+                    )
+                    if note is None:
+                        return
+                    criterion_results[criterion["criterion_id"]] = {
+                        "status": status,
+                        "note": note,
+                    }
+                if any(item["status"] != "MET" for item in criterion_results.values()):
+                    messagebox.showwarning(
+                        "Brak podstaw do akceptacji",
+                        "Nie wszystkie kryteria mają status MET. Szkolenie nie zostanie zaakceptowane.",
+                        parent=self.window,
+                    )
+                    return
         try:
             self.company.review_employee_training(
                 training_id, decision, reviewer_id="OWNER", feedback=feedback,
+                criterion_results=criterion_results,
             )
             self.refresh()
             messagebox.showinfo(
