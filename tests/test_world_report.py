@@ -38,7 +38,7 @@ class WorldReportSimulatorTests(unittest.TestCase):
         self.assertFalse(report["official_world_modified"])
         self.assertEqual(
             set(report["domains"]),
-            {"companies", "economy", "politics", "parliament", "government", "legislation", "payroll", "government_execution"},
+            {"companies", "economy", "public_budget", "politics", "parliament", "government", "legislation", "payroll", "government_execution"},
         )
         self.assertEqual(report["summary"]["organizations"], 0)
         self.assertEqual(report["summary"]["economy_accounts"], 0)
@@ -49,6 +49,13 @@ class WorldReportSimulatorTests(unittest.TestCase):
         self.assertEqual(report["summary"]["payroll_gross_paid_minor"], 0)
         self.assertEqual(report["summary"]["payroll_net_paid_minor"], 0)
         self.assertEqual(report["summary"]["payroll_withheld_minor"], 0)
+        self.assertEqual(report["summary"]["public_budget_accounts"], 0)
+        self.assertEqual(report["summary"]["public_budget_available_minor"], 0)
+        self.assertEqual(report["summary"]["public_budget_payroll_withholding_collected_minor"], 0)
+        self.assertEqual(
+            report["domains"]["public_budget"]["totals"]["payroll_withholding_collected_minor"],
+            0,
+        )
         self.assertEqual(report["summary"]["government_directives"], 0)
         self.assertEqual(report["summary"]["government_execution_work_items"], 0)
         self.assertEqual(report["summary"]["political_parties"], 0)
