@@ -270,7 +270,12 @@ class LogisticsSimulator:
         for warehouse in warehouses:
             on_hand = state["stock"].get(warehouse["warehouse_id"], {}).get(product_id, 0)
             reserved = self._reserved_customer_quantity(state, warehouse["warehouse_id"], product_id)
-            available = on_hand - reserved
+            transfer_reserved = sum(
+                item["quantity"] for item in state["transfers"].values()
+                if item["source_warehouse_id"] == warehouse["warehouse_id"]
+                and item["product_id"] == product_id and item["status"] == "PREPARING"
+            )
+            available = on_hand - reserved - transfer_reserved
             if available <= 0:
                 continue
             amount = min(available, remaining)
@@ -312,11 +317,13 @@ class LogisticsSimulator:
         destination_capacity = destination.get("capacity_units")
         if destination_capacity is not None and self._warehouse_occupancy(state, destination_warehouse_id) + quantity > destination_capacity:
             raise SimulationError("Destination warehouse capacity would be exceeded.")
-        reserved = sum(
+        transfer_reserved = sum(
             item["quantity"] for item in state["transfers"].values()
             if item["source_warehouse_id"] == source_warehouse_id
             and item["product_id"] == product_id and item["status"] == "PREPARING"
         )
+        customer_reserved = self._reserved_customer_quantity(state, source_warehouse_id, product_id)
+        reserved = transfer_reserved + customer_reserved
         if quantity > available - reserved:
             raise SimulationError(f"Only {max(0, available - reserved)} units are available at the source warehouse.")
         now = utc_iso(self.engine.simulation_time)
