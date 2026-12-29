@@ -35,12 +35,11 @@ Każdy wpis powinien zawierać unikalny identyfikator, treść i kategorię, cza
 Nie wolno usuwać historii korekt. Błędny wpis należy oznaczyć jako wycofany i dodać poprawiony wpis z uzasadnieniem.
 
 ## Dostęp i aktualizacje
-- Odczyt wspólnej pamięci jest docelowo dostępny wszystkim aktywnym agentom.
-- Zapis wymaga walidacji źródła, zakresu widoczności i uprawnień.
-- Agenci mogą zgłaszać propozycje wpisów; mechanizm zatwierdzania musi być określony i zaimplementowany osobno.
+- Agent Manager v2 udostępnia publiczne pliki wspólnej pamięci w kontekście zweryfikowanych agentów oraz kandydatów obsługiwanych przez tryb rekrutacji.
+- Zapis odbywa się przez propozycje walidowane pod kątem kategorii, długości, identyfikatora agenta i podstawowych wzorców danych prywatnych lub sekretów.
+- Propozycje są zapisywane lokalnie ze statusem `PROPOSED`; nie zmieniają automatycznie publicznych dokumentów.
 - Wypowiedź agenta nie jest automatycznie potwierdzonym faktem.
-- Konflikty między wpisami muszą być jawnie oznaczane.
-- Każda zmiana powinna pozostawiać ślad audytowy.
+- Zatwierdzanie przez właściciela, rozwiązywanie konfliktów i pełny audyt zmian pozostają do implementacji.
 
 ## Pliki
 - WORLD_MEMORY.md — aktualna, uporządkowana wiedza o świecie.
@@ -48,6 +47,6 @@ Nie wolno usuwać historii korekt. Błędny wpis należy oznaczyć jako wycofany
 - ENTRY_TEMPLATE.md — szablon zgłoszenia nowego wpisu.
 
 ## Ograniczenia techniczne
-GitHub jest docelowym miejscem przechowywania dokumentacji i wersjonowanych danych. Nie zapewnia sam z siebie kontroli dostępu per agent ani bezpiecznej, atomowej obsługi równoczesnych zapisów. Przed podłączeniem pamięci do Agent Managera należy wdrożyć walidację, kontrolę konfliktów, wersjonowanie, audyt oraz procedurę zatwierdzania zmian.
+GitHub przechowuje dokumentację i wersjonowane dane. Kolejka propozycji działa lokalnie poza repozytorium; blokada pliku i `fsync` chronią pojedynczy zapis przed przeplotem w środowisku lokalnym, ale nie zapewniają synchronizacji między wieloma hostami. Przed uruchomieniem wielowęzłowym potrzebny będzie współdzielony magazyn transakcyjny, kontrola konfliktów, pełny audyt i procedura zatwierdzania.
 
 **Ograniczenia wdrożenia:** odczyt obejmuje obecnie wyłącznie `WORLD_MEMORY.md` i `EVENT_LOG.md`. Propozycje są zapisywane lokalnie i nie trafiają automatycznie do dokumentów publicznych. Nadal wymagany jest osobny proces zatwierdzania przez uprawnionego administratora. Nie oznacza to uruchomienia agentów ani aktywacji świata.
