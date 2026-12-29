@@ -270,6 +270,26 @@ class EconomySimulator:
                 reward_waiting.add(work_item_id)
                 contract["status"] = "ACCEPTED_AWAITING_FUNDS"
 
+            elif event_type == "economy.development_reward_contract_cancelled":
+                work_item_id = _require_identifier(payload.get("work_item_id"), "work_item_id")
+                contract = reward_contracts.get(work_item_id)
+                if contract is None or work_item_id in reward_paid:
+                    raise EconomyError("Only an unpaid development reward contract can be cancelled.")
+                if work_item_id in accepted_work_events:
+                    raise EconomyError("An owner-accepted development reward is already owed and cannot be cancelled.")
+                if payload.get("contract_id") != contract["contract_id"]:
+                    raise EconomyError("Reward contract cancellation references the wrong contract.")
+                if payload.get("contract_event_id") != contract["event_id"]:
+                    raise EconomyError("Reward contract cancellation does not reference its approval event.")
+                if payload.get("cancelled_by") != "OWNER":
+                    raise EconomyError("Only OWNER may cancel a development reward contract.")
+                contract["status"] = "CANCELLED"
+                contract["cancelled_at"] = event["occurred_at"]
+                contract["cancellation_reason"] = _require_text(
+                    payload.get("reason"), "cancellation reason"
+                )
+                reward_waiting.discard(work_item_id)
+
             elif event_type == "economy.development_reward_paid":
                 work_item_id = _require_identifier(payload.get("work_item_id"), "work_item_id")
                 contract = reward_contracts.get(work_item_id)
@@ -475,7 +495,7 @@ class EconomySimulator:
         self._development_reward_paid = reward_paid
         reserved_by_budget: dict[str, int] = {}
         for contract in reward_contracts.values():
-            if contract["status"] != "PAID":
+            if contract["status"] not in {"PAID", "CANCELLED"}:
                 budget_id = contract["budget_account_id"]
                 reserved_by_budget[budget_id] = (
                     reserved_by_budget.get(budget_id, 0) + contract["amount_minor"]
@@ -1314,4 +1334,63 @@ class EconomySimulator:
             "budget_account_id": contract["budget_account_id"],
             "agent_account_id": contract["agent_account_id"],
             "event_id": event.event_id,
+        }
+
+
+    def cancel_development_reward_contract(
+        self,
+        work_item_id: str,
+        owner_secret: str,
+        reason: str,
+    ) -> dict[str, Any]:
+        self._verify_owner_secret(owner_secret)
+        work_item_id = _require_identifier(work_item_id, "work_item_id")
+        reason = _require_text(reason, "reason")
+        if len(reason) > 1000:
+            raise EconomyError("Reward contract cancellation reason cannot exceed 1000 characters.")
+        self._load_snapshot()
+        contract = self._development_reward_contracts.get(work_item_id)
+        if contract is None:
+            raise EconomyError(f"No development reward contract exists for {work_item_id}.")
+        if contract["status"] == "PAID":
+            raise EconomyError("A paid development reward contract cannot be cancelled.")
+        if contract["status"] == "CANCELLED":
+            return {
+                "cancelled": True,
+                "idempotent_replay": True,
+                "status": "CANCELLED",
+                "work_item_id": work_item_id,
+                "contract_id": contract["contract_id"],
+            }
+        if contract["status"] == "ACCEPTED_AWAITING_FUNDS":
+            raise EconomyError("An owner-accepted reward is owed and cannot be cancelled.")
+        from .companies import CompanySimulator
+
+        company = CompanySimulator(self.engine)
+        item = next(
+            (work for work in company.list_work_items() if work["work_item_id"] == work_item_id),
+            None,
+        )
+        if item is None:
+            raise EconomyError("The contracted work item no longer exists.")
+        if item["status"] == "ACCEPTED":
+            raise EconomyError("An owner-accepted reward is owed and cannot be cancelled.")
+        event = self.engine.record_domain_event(
+            "economy.development_reward_contract_cancelled",
+            {
+                "work_item_id": work_item_id,
+                "contract_id": contract["contract_id"],
+                "contract_event_id": contract["event_id"],
+                "cancelled_by": "OWNER",
+                "reason": reason,
+            },
+        )
+        return {
+            "cancelled": True,
+            "idempotent_replay": False,
+            "status": "CANCELLED",
+            "work_item_id": work_item_id,
+            "contract_id": contract["contract_id"],
+            "event_id": event.event_id,
+            "reserved_funds_released": contract["amount_minor"],
         }
