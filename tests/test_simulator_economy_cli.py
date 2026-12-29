@@ -77,5 +77,99 @@ class EconomyCliTests(unittest.TestCase):
         self.assertEqual(after, before)
 
 
+
+    def test_issuance_cli_separates_proposal_approval_and_execution(self):
+        code, _ = self.run_cli(
+            "--sandbox-economy-open-account",
+            "PUBLIC-TREASURY", "GOVERNMENT", "TREASURY", "OWNER",
+        )
+        self.assertEqual(code, 0)
+        code, _ = self.run_cli("--sandbox-economy-init-circulation-account")
+        self.assertEqual(code, 0)
+
+        code, proposal_output = self.run_cli(
+            "--sandbox-economy-request-issuance",
+            "ISSUANCE-CLI-001",
+            "FINANCE-AGENT-001",
+            "PUBLIC-TREASURY",
+            "2500",
+            "Infrastructure",
+            "Sandbox owner approval workflow test.",
+            "POLICY-CLI-001",
+        )
+        proposal = json.loads(proposal_output)
+        self.assertEqual(code, 0)
+        self.assertEqual(proposal["status"], "PROPOSED")
+
+        code, report_output = self.run_cli("--sandbox-economy-report")
+        report = json.loads(report_output)
+        balances = {item["account_id"]: item["balance_minor"] for item in report["accounts"]}
+        self.assertEqual(code, 0)
+        self.assertEqual(report["issuance_requests"][0]["status"], "PROPOSED")
+        self.assertEqual(balances["PUBLIC-TREASURY"], 0)
+        self.assertEqual(balances["SRT-CIRCULATION"], 0)
+
+        code, approval_output = self.run_cli(
+            "--sandbox-economy-approve-issuance",
+            "ISSUANCE-CLI-001",
+            proposal["owner_approval_phrase"],
+            "OWNER-APPROVAL-CLI-001",
+        )
+        approval = json.loads(approval_output)
+        self.assertEqual(code, 0)
+        self.assertTrue(approval["approved"])
+        self.assertFalse(approval["balance_changed"])
+
+        code, report_output = self.run_cli("--sandbox-economy-report")
+        report = json.loads(report_output)
+        balances = {item["account_id"]: item["balance_minor"] for item in report["accounts"]}
+        self.assertEqual(code, 0)
+        self.assertEqual(report["issuance_requests"][0]["status"], "APPROVED")
+        self.assertEqual(balances["PUBLIC-TREASURY"], 0)
+        self.assertEqual(balances["SRT-CIRCULATION"], 0)
+        self.assertEqual(report["transaction_count"], 0)
+
+        execution_phrase = "EXECUTE APPROVED SRT ISSUANCE ISSUANCE-CLI-001"
+        code, execution_output = self.run_cli(
+            "--sandbox-economy-execute-issuance",
+            "ISSUANCE-CLI-001",
+            execution_phrase,
+        )
+        execution = json.loads(execution_output)
+        self.assertEqual(code, 0)
+        self.assertTrue(execution["executed"])
+
+        code, report_output = self.run_cli("--sandbox-economy-report")
+        report = json.loads(report_output)
+        balances = {item["account_id"]: item["balance_minor"] for item in report["accounts"]}
+        self.assertEqual(code, 0)
+        self.assertEqual(balances["PUBLIC-TREASURY"], 2500)
+        self.assertEqual(balances["SRT-CIRCULATION"], 2500)
+        self.assertEqual(report["issuance_requests"][0]["status"], "EXECUTED")
+
+    def test_issuance_execution_cli_rejects_proposal_without_approval(self):
+        self.run_cli(
+            "--sandbox-economy-open-account",
+            "PUBLIC-TREASURY", "GOVERNMENT", "TREASURY", "OWNER",
+        )
+        self.run_cli("--sandbox-economy-init-circulation-account")
+        self.run_cli(
+            "--sandbox-economy-request-issuance",
+            "ISSUANCE-CLI-002",
+            "FINANCE-AGENT-001",
+            "PUBLIC-TREASURY",
+            "100",
+            "Test",
+            "Must remain unapproved.",
+            "POLICY-CLI-002",
+        )
+        code, output = self.run_cli(
+            "--sandbox-economy-execute-issuance",
+            "ISSUANCE-CLI-002",
+            "EXECUTE APPROVED SRT ISSUANCE ISSUANCE-CLI-002",
+        )
+        self.assertEqual(code, 2)
+        self.assertIn("APPROVED request", output)
+
 if __name__ == "__main__":
     unittest.main()
