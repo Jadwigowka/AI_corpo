@@ -1382,6 +1382,98 @@ class CompanySimulator:
         )
         return deepcopy(self._project_work_state()["milestones"][milestone_id])
 
+    def suggest_work_item_assignees(
+        self, work_item_id: str,
+    ) -> list[dict[str, Any]]:
+        item = self._get_work_item(work_item_id)
+        if item["status"] not in {"OPEN", "ASSIGNED", "FAILED", "CHANGES_REQUESTED"}:
+            raise SimulationError(
+                "Assignee suggestions are available only for open, assigned, failed or revision-requested tasks."
+            )
+        organization = self._organization(item["organization_id"])
+        if str(organization["attributes"].get("agents_enabled", "")).lower() != "true":
+            return []
+
+        work_items = self.list_work_items(item["organization_id"])
+        candidates = []
+        for entity in self.engine.state["entities"].values():
+            if entity.get("entity_type") != "employment":
+                continue
+            attrs = entity.get("attributes", {})
+            employee_id = attrs.get("employee_id")
+            if not employee_id or not entity["entity_id"].startswith(
+                f'employment-{item["organization_id"]}-'
+            ):
+                continue
+            if attrs.get("employment_status") != "active_working_assignment":
+                continue
+            person = self.engine.state["entities"].get(f"agent-{employee_id}")
+            if person is None or person.get("entity_type") != "person":
+                continue
+            if person.get("attributes", {}).get("runtime_status") != "verified":
+                continue
+            if item.get("assignee_id") == employee_id:
+                continue
+
+            employee_department = attrs.get("department") or "Unassigned"
+            department_match = employee_department.casefold() == item["department"].casefold()
+            assigned_items = [
+                work for work in work_items
+                if work.get("assignee_id") == employee_id
+                and work["status"] in {
+                    "ASSIGNED", "IN_PROGRESS", "SUBMITTED_FOR_REVIEW", "CHANGES_REQUESTED",
+                }
+            ]
+            active_workload = len(assigned_items)
+            overdue_workload = sum(
+                1 for work in assigned_items
+                if work.get("due_at")
+                and parse_datetime(work["due_at"]) < self.engine.simulation_time
+            )
+            failed_attempts = sum(
+                1 for work in work_items
+                for entry in work.get("history", [])
+                if entry.get("status") == "FAILED"
+                and entry.get("actor_id") == employee_id
+            )
+            person_attrs = person.get("attributes", {})
+            display_name = (
+                person_attrs.get("display_name")
+                or person_attrs.get("name")
+                or employee_id
+            )
+            reasons = []
+            if department_match:
+                reasons.append("zgodność działu")
+            else:
+                reasons.append("inny dział")
+            reasons.append(f"aktywne zadania: {active_workload}")
+            reasons.append(f"zaległe zadania: {overdue_workload}")
+            candidates.append({
+                "employee_id": employee_id,
+                "display_name": display_name,
+                "department": employee_department,
+                "role": attrs.get("role", ""),
+                "department_match": department_match,
+                "active_workload": active_workload,
+                "overdue_workload": overdue_workload,
+                "failed_attempts": failed_attempts,
+                "reasons": reasons,
+            })
+
+        candidates.sort(
+            key=lambda candidate: (
+                not candidate["department_match"],
+                candidate["active_workload"],
+                candidate["overdue_workload"],
+                candidate["failed_attempts"],
+                candidate["employee_id"],
+            )
+        )
+        for rank, candidate in enumerate(candidates, start=1):
+            candidate["rank"] = rank
+        return candidates
+
     def _get_work_item(self, work_item_id: str) -> dict[str, Any]:
         item = self._project_work_state()["work_items"].get(work_item_id)
         if item is None:
