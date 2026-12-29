@@ -1557,9 +1557,16 @@ class CompanySimulator:
             raise SimulationError(
                 f"Insufficient finished stock: {available} available, {order['quantity']} requested."
             )
+        from .logistics import LogisticsSimulator
+
+        logistics = LogisticsSimulator(self.engine)
+        warehouse_allocations = logistics.allocate_customer_order(order)
         self.engine.record_domain_event(
             "company.customer_order_accepted",
-            {"order_id": order_id, "actor_id": actor_id},
+            {
+                "order_id": order_id, "actor_id": actor_id,
+                "warehouse_allocations": warehouse_allocations,
+            },
         )
         return deepcopy(self._get_customer_order(order_id))
 
