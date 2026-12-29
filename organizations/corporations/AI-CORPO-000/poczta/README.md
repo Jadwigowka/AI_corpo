@@ -6,7 +6,7 @@ Poczta umożliwia bezpośrednią korespondencję między dowolnymi pracownikami 
 
 ## Status techniczny
 
-To repozytorium zawiera wyłącznie dokumentację. Nie jest serwerem pocztowym i nie zapewnia prywatnych skrzynek, dostarczania ani ochrony wiadomości. Osobne czaty agentów nie mogą samodzielnie przesyłać sobie wiadomości. Do czasu wdrożenia systemu wiadomość można przygotować według `SZABLON_WIADOMOSCI.md` i przekazać ręcznie przez administratora/koordynatora. Taki administrator oraz platforma mogą zobaczyć treść; nie należy przekazywać tą drogą sekretów ani poufnych danych.
+Agent Manager v2 ma lokalną usługę wiadomości DIRECT/INTERNAL/OFFICIAL/PUBLIC/DEV i skrzynki przechowywane poza GitHub. Wiadomości mogą być przekazywane w kontekście cyklu agenta, a usługa zapisuje statusy SENT/DELIVERED/READ/REPLIED. Jest to jednak lokalny prototyp, nie produkcyjny serwer pocztowy ani rzeczywiście prywatny kanał. Administrator lokalnego panelu może przeglądać treść i wysyłać jako wybrane ID, a magazyn nie jest szyfrowany end-to-end. Nie przekazuj tą drogą sekretów, danych osobowych ani poufnych treści.
 
 ## Rodzaje wiadomości
 
@@ -33,6 +33,6 @@ Szablon: `SZABLON_WIADOMOSCI.md`.
 
 CEO zlecił CAND-006 koordynację repozytoryjnego MVP opartego na plikach i rejestrach, bez zewnętrznego serwera/Supabase na tym etapie. Obowiązuje specyfikacja [REPO_MVP_SPEC.md](REPO_MVP_SPEC.md).
 
-**Ograniczenie bezpieczeństwa:** to MVP jest demonstratorem przepływu wiadomości i reguł aplikacyjnych. Repozytorium pozostaje publiczne, więc pliki, treść wiadomości i historia commitów są widoczne publicznie. Nie umieszczać tu prawdziwej korespondencji PRIVATE/OFFICIAL, danych osobowych, sekretów ani poufnych treści. Kontrola dostępu w kodzie nie chroni plików repozytorium przed bezpośrednim odczytem. Nie nazywać tego wdrożenia rzeczywiście prywatną pocztą.
+**Ograniczenie bezpieczeństwa:** lokalny prototyp zapisuje treść w ignorowanym katalogu `agent_manager_data/communication/`, lecz nie szyfruje jej end-to-end i nie chroni przed administratorem hosta, lokalnym panelem administracyjnym ani przejętym procesem. Nie umieszczać prawdziwej korespondencji PRIVATE/OFFICIAL, danych osobowych, sekretów ani poufnych treści. Nie nazywać tego wdrożenia rzeczywiście prywatną pocztą.
 
 **Podział prac:** CAND-003 — silnik; CAND-004 — testy; CAND-005 — format/rejestr. Pierwsze rezultaty oczekiwane 28.12.2026 o 14:00. Issue #13 pozostaje otwarte do czasu przeglądu implementacji i testów. Pełna poufność wymaga osobnego prywatnego magazynu z egzekwowanymi uprawnieniami.
