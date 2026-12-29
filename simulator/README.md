@@ -506,6 +506,17 @@ python -m simulator --sandbox-economy-execute-issuance REQ-001 'EXECUTE APPROVED
 
 Wniosek i zatwierdzenie nie zmieniają salda. Emisja następuje dopiero po osobnym wykonaniu. Polecenia zatwierdzenia, inicjalizacji rachunku obiegu i wykonania pytają interaktywnie o sekret właściciela.
 
+### Handel międzyfirmowy za SRT
+
+```bash
+python -m simulator --sandbox-create-intercompany-order BUYER_ORG SUPPLIER_ORG PRODUCT_ID QUANTITY --buyer-account-id BUYER_SRT_ACCOUNT
+python -m simulator --sandbox-accept-intercompany-order ORDER_ID
+python -m simulator --sandbox-create-intercompany-shipment ORDER_ID
+python -m simulator --sandbox-dispatch-intercompany-shipment SHIPMENT_ID
+python -m simulator --sandbox-deliver-intercompany-shipment SHIPMENT_ID
+```
+
+Kupująca organizacja musi mieć aktywny rachunek SRT. Zamówienie przejmuje cenę z cennika dostawcy. Akceptacja i wysyłka nie pobierają środków. Dopiero dostawa, potwierdzona z sekretem właściciela, zapisuje płatność i odbiór towaru w jednym podpisanym zdarzeniu.
 ### Handel produktami za SRT
 
 Dla produktu fizycznego ze statusem `AVAILABLE` właściciel może zatwierdzić cenę:
