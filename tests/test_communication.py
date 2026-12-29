@@ -216,7 +216,7 @@ class CommunicationServiceTests(unittest.TestCase):
             f"{message['message_id']}:{events[0]['event_type']}:AGENT-C"
         )
         events_path.write_text(
-            "".join(json.dumps(item) + "\\n" for item in events),
+            "".join(json.dumps(item) + "\n" for item in events),
             encoding="utf-8",
         )
         with self.assertRaisesRegex(CommunicationError, "non-recipient"):
