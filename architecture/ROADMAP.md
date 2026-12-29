@@ -61,6 +61,7 @@ Nie rozpoczynać równolegle wielu etapów. Najpierw zakończyć i zweryfikować
 - [x] Oceny okresowe pracowników w sandboxie: migawki wyników zadań, terminowości, szkoleń i zweryfikowanego rozwoju kompetencji; zatwierdzanie przez OWNER bez automatycznych zmian HR. GUI, CLI, dziennik zdarzeń i testy replay.
 - [x] Zdarzenia współpracy pracowników: ręcznie rejestrowane przekazania, prośby o pomoc i odpowiedzi, recenzje oraz wspólne wkłady; agregacja dowodów do ocen okresowych, GUI, CLI i testy odtwarzania.
 - [x] Raporty współpracy za zamknięte okresy: agregacja zdarzeń na poziomie pracownika, działu i korporacji oraz porównanie dwóch okresów z deltami; CLI i testy. Raport pozostaje odczytowy i nie ocenia jakości współpracy.
+- [x] Integracja raportów współpracy z GUI desktopowym: widok działów i pracowników oraz porównanie okresów, bez zmian danych operacyjnych.
 - [x] Cykl dnia firmy i kolejka zadań z walidacją statusów pracowników.
 - [x] Panel Symulator firm z widokami firm, zatrudnienia, zadań, projektów, zasobów i produktów.
 - [x] Projekty, kamienie milowe i zadania powiązane z etapami.
