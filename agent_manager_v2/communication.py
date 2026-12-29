@@ -345,6 +345,26 @@ class CommunicationService:
 
         sender = self.agents[sender_id]
         recipients = sorted(set(recipient_ids or []))
+        reply_target = None
+        if reply_to:
+            if message_type != "DIRECT":
+                raise CommunicationError("Replies must use the DIRECT message type.")
+            reply_target = self._messages().get(reply_to)
+            if reply_target is None:
+                raise CommunicationError("The message being replied to does not exist.")
+            if sender_id == reply_target.get("sender_id"):
+                permitted_recipients = {
+                    item for item in reply_target.get("recipient_ids", [])
+                    if item != sender_id
+                }
+            elif sender_id in reply_target.get("recipient_ids", []):
+                permitted_recipients = {reply_target.get("sender_id")}
+            else:
+                raise CommunicationError("Only the original sender or a recipient may reply to this message.")
+            if not recipients or not set(recipients).issubset(permitted_recipients):
+                raise CommunicationError(
+                    "A reply may only be addressed to participants in the original conversation."
+                )
         if message_type == "PUBLIC":
             if recipients or recipient_organization:
                 raise CommunicationError("PUBLIC messages do not take explicit recipients.")
@@ -389,7 +409,7 @@ class CommunicationService:
             elif message_type == "DEV":
                 classification = "PRIVATE"
 
-        thread_id = self._reply_thread(sender_id, reply_to) if reply_to else str(uuid.uuid4())
+        thread_id = (reply_target.get("thread_id") or reply_target["message_id"]) if reply_target else str(uuid.uuid4())
         message = {
             "message_id": str(uuid.uuid4()),
             "thread_id": thread_id,
