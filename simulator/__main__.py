@@ -160,6 +160,7 @@ def main() -> int:
     parser.add_argument("--warehouse-id", help="Optional destination warehouse for completed production")
     parser.add_argument("--reason", default="Cancelled in the controlled company sandbox.")
     parser.add_argument("--training-feedback", default="", help="Reviewer feedback for an employee training")
+    parser.add_argument("--training-criteria", default=None, help="JSON object mapping curriculum criterion IDs to MET/NOT_MET/NEEDS_MORE_EVIDENCE decisions")
     parser.add_argument("--promotion-feedback", default="", help="Reviewer feedback for a promotion proposal")
     parser.add_argument("--performance-review-feedback", default="", help="Owner feedback when finalizing a performance review")
     args = parser.parse_args()
@@ -334,8 +335,10 @@ def main() -> int:
                 result = company.submit_employee_training(training_id, employee_id, evidence)
             elif args.sandbox_review_employee_training is not None:
                 training_id, decision = args.sandbox_review_employee_training
+                criterion_results = json.loads(args.training_criteria) if args.training_criteria else None
                 result = company.review_employee_training(
                     training_id, decision, reviewer_id="OWNER", feedback=args.training_feedback,
+                    criterion_results=criterion_results,
                 )
             elif args.sandbox_training_program_catalog is not None:
                 skill = args.sandbox_training_program_catalog or None
