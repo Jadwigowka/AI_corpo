@@ -254,6 +254,7 @@ class TransportSimulatorTests(unittest.TestCase):
         from simulator.companies import CompanySimulator
         from simulator.intercompany import IntercompanySimulator
         from simulator.logistics import LogisticsSimulator
+        from simulator.store import StoreError
 
         self.engine.create_entity("org-BUY-001", "organization", {
             "organization_id": "BUY-001", "name": "Buyer Company",
@@ -319,6 +320,26 @@ class TransportSimulatorTests(unittest.TestCase):
         with self.assertRaisesRegex(SimulationError, "assigned to freight"):
             trade.deliver_shipment(trade_shipment["shipment_id"])
 
+        count_before_delivery = self.engine.store.count()
+        original_append = self.engine.store.append
+
+        def fail_append(*args, **kwargs):
+            raise StoreError("simulated intercompany freight arrival interruption")
+
+        self.engine.store.append = fail_append
+        try:
+            with self.assertRaisesRegex(SimulationError, "intercompany freight arrival interruption"):
+                self.transport.arrive_shipment(freight["shipment_id"])
+        finally:
+            self.engine.store.append = original_append
+
+        self.assertEqual(self.engine.store.count(), count_before_delivery)
+        self.assertEqual(self.transport._shipment(freight["shipment_id"])["status"], "IN_TRANSIT")
+        self.assertEqual(trade._get_shipment(trade_shipment["shipment_id"])["status"], "IN_TRANSIT")
+        self.assertEqual(trade._get_order(order["order_id"])["status"], "ACCEPTED")
+        self.assertEqual(logistics.warehouse_inventory(buyer_warehouse["warehouse_id"])["items"], [])
+        self.assertEqual(company._get_product(product["product_id"])["stock_quantity"], 8)
+
         delivered = self.transport.arrive_shipment(freight["shipment_id"])
         self.assertEqual(delivered["status"], "DELIVERED_WITH_ISSUE")
         self.assertEqual(trade._get_order(order["order_id"])["status"], "DELIVERED")
@@ -358,6 +379,22 @@ class TransportSimulatorTests(unittest.TestCase):
             return_freight["shipment_id"], damaged_quantity=1,
             note="One returned valve arrived damaged.",
         )
+        count_before_return = self.engine.store.count()
+        self.engine.store.append = fail_append
+        try:
+            with self.assertRaisesRegex(SimulationError, "intercompany freight arrival interruption"):
+                self.transport.arrive_shipment(return_freight["shipment_id"])
+        finally:
+            self.engine.store.append = original_append
+
+        self.assertEqual(self.engine.store.count(), count_before_return)
+        self.assertEqual(self.transport._shipment(return_freight["shipment_id"])["status"], "IN_TRANSIT")
+        self.assertEqual(trade._get_return(returned["return_id"])["status"], "ACCEPTED")
+        self.assertEqual(
+            logistics.warehouse_inventory(supplier_warehouse["warehouse_id"])["items"][0]["quantity"],
+            3,
+        )
+
         arrived_return = self.transport.arrive_shipment(return_freight["shipment_id"])
         self.assertEqual(arrived_return["status"], "DELIVERED_WITH_ISSUE")
         self.assertEqual(trade._get_return(returned["return_id"])["status"], "DELIVERED")
