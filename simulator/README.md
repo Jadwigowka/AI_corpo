@@ -60,6 +60,7 @@ Podstawowe komendy CLI sandboxa:
 
     python -m simulator --sandbox-seed-registries
     python -m simulator --sandbox-company-report
+    python -m simulator --sandbox-world-report
     python -m simulator --sandbox-run-days 1
     python -m simulator --sandbox-list-projects
     python -m simulator --sandbox-list-work-items
@@ -713,3 +714,7 @@ python -m simulator --sandbox-economy-cancel-reward-contract WORK_ITEM_ID 'Reaso
 Jeżeli budżet jest za mały, nagroda pozostaje ACCEPTED_AWAITING_FUNDS; po uzupełnieniu budżetu można ją ponowić. Kontrakt można anulować tylko przed akceptacją, co zwalnia rezerwację. Po akceptacji nagroda jest należna.
 
 Dziennik zdarzeń sandboxa jest źródłem prawdy. CSV w economy/ledger/ pozostają schematami referencyjnymi. Oficjalny świat pozostaje wyłączony; system nie wykonuje oficjalnych płatności, emisji ani uruchamiania agentów.
+
+### Zintegrowany raport świata sandbox
+
+`--sandbox-world-report` zwraca jeden, tylko do odczytu raport obejmujący firmy i zatrudnienie, księgę SRT, rynek, partie i wybory, parlament, rząd, ministerstwa oraz akty prawne. Raport nie wykonuje cykli, nie przesuwa zegara i nie zmienia oficjalnego świata. Jest przeznaczony do sprawdzania zależności między modułami przed dalszym rozwijaniem automatycznych procesów gospodarczych i administracyjnych.
