@@ -1275,7 +1275,7 @@ class CompanySimulatorTests(unittest.TestCase):
             "AGENT-001",
             "Implemented the improvement and added regression tests.",
         )
-        self.company.accept_work_item(item["work_item_id"], reviewer_id="OWNER")
+        self.company.review_work_item(item["work_item_id"], "ACCEPTED", reviewer_id="OWNER")
         return item
 
     def test_promotion_recommendations_apply_career_criteria_and_do_not_write_during_read(self):
@@ -1405,7 +1405,7 @@ class CompanySimulatorTests(unittest.TestCase):
         self.assertIn("brak wymaganego stażu", recommendation["reasons"])
         self.assertIn("zaakceptowane zadania 0/2", recommendation["reasons"])
         self.assertIn("brak kompetencji: Python", recommendation["reasons"])
-        with self.assertRaisesRegex(SimulationError, "active employees"):
+        with self.assertRaisesRegex(SimulationError, "does not meet the career requirements"):
             self.company.create_promotion_proposal(
                 position["entity_id"], "AGENT-001",
             )
