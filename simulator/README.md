@@ -293,9 +293,10 @@ Ocena okresowa tworzy migawkę danych pracownika za wskazany, zamknięty okres (
 - przydzielone, przesłane, zaakceptowane, zwrócone do poprawy i nieudane zadania;
 - terminowość zaakceptowanych zadań, dla których zapisano termin;
 - zaakceptowane szkolenia i przyrost poziomów zweryfikowanych kompetencji;
-- jawny komunikat o braku automatycznych danych współpracy.
+- udokumentowane przekazania zadań, prośby o pomoc i odpowiedzi, wzajemne przeglądy oraz wspólne wkłady w zadanie;
+- liczniki współpracy i listę dowodów z identyfikatorem zadania, drugą osobą, datą i notatką.
 
-Współpraca jest oceniana przez człowieka i wymaga notatki dowodowej, ponieważ symulator nie zapisuje obecnie zdarzeń współpracy między pracownikami. Każda z czterech ocen — jakość, terminowość, współpraca i rozwój kompetencji — ma skalę 1–5 oraz osobną notatkę o długości 8–1500 znaków. Średnia arytmetyczna jest informacją pomocniczą, nie automatyczną decyzją kadrową.
+Każde zdarzenie współpracy musi być ręcznie zapisane przez operatora i powiązane z zadaniem oraz dwiema aktywnymi osobami z tej samej firmy. Zapis ma charakter dokumentacyjny: nie zmienia przydziału, statusu zadania, HR ani runtime. Brak zdarzeń jest raportowany wprost. Liczniki są materiałem dowodowym, nie automatyczną oceną jakości współpracy; ocenę 1–5 nadal wystawia człowiek z osobną notatką 8–1500 znaków. Średnia arytmetyczna jest informacją pomocniczą, nie automatyczną decyzją kadrową.
 
 Cykl oceny:
 1. Operator tworzy szkic dla aktywnego pracownika i dat początkowej/końcowej. Okres musi być zamknięty: jego data końcowa musi poprzedzać bieżącą datę zegara symulacji.
@@ -308,6 +309,8 @@ Ocena nie modyfikuje HR, stanowiska, zatrudnienia, wynagrodzeń, statusu runtime
 
 CLI:
 ```bash
+python -m simulator --sandbox-record-collaboration-event WORK_ITEM_ID HANDOFF ACTOR_EMPLOYEE_ID OTHER_EMPLOYEE_ID "Evidence of a documented handoff."
+python -m simulator --sandbox-list-collaboration-events
 python -m simulator --sandbox-get-performance-evidence ORG_ID EMPLOYEE_ID 2026-01-01 2026-01-31
 python -m simulator --sandbox-create-performance-review ORG_ID EMPLOYEE_ID 2026-01-01 2026-01-31
 python -m simulator --sandbox-list-performance-reviews
@@ -316,7 +319,7 @@ python -m simulator --sandbox-finalize-performance-review REVIEW_ID ACCEPTED
 python -m simulator --sandbox-finalize-performance-review REVIEW_ID REJECTED
 ```
 
-W GUI zakładka **Wydajność** udostępnia listę ocen, tworzenie szkiców, podgląd migawki, wprowadzanie ocen i zatwierdzanie. Wszystkie zapisy są ograniczone do lokalnej bazy sandboxa.
+W GUI zakładka **Zadania firmowe** udostępnia przyciski **Zapisz współpracę** i **Historia współpracy** dla wybranego zadania. Zakładka **Wydajność** pokazuje liczniki i dowody współpracy w migawce oceny. Wszystkie zapisy są ograniczone do lokalnej bazy sandboxa.
 
 ## Wydajność pracy i działów — sandbox
 
