@@ -75,6 +75,8 @@ class CompanySimulator:
                 product = deepcopy(payload["product"])
                 product.setdefault("stock_quantity", 0)
                 product.setdefault("stock_reserved", 0)
+                product.setdefault("reorder_point", None)
+                product.setdefault("target_stock", None)
                 state["products"][product["product_id"]] = product
             elif event_type == "company.customer_order_created":
                 order = deepcopy(payload["order"])
@@ -224,6 +226,18 @@ class CompanySimulator:
                         "at": event["occurred_at"],
                         "actor_id": payload.get("actor_id", "OWNER"),
                         "release_note": payload.get("release_note", ""),
+                    })
+            elif event_type == "company.product_reorder_policy_set":
+                product = state["products"].get(payload["product_id"])
+                if product is not None:
+                    product["reorder_point"] = payload["reorder_point"]
+                    product["target_stock"] = payload["target_stock"]
+                    product["updated_at"] = event["occurred_at"]
+                    product.setdefault("stock_policy_history", []).append({
+                        "reorder_point": payload["reorder_point"],
+                        "target_stock": payload["target_stock"],
+                        "at": event["occurred_at"],
+                        "actor_id": payload.get("actor_id", "OWNER"),
                     })
             elif event_type == "company.resource_created":
                 resource = deepcopy(payload["resource"])
@@ -494,6 +508,155 @@ class CompanySimulator:
             },
         )
         return deepcopy(self._get_product(product_id))
+
+    def set_product_reorder_policy(
+        self,
+        product_id: str,
+        reorder_point: int,
+        target_stock: int,
+        *,
+        actor_id: str = "OWNER",
+    ) -> dict[str, Any]:
+        product = self._get_product(product_id)
+        if product["product_type"] != "PHYSICAL_PRODUCT":
+            raise SimulationError("Finished-stock planning is limited to physical products.")
+        if product["status"] not in {"PROTOTYPE", "AVAILABLE"}:
+            raise SimulationError("A product must be in PROTOTYPE or AVAILABLE status to set a stock policy.")
+        if type(reorder_point) is not int or reorder_point < 0:
+            raise SimulationError("Reorder point must be a non-negative integer.")
+        if type(target_stock) is not int or target_stock <= reorder_point:
+            raise SimulationError("Target stock must be an integer greater than the reorder point.")
+        self.engine.record_domain_event("company.product_reorder_policy_set", {
+            "product_id": product_id,
+            "reorder_point": reorder_point,
+            "target_stock": target_stock,
+            "actor_id": actor_id,
+        })
+        return deepcopy(self._get_product(product_id))
+
+    def production_recommendations(
+        self, organization_id: str | None = None,
+    ) -> list[dict[str, Any]]:
+        state = self._project_work_state()
+        results = []
+        for product in state["products"].values():
+            if organization_id and product["organization_id"] != organization_id:
+                continue
+            reorder_point = product.get("reorder_point")
+            target_stock = product.get("target_stock")
+            if reorder_point is None or target_stock is None:
+                continue
+
+            active_production = sum(
+                order["quantity"] for order in state["production_orders"].values()
+                if order["product_id"] == product["product_id"]
+                and order["status"] in {"RESERVED", "IN_PROGRESS"}
+            )
+            on_hand = product.get("stock_quantity", 0)
+            reserved = product.get("stock_reserved", 0)
+            available_stock = max(0, on_hand - reserved)
+            projected_stock = available_stock + active_production
+            recommended_quantity = max(0, target_stock - projected_stock)
+
+            recipe = state["product_recipes"].get(product["product_id"])
+            material_requirements = []
+            max_producible: int | None = None
+            if recipe:
+                for component in recipe["components"]:
+                    resource = state["resources"].get(component["resource_id"])
+                    if resource is None:
+                        max_producible = 0
+                        material_requirements.append({
+                            "resource_id": component["resource_id"],
+                            "resource_name": component["resource_name"],
+                            "unit": component["unit"],
+                            "quantity_per_unit": component["quantity_per_unit"],
+                            "available_quantity": 0,
+                            "required_quantity": component["quantity_per_unit"] * recommended_quantity,
+                            "shortage_quantity": component["quantity_per_unit"] * recommended_quantity,
+                        })
+                        continue
+                    available = max(0, resource["quantity"] - resource["reserved"])
+                    per_unit = component["quantity_per_unit"]
+                    possible = available // per_unit
+                    max_producible = possible if max_producible is None else min(max_producible, possible)
+                    required = per_unit * recommended_quantity
+                    material_requirements.append({
+                        "resource_id": resource["resource_id"],
+                        "resource_name": resource["name"],
+                        "unit": resource["unit"],
+                        "quantity_per_unit": per_unit,
+                        "available_quantity": available,
+                        "required_quantity": required,
+                        "shortage_quantity": max(0, required - available),
+                    })
+            else:
+                max_producible = 0
+
+            if recommended_quantity <= 0:
+                status = "STOCK_SUFFICIENT"
+            elif not recipe:
+                status = "NO_RECIPE"
+            elif max_producible == 0:
+                status = "MATERIAL_SHORTAGE"
+            elif max_producible < recommended_quantity:
+                status = "PARTIAL_MATERIALS"
+            else:
+                status = "READY"
+
+            actionable_quantity = min(recommended_quantity, max_producible or 0)
+            results.append({
+                "product_id": product["product_id"],
+                "organization_id": product["organization_id"],
+                "product_name": product["name"],
+                "product_status": product["status"],
+                "reorder_point": reorder_point,
+                "target_stock": target_stock,
+                "stock_quantity": on_hand,
+                "stock_reserved": reserved,
+                "available_stock": available_stock,
+                "active_production_quantity": active_production,
+                "projected_stock": projected_stock,
+                "recommended_quantity": recommended_quantity,
+                "max_producible_quantity": max_producible or 0,
+                "actionable_quantity": actionable_quantity,
+                "status": status,
+                "material_requirements": material_requirements,
+            })
+        return sorted(
+            results,
+            key=lambda item: (
+                item["organization_id"],
+                item["status"] == "STOCK_SUFFICIENT",
+                item["product_name"].casefold(),
+                item["product_id"],
+            ),
+        )
+
+    def create_recommended_production_order(
+        self, product_id: str, *, created_by: str = "OWNER",
+    ) -> dict[str, Any]:
+        recommendations = {
+            item["product_id"]: item
+            for item in self.production_recommendations()
+        }
+        recommendation = recommendations.get(product_id)
+        if recommendation is None:
+            raise SimulationError("No finished-stock policy exists for this product.")
+        quantity = recommendation["actionable_quantity"]
+        if quantity <= 0:
+            raise SimulationError(
+                f"Production is not currently actionable: {recommendation['status']}."
+            )
+        return self.create_production_order(
+            product_id,
+            quantity,
+            created_by=created_by,
+            reason=(
+                f"Replenishment recommendation: target {recommendation['target_stock']}, "
+                f"projected stock {recommendation['projected_stock']}."
+            ),
+        )
 
     PRODUCTION_ORDER_STATUSES = {"RESERVED", "IN_PROGRESS", "COMPLETED", "CANCELLED"}
 
