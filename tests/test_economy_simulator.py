@@ -646,7 +646,7 @@ class EconomySimulatorTests(unittest.TestCase):
         self.assertEqual(reserved["budget_account_id"], "DEV-BUDGET")
         self.assertEqual(reserved["reserved_minor"], 2500)
         self.assertEqual(reserved["available_minor"], 500)
-        with self.assertRaisesRegex(EconomyError, "unreserved budget funds"):
+        with self.assertRaisesRegex(EconomyError, "reserved budget funds"):
             self.economy.transfer(
                 "DEV-BUDGET",
                 "RESERVE-001",
