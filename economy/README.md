@@ -41,6 +41,19 @@ python -m simulator --sandbox-economy-transfer SOURCE-001 DEST-001 2500 OWNER OP
 
 Kwota przelewu jest podawana w jednostkach minor: `2500` oznacza `25.00 SRT`. Polecenia dotyczą wyłącznie lokalnego sandboxa. Nie uruchamiają świata ani providerów agentów.
 
+### Handel produktami za SRT w sandboxie
+
+Dostępny produkt fizyczny może otrzymać cenę w SRT i rachunek sprzedawcy. Cena jest zatwierdzana przez właściciela, a zamówienie zapamiętuje cenę jednostkową, sprzedawcę i rachunek kupującego z chwili złożenia. Zmiana cennika nie zmienia już istniejących zamówień.
+
+```bash
+python -m simulator --sandbox-economy-set-product-price PRODUCT_ID SELLER_ACCOUNT_ID UNIT_PRICE_MINOR PRICE-APPROVAL-001
+python -m simulator --sandbox-create-priced-customer-order PRODUCT_ID QUANTITY BUYER BUYER_ACCOUNT_ID
+python -m simulator --sandbox-accept-customer-order ORDER_ID
+python -m simulator --sandbox-deliver-customer-order ORDER_ID
+python -m simulator --sandbox-economy-report
+```
+
+Kwoty podaje się w centach SRT. Dostawa zamówienia płatnego wymaga lokalnego sekretu właściciela i księguje jeden podpisany event, który równocześnie przenosi środki kupującego na rachunek sprzedawcy i oznacza dostawę towaru. Brak środków blokuje całą operację: zamówienie pozostaje przyjęte, a towar nadal jest zarezerwowany. Anulowanie przyjętego zamówienia zwalnia towar, ale nie powoduje płatności.
 ### Wynagrodzenia za rozwój w sandboxie
 
 Kontrakt nagrody musi zostać zatwierdzony przed startem przypisanego agenta. Kontrakt rezerwuje kwotę w finansowanym budżecie; zwykły przelew nie może wydać zarezerwowanych środków. Po zaakceptowaniu zadania przez właściciela z lokalnym hasłem system księguje `DEVELOPMENT_REWARD` na rachunek agenta. Brak środków daje status `ACCEPTED_AWAITING_FUNDS`, a nie fikcyjną wypłatę. Kontrakt można anulować przed akceptacją, zwalniając rezerwację.
