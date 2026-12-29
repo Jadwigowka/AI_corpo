@@ -303,7 +303,7 @@ Wskaźniki są odczytowe i odtwarzane z dziennika zdarzeń. Nie tworzą ocen pra
 Dla każdego wakatu można zdefiniować osobne wymagania kariery. Polityka stanowiska obejmuje:
 - minimalny staż w dniach liczony według zegara symulacji i daty rozpoczęcia zatrudnienia;
 - minimalną liczbę zaakceptowanych zadań;
-- maksymalną liczbę nieudanych prób (wartość `null\ oznacza brak limitu);
+- maksymalną liczbę nieudanych prób (wartość `null` oznacza brak limitu);
 - wymagane, zweryfikowane kompetencje wraz z minimalnym poziomem 1–5;
 - opcjonalne dozwolone role i działy, z których pracownik może przejść na stanowisko docelowe.
 
