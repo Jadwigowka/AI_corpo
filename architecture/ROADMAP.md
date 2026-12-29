@@ -2,6 +2,15 @@
 
 **Status: plan. Nie oznacza zgody na uruchomienie kolejnych etapów.**
 
+## Analiza luk kompetencyjnych
+
+- [x] Porównać wymagania kompetencyjne otwartych zadań z profilami aktywnych pracowników.
+- [x] Rozróżnić brak kompetencji w profilu, brak weryfikacji i zbyt niski poziom.
+- [x] Agregować luki według działu, kompetencji i pracownika.
+- [x] Udostępnić raport w CLI i GUI.
+- [x] Potwierdzić testem, że raport nie zapisuje zdarzeń ani nie zmienia danych.
+- [ ] Dodać propozycje szkoleń na podstawie luk, wymagające osobnego zatwierdzenia operatora.
+
 ## Raport efektywności działów i pokrycia kompetencji
 
 - [x] Dodać odczytowy raport działów: przydzielone/przesłane/zaakceptowane zadania, poprawki, błędy i terminowość.
