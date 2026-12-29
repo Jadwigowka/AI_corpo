@@ -148,7 +148,7 @@ Dostawa zmniejsza globalny stan dostawcy i zwiększa ewidencję przyjęć kupuj�
 
 ### Zwroty międzyfirmowe — sandbox
 
-Po potwierdzeniu dostawy kupujący może zgłosić zwrot całej lub części dostawy. Dostawca jawnie akceptuje albo odrzuca zgłoszenie. Zaakceptowany zwrot przechodzi przez przygotowanie przesyłki, wysłanie i potwierdzenie odbioru przez dostawcę. Odbiór jest pojedynczym zdarzeniem: zwiększa stan magazynowy dostawcy i zmniejsza ilość netto przyjętą przez kupującego. Nie są wykonywane płatności, zwroty pieniędzy ani korekty finansowe.
+Po potwierdzeniu dostawy kupujący może zgłosić zwrot całej lub części dostawy. Dostawca jawnie akceptuje albo odrzuca zgłoszenie. Zaakceptowany zwrot przechodzi przez przygotowanie przesyłki, wysłanie i potwierdzenie odbioru przez dostawcę. Odbiór jest pojedynczym zdarzeniem: zwiększa globalny stan dostawcy i zmniejsza ilość netto przyjętą przez kupującego. Zwroty międzyfirmowe są zintegrowane z lokalnymi stanami magazynowymi. Zgłoszenie zwrotu rezerwuje ilości FIFO w magazynach kupującego, wysyłka odejmuje towar ze źródeł, a odbiór przyjmuje go do pierwszego aktywnego magazynu dostawcy z kontrolą pojemności. Jeśli dana strona nie ma aktywnych magazynów, zachowana jest dotychczasowa ewidencja globalna. Nie są wykonywane płatności, zwroty pieniędzy ani korekty finansowe.
 
 CLI:
 
@@ -172,7 +172,7 @@ Ukończenie produkcji zwiększa globalny stan produktu i jednocześnie przyjmuje
 
 Akceptacja zamówienia rezerwuje dostępne ilości w magazynach (FIFO), dostawa zmniejsza stan lokalizacyjny, a anulowanie zwalnia rezerwację. Rezerwacje zamówień klientów i przesunięć wewnętrznych współdzielą limit dostępnego stanu. Jeżeli organizacja nie ma aktywnych magazynów, produkcja zachowuje dotychczasowy globalny stan bez lokalizacji.
 
-Dostawy międzyfirmowe aktualizują już lokalizacje: akceptacja rezerwuje ilości FIFO w magazynach dostawcy, wysyłka pomniejsza stan źródłowy, a odbiór przyjmuje towar do pierwszego utworzonego aktywnego magazynu kupującego (z kontrolą pojemności). Jeśli kupujący nie ma magazynu, dotychczasowa ewidencja przyjęć pozostaje dostępna. Zwroty nadal wymagają integracji z lokalizacjami magazynowymi.
+Dostawy międzyfirmowe aktualizują lokalizacje: akceptacja rezerwuje ilości FIFO w magazynach dostawcy, wysyłka pomniejsza stan źródłowy, a odbiór przyjmuje towar do pierwszego utworzonego aktywnego magazynu kupującego (z kontrolą pojemności). Zwroty międzyfirmowe są zintegrowane z lokalnymi stanami magazynowymi. Zgłoszenie zwrotu rezerwuje ilości FIFO w magazynach kupującego, wysyłka odejmuje towar ze źródeł, a odbiór przyjmuje go do pierwszego aktywnego magazynu dostawcy z kontrolą pojemności. Jeśli dana strona nie ma aktywnych magazynów, zachowana jest dotychczasowa ewidencja globalna.
 
 ## Magazyny i przesunięcia wewnętrzne — sandbox
 
