@@ -167,6 +167,17 @@ class LogisticsSimulatorTests(unittest.TestCase):
         replay_inventory = replay_logistics.warehouse_inventory(self.source["warehouse_id"])["items"][0]
         self.assertEqual(replay_inventory["quantity"], 11)
 
+    def test_default_production_warehouse_uses_creation_order_not_name_sort(self):
+        earlier = self.source["warehouse_id"]
+        self.logistics.create_warehouse("ACME-001", "Aardvark warehouse", "New site")
+        order, _ = self._create_followup_production(1)
+        completed = self.company.complete_production_order(order["production_order_id"])
+        self.assertEqual(completed["warehouse_id"], earlier)
+        self.assertEqual(
+            self.logistics.warehouse_inventory(earlier)["items"][0]["quantity"],
+            9,
+        )
+
     def test_completed_production_can_target_an_explicit_warehouse(self):
         order, _ = self._create_followup_production(2)
         completed = self.company.complete_production_order(
