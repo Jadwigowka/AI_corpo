@@ -2332,8 +2332,10 @@ class CompanySimulator:
             raise SimulationError("Performance review dates must use exact YYYY-MM-DD format.")
         if end_day < start_day:
             raise SimulationError("Performance review period end cannot precede its start.")
-        if end_day > self.engine.simulation_time.date():
-            raise SimulationError("Performance review period cannot extend into the future.")
+        if end_day >= self.engine.simulation_time.date():
+            raise SimulationError(
+                "Performance review period must be closed before the current simulation date."
+            )
         start_at = parse_datetime(f"{start_day.isoformat()}T00:00:00Z")
         end_exclusive = parse_datetime(f"{(end_day + timedelta(days=1)).isoformat()}T00:00:00Z")
         return start_day, end_day, start_at, end_exclusive
