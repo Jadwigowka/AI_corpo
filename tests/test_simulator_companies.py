@@ -1309,9 +1309,11 @@ class CompanySimulatorTests(unittest.TestCase):
         sequence_before = self.engine.state["sequence"]
         recommendations = self.company.recommend_promotions(position)
         self.assertEqual(self.engine.state["sequence"], sequence_before)
-        self.assertEqual(len(recommendations), 1)
-        candidate = recommendations[0]
+        self.assertEqual(len(recommendations), 2)
+        candidate = next(row for row in recommendations if row["employee_id"] == "AGENT-001")
+        not_ready = next(row for row in recommendations if row["employee_id"] == "AGENT-002")
         self.assertTrue(candidate["eligible"])
+        self.assertFalse(not_ready["eligible"])
         self.assertEqual(candidate["employee_id"], "AGENT-001")
         self.assertEqual(candidate["tenure_days"], 31)
         self.assertEqual(candidate["accepted_tasks"], 1)
