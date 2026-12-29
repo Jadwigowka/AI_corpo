@@ -788,5 +788,170 @@ class EconomyCliTests(unittest.TestCase):
         self.assertEqual(revenue["account"]["account_type"], "REVENUE")
         self.assertEqual(revenue["account"]["normal_side"], "CREDIT")
 
+
+    def test_cli_bank_loan_approval_disbursement_repayment_and_report(self):
+        owner_secret = "cli-bank-loan-owner-secret-long"
+        code, configure_output = self.run_cli(
+            "--sandbox-configure-owner-auth",
+            owner_passwords=[owner_secret, owner_secret],
+        )
+        self.assertEqual(code, 0, configure_output)
+
+        engine = SimulationEngine(
+            self.root,
+            self.root / "agent_manager_data/simulator/sandbox.sqlite3",
+            sandbox=True,
+        )
+        economy = EconomySimulator(engine)
+        account_specs = (
+            ("PUBLIC-RESERVE", "SYSTEM", "TREASURY", "ASSET", "DEBIT"),
+            ("BANK-CASH-CLI", "BANK", "BANK-CLI", "ASSET", "DEBIT"),
+            ("BANK-LOAN-CLI", "BANK", "BANK-CLI", "ASSET", "DEBIT"),
+            ("BANK-INTEREST-CLI", "BANK", "BANK-CLI", "REVENUE", "CREDIT"),
+            ("BORROWER-CASH-CLI", "AGENT", "BORROWER-CLI", "ASSET", "DEBIT"),
+            ("BORROWER-PAYABLE-CLI", "AGENT", "BORROWER-CLI", "LIABILITY", "CREDIT"),
+            ("BORROWER-EXPENSE-CLI", "AGENT", "BORROWER-CLI", "EXPENSE", "DEBIT"),
+            ("BANK-EQUITY-CLI", "SYSTEM", "TREASURY-EQUITY", "EQUITY", "CREDIT"),
+        )
+        for account_id, owner_type, owner_id, account_type, normal_side in account_specs:
+            if account_type == "ASSET":
+                economy.open_account(account_id, owner_type, owner_id, "OWNER")
+            else:
+                engine.record_domain_event(
+                    "economy.account_opened",
+                    {
+                        "account": {
+                            "account_id": account_id,
+                            "owner_type": owner_type,
+                            "owner_id": owner_id,
+                            "currency": "SRT",
+                            "account_type": account_type,
+                            "normal_side": normal_side,
+                            "status": "ACTIVE",
+                            "closed_at": "",
+                        },
+                        "actor_id": "OWNER",
+                    },
+                )
+
+        opening_transaction = {
+            "transaction_id": "TXN-BANK-OPENING-001",
+            "operation_id": "OP-BANK-OPENING-001",
+            "actor_id": "OWNER",
+            "timestamp": "2026-01-01T00:00:00.000000Z",
+            "transaction_type": "INTERNAL_TRANSFER",
+            "status": "POSTED",
+            "reference": "BANK-CLI-OPENING-FUNDS",
+            "description": "Test-only SRT bank reserve funding.",
+            "reverses_transaction_id": "",
+        }
+        opening_entries = [
+            {
+                "entry_id": "ENT-BANK-OPENING-001",
+                "transaction_id": opening_transaction["transaction_id"],
+                "account_id": "PUBLIC-RESERVE",
+                "side": "DEBIT",
+                "amount_minor": "5000",
+            },
+            {
+                "entry_id": "ENT-BANK-OPENING-002",
+                "transaction_id": opening_transaction["transaction_id"],
+                "account_id": "BANK-EQUITY-CLI",
+                "side": "CREDIT",
+                "amount_minor": "5000",
+            },
+        ]
+        opening_payload = {
+            "transaction": opening_transaction,
+            "entries": opening_entries,
+        }
+        opening_payload["owner_signature"] = economy._sign_owner_payload(
+            "economy.transaction_posted",
+            opening_payload,
+            owner_secret,
+        )
+        engine.record_domain_event(
+            "economy.transaction_posted",
+            opening_payload,
+        )
+
+        code, fund_output = self.run_cli(
+            "--sandbox-economy-transfer",
+            "PUBLIC-RESERVE",
+            "BANK-CASH-CLI",
+            "3000",
+            "OWNER",
+            "OP-FUND-BANK-CLI-001",
+            owner_passwords=[owner_secret],
+        )
+        self.assertEqual(code, 0, fund_output)
+
+        code, contract_output = self.run_cli(
+            "--sandbox-economy-create-loan-contract",
+            "BANK-LOAN-CLI-001",
+            "BANK-CLI",
+            "BANK-CASH-CLI",
+            "BANK-LOAN-CLI",
+            "BANK-INTEREST-CLI",
+            "AGENT",
+            "BORROWER-CLI",
+            "BORROWER-CASH-CLI",
+            "BORROWER-PAYABLE-CLI",
+            "BORROWER-EXPENSE-CLI",
+            "2000",
+            "1000",
+            "365",
+            "BANK-LOAN-CLI-APPROVAL-001",
+            owner_passwords=[owner_secret],
+        )
+        self.assertEqual(code, 0, contract_output)
+        contract = json.loads(contract_output)
+        self.assertEqual(contract["status"], "APPROVED")
+        self.assertTrue(contract["funds_reserved"])
+
+        code, disbursement_output = self.run_cli(
+            "--sandbox-economy-disburse-loan",
+            "BANK-LOAN-CLI-001",
+            owner_passwords=[owner_secret],
+        )
+        self.assertEqual(code, 0, disbursement_output)
+        disbursement = json.loads(disbursement_output)
+        self.assertEqual(disbursement["status"], "ACTIVE")
+
+        code, repayment_output = self.run_cli(
+            "--sandbox-economy-repay-loan",
+            "BANK-LOAN-CLI-001",
+            "2000",
+            "PAYMENT-BANK-CLI-001",
+            owner_passwords=[owner_secret],
+        )
+        self.assertEqual(code, 0, repayment_output)
+        repayment = json.loads(repayment_output)
+        self.assertEqual(repayment["principal_paid_minor"], 2000)
+        self.assertEqual(repayment["interest_paid_minor"], 0)
+
+        code, bank_report_output = self.run_cli("--sandbox-banking-report")
+        self.assertEqual(code, 0, bank_report_output)
+        bank_report = json.loads(bank_report_output)
+        self.assertEqual(bank_report["bank_count"], 1)
+        self.assertEqual(bank_report["loan_count"], 1)
+        self.assertEqual(bank_report["banks"][0]["bank_id"], "BANK-CLI")
+        self.assertEqual(bank_report["banks"][0]["outstanding_loan_principal_minor"], 0)
+        self.assertEqual(bank_report["banks"][0]["loan_count"], 1)
+        self.assertFalse(bank_report["official_world_modified"])
+
+        code, economy_report_output = self.run_cli("--sandbox-economy-report")
+        self.assertEqual(code, 0, economy_report_output)
+        economy_report = json.loads(economy_report_output)
+        self.assertEqual(economy_report["bank_loans"][0]["status"], "PAID")
+        balances = {
+            item["account_id"]: item["balance_minor"]
+            for item in economy_report["accounts"]
+        }
+        self.assertEqual(balances["BANK-CASH-CLI"], 3000)
+        self.assertEqual(balances["BANK-LOAN-CLI"], 0)
+        self.assertEqual(balances["BORROWER-CASH-CLI"], 0)
+        self.assertEqual(balances["BORROWER-PAYABLE-CLI"], 0)
+
 if __name__ == "__main__":
     unittest.main()
