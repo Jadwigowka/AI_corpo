@@ -144,8 +144,14 @@ class PayrollSimulatorTests(unittest.TestCase):
             )
 
     def test_insufficient_funds_block_the_entire_batch_before_any_payout(self):
-        self._fund_employer(500)
-        self._set_standard_salaries()
+        self.payroll.set_salary(
+            "ACME-001", "AGENT-001", 3500, "2026-01",
+            "OWNER-APPROVAL-INSUFFICIENT-001", self.owner_secret,
+        )
+        self.payroll.set_salary(
+            "ACME-001", "AGENT-002", 3000, "2026-01",
+            "OWNER-APPROVAL-INSUFFICIENT-002", self.owner_secret,
+        )
         preview = self.payroll.preview("ACME-001", "2026-01", "ACME-PAYROLL")
         self.assertFalse(preview["ready"])
         self.assertFalse(preview["funds_sufficient"])
