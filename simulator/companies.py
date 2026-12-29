@@ -3620,6 +3620,7 @@ class CompanySimulator:
         actor_id: str = "OWNER",
     ) -> dict[str, Any]:
         item = self._get_work_item(work_item_id)
+        self._validate_government_source(item)
         if item["status"] not in {"OPEN", "ASSIGNED", "FAILED", "CHANGES_REQUESTED"}:
             raise SimulationError("Required skills can be changed only before work starts.")
         normalized = self._normalize_skill_requirements(requirements)
@@ -3784,6 +3785,31 @@ class CompanySimulator:
         if item is None:
             raise SimulationError(f"Unknown work item: {work_item_id}")
         return item
+
+    def _validate_government_source(self, item: dict[str, Any]) -> None:
+        source = item.get("source_reference")
+        if source is None:
+            return
+        if not isinstance(source, dict) or source.get("source_type") != "GOVERNMENT_DIRECTIVE":
+            raise SimulationError("Work item contains an unsupported external source reference.")
+        from .government_execution import (
+            GovernmentExecutionError,
+            GovernmentExecutionSimulator,
+        )
+
+        try:
+            directive = GovernmentExecutionSimulator(self.engine)._require_executable_directive(
+                source.get("source_id", "")
+            )
+        except GovernmentExecutionError as exc:
+            raise SimulationError(str(exc)) from exc
+        if (
+            directive["approval_event_id"] != source.get("source_event_id")
+            or directive["legal_basis_law_id"] != source.get("legal_basis_id")
+        ):
+            raise SimulationError(
+                "Work item no longer matches its approved government directive and legal basis."
+            )
 
     def list_work_items(
         self,
@@ -3981,6 +4007,7 @@ class CompanySimulator:
         actor_id: str | None = None,
     ) -> dict[str, Any]:
         item = self._get_work_item(work_item_id)
+        self._validate_government_source(item)
         if item["status"] not in {"ASSIGNED", "CHANGES_REQUESTED"}:
             raise SimulationError("A work item must be assigned or returned for revision before it can start.")
         assignee_id = item["assignee_id"]
@@ -4028,6 +4055,7 @@ class CompanySimulator:
         result: str,
     ) -> dict[str, Any]:
         item = self._get_work_item(work_item_id)
+        self._validate_government_source(item)
         if item["status"] != "IN_PROGRESS":
             raise SimulationError("Only an in-progress work item can be submitted.")
         if actor_id != item["assignee_id"]:
@@ -4061,6 +4089,7 @@ class CompanySimulator:
         owner_secret: str | None = None,
     ) -> dict[str, Any]:
         item = self._get_work_item(work_item_id)
+        self._validate_government_source(item)
         if item["status"] != "SUBMITTED_FOR_REVIEW":
             raise SimulationError("Only submitted work items can be reviewed.")
         if decision not in {"ACCEPTED", "CHANGES_REQUESTED"}:
