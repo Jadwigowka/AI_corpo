@@ -614,6 +614,281 @@ class EconomySimulator:
                     "collected_at": event["occurred_at"],
                 }
 
+            elif event_type == "economy.bank_loan_contract_approved":
+                self._verify_owner_payload_signature(event_type, payload)
+                loan = payload.get("loan")
+                if not isinstance(loan, dict):
+                    raise EconomyError("Stored bank loan contract is invalid.")
+                loan_id = _require_identifier(loan.get("loan_id"), "loan_id")
+                if loan_id in bank_loans:
+                    raise EconomyError(f"Duplicate bank loan contract: {loan_id}")
+                borrower_owner_type = str(loan.get("borrower_owner_type", "")).strip().upper()
+                if borrower_owner_type not in {"AGENT", "ORGANIZATION"}:
+                    raise EconomyError("Bank loans may be issued only to agents or organizations.")
+                rate_bps = loan.get("annual_interest_bps")
+                term_days = loan.get("term_days")
+                if type(rate_bps) is not int or not 0 <= rate_bps <= 10000:
+                    raise EconomyError("Annual loan rate must be an integer from 0 to 10000 basis points.")
+                if type(term_days) is not int or not 1 <= term_days <= 3650:
+                    raise EconomyError("Loan term must be between 1 and 3650 days.")
+                if loan.get("approved_by") != "OWNER":
+                    raise EconomyError("Bank loan contracts require owner approval.")
+                bank_loans[loan_id] = {
+                    "loan_id": loan_id,
+                    "bank_id": _require_identifier(loan.get("bank_id"), "bank_id"),
+                    "bank_cash_account_id": _require_identifier(
+                        loan.get("bank_cash_account_id"), "bank_cash_account_id"
+                    ),
+                    "bank_loan_asset_account_id": _require_identifier(
+                        loan.get("bank_loan_asset_account_id"), "bank_loan_asset_account_id"
+                    ),
+                    "bank_interest_revenue_account_id": _require_identifier(
+                        loan.get("bank_interest_revenue_account_id"), "bank_interest_revenue_account_id"
+                    ),
+                    "borrower_owner_type": borrower_owner_type,
+                    "borrower_owner_id": _require_identifier(
+                        loan.get("borrower_owner_id"), "borrower_owner_id"
+                    ),
+                    "borrower_cash_account_id": _require_identifier(
+                        loan.get("borrower_cash_account_id"), "borrower_cash_account_id"
+                    ),
+                    "borrower_loan_liability_account_id": _require_identifier(
+                        loan.get("borrower_loan_liability_account_id"), "borrower_loan_liability_account_id"
+                    ),
+                    "borrower_interest_expense_account_id": _require_identifier(
+                        loan.get("borrower_interest_expense_account_id"), "borrower_interest_expense_account_id"
+                    ),
+                    "principal_minor": _require_amount(loan.get("principal_minor")),
+                    "annual_interest_bps": rate_bps,
+                    "term_days": term_days,
+                    "approval_reference": _require_text(
+                        loan.get("approval_reference"), "approval_reference"
+                    ),
+                    "approved_by": "OWNER",
+                    "approval_event_id": event["event_id"],
+                    "approved_at": event["occurred_at"],
+                    "status": "APPROVED",
+                    "transaction_id": "",
+                    "disbursed_at": "",
+                    "due_at": "",
+                    "principal_outstanding_minor": 0,
+                    "accrued_interest_minor": 0,
+                    "last_interest_at": "",
+                    "payment_count": 0,
+                    "payments": [],
+                }
+
+            elif event_type == "economy.bank_loan_contract_cancelled":
+                self._verify_owner_payload_signature(event_type, payload)
+                loan_id = _require_identifier(payload.get("loan_id"), "loan_id")
+                loan = bank_loans.get(loan_id)
+                if loan is None or loan["status"] != "APPROVED":
+                    raise EconomyError("Only an approved, undistributed bank loan contract can be cancelled.")
+                if payload.get("approval_event_id") != loan["approval_event_id"]:
+                    raise EconomyError("Bank loan cancellation references the wrong approval event.")
+                if payload.get("cancelled_by") != "OWNER":
+                    raise EconomyError("Only OWNER may cancel a bank loan contract.")
+                loan["status"] = "CANCELLED"
+                loan["cancelled_at"] = event["occurred_at"]
+                loan["cancellation_reason"] = _require_text(
+                    payload.get("reason"), "cancellation reason"
+                )
+
+            elif event_type == "economy.bank_loan_disbursed":
+                self._verify_owner_payload_signature(event_type, payload)
+                loan_id = _require_identifier(payload.get("loan_id"), "loan_id")
+                loan = bank_loans.get(loan_id)
+                if loan is None or loan["status"] != "APPROVED":
+                    raise EconomyError("Only an approved, undisbursed bank loan can be disbursed.")
+                if payload.get("approval_event_id") != loan["approval_event_id"]:
+                    raise EconomyError("Loan disbursement references the wrong approval event.")
+                if payload.get("disbursed_by") != "OWNER":
+                    raise EconomyError("Bank loan disbursement requires owner authorization.")
+                expected_due_at = utc_iso(
+                    _parse_utc_timestamp(event["occurred_at"])
+                    + timedelta(days=loan["term_days"])
+                )
+                if payload.get("due_at") != expected_due_at:
+                    raise EconomyError("Loan due date does not match the approved term.")
+                transaction = payload.get("transaction")
+                posted_entries = payload.get("entries")
+                if not isinstance(transaction, dict) or not isinstance(posted_entries, list):
+                    raise EconomyError("Bank loan disbursement has an invalid journal payload.")
+                principal = loan["principal_minor"]
+                expected_entries = sorted([
+                    (loan["borrower_cash_account_id"], "DEBIT", str(principal)),
+                    (loan["bank_loan_asset_account_id"], "DEBIT", str(principal)),
+                    (loan["bank_cash_account_id"], "CREDIT", str(principal)),
+                    (loan["borrower_loan_liability_account_id"], "CREDIT", str(principal)),
+                ])
+                actual_entries = []
+                for entry in posted_entries:
+                    if not isinstance(entry, dict):
+                        raise EconomyError("Bank loan disbursement journal entry is invalid.")
+                    actual_entries.append((
+                        str(entry.get("account_id", "")),
+                        str(entry.get("side", "")),
+                        str(entry.get("amount_minor", "")),
+                    ))
+                mismatches = []
+                if transaction.get("transaction_type") != "LOAN_DISBURSEMENT":
+                    mismatches.append("transaction_type")
+                if transaction.get("status") != "POSTED":
+                    mismatches.append("status")
+                if transaction.get("actor_id") != "OWNER":
+                    mismatches.append("actor_id")
+                if transaction.get("operation_id") != _loan_operation_id(loan_id, "DISBURSE"):
+                    mismatches.append("operation_id")
+                if transaction.get("reference") != loan_id:
+                    mismatches.append("reference")
+                if transaction.get("description") != f"Loan disbursement {loan_id}":
+                    mismatches.append("description")
+                if transaction.get("timestamp") != event["occurred_at"]:
+                    mismatches.append("timestamp")
+                if transaction.get("reverses_transaction_id"):
+                    mismatches.append("reverses_transaction_id")
+                if len(posted_entries) != 4:
+                    mismatches.append("entry_count")
+                if sorted(actual_entries) != expected_entries:
+                    mismatches.append("journal_entries")
+                if mismatches:
+                    raise EconomyError(
+                        "Loan disbursement does not match its approved contract: "
+                        + ", ".join(mismatches)
+                    )
+                transactions.append({
+                    field: str(transaction.get(field, ""))
+                    for field in TRANSACTION_FIELDS
+                })
+                for entry in posted_entries:
+                    entries.append({
+                        field: str(entry.get(field, ""))
+                        for field in JOURNAL_FIELDS
+                    })
+                loan["status"] = "ACTIVE"
+                loan["transaction_id"] = transaction["transaction_id"]
+                loan["disbursed_at"] = event["occurred_at"]
+                loan["due_at"] = expected_due_at
+                loan["principal_outstanding_minor"] = principal
+                loan["accrued_interest_minor"] = 0
+                loan["last_interest_at"] = event["occurred_at"]
+
+            elif event_type == "economy.bank_loan_repaid":
+                self._verify_owner_payload_signature(event_type, payload)
+                loan_id = _require_identifier(payload.get("loan_id"), "loan_id")
+                loan = bank_loans.get(loan_id)
+                if loan is None or loan["status"] != "ACTIVE":
+                    raise EconomyError("Only an active bank loan can receive a repayment.")
+                if payload.get("paid_by") != "OWNER":
+                    raise EconomyError("Bank loan repayment requires owner authorization.")
+                payment_reference = _require_identifier(
+                    payload.get("payment_reference"), "payment_reference"
+                )
+                if any(item["payment_reference"] == payment_reference for item in loan["payments"]):
+                    raise EconomyError(f"Duplicate bank loan payment reference: {payment_reference}")
+                sequence = loan["payment_count"] + 1
+                payment_minor = _require_amount(payload.get("payment_minor"))
+                calculated_interest = _loan_interest_minor(
+                    loan["principal_outstanding_minor"],
+                    loan["annual_interest_bps"],
+                    loan["last_interest_at"],
+                    event["occurred_at"],
+                )
+                interest_due = loan["accrued_interest_minor"] + calculated_interest
+                expected_interest_payment = min(payment_minor, interest_due)
+                expected_principal_payment = payment_minor - expected_interest_payment
+                if expected_principal_payment > loan["principal_outstanding_minor"]:
+                    raise EconomyError("Loan repayment exceeds the outstanding principal and accrued interest.")
+                if (
+                    payload.get("payment_number") != sequence
+                    or payload.get("calculated_interest_minor") != calculated_interest
+                    or payload.get("interest_due_minor") != interest_due
+                    or payload.get("interest_paid_minor") != expected_interest_payment
+                    or payload.get("principal_paid_minor") != expected_principal_payment
+                ):
+                    raise EconomyError("Loan repayment allocation does not match the loan rate and elapsed time.")
+
+                transaction = payload.get("transaction")
+                posted_entries = payload.get("entries")
+                if not isinstance(transaction, dict) or not isinstance(posted_entries, list):
+                    raise EconomyError("Bank loan repayment has an invalid journal payload.")
+                expected_entries = [
+                    (loan["bank_cash_account_id"], "DEBIT", str(payment_minor)),
+                    (loan["borrower_cash_account_id"], "CREDIT", str(payment_minor)),
+                ]
+                if expected_principal_payment:
+                    expected_entries.extend([
+                        (loan["bank_loan_asset_account_id"], "CREDIT", str(expected_principal_payment)),
+                        (loan["borrower_loan_liability_account_id"], "DEBIT", str(expected_principal_payment)),
+                    ])
+                if expected_interest_payment:
+                    expected_entries.extend([
+                        (loan["borrower_interest_expense_account_id"], "DEBIT", str(expected_interest_payment)),
+                        (loan["bank_interest_revenue_account_id"], "CREDIT", str(expected_interest_payment)),
+                    ])
+                actual_entries = []
+                for entry in posted_entries:
+                    if not isinstance(entry, dict):
+                        raise EconomyError("Bank loan repayment journal entry is invalid.")
+                    actual_entries.append((
+                        str(entry.get("account_id", "")),
+                        str(entry.get("side", "")),
+                        str(entry.get("amount_minor", "")),
+                    ))
+                mismatches = []
+                if transaction.get("transaction_type") != "LOAN_REPAYMENT":
+                    mismatches.append("transaction_type")
+                if transaction.get("status") != "POSTED":
+                    mismatches.append("status")
+                if transaction.get("actor_id") != "OWNER":
+                    mismatches.append("actor_id")
+                if transaction.get("operation_id") != _loan_payment_operation_id(loan_id, payment_reference):
+                    mismatches.append("operation_id")
+                if transaction.get("reference") != loan_id:
+                    mismatches.append("reference")
+                if transaction.get("description") != f"Loan repayment {loan_id}: {payment_reference}":
+                    mismatches.append("description")
+                if transaction.get("timestamp") != event["occurred_at"]:
+                    mismatches.append("timestamp")
+                if transaction.get("reverses_transaction_id"):
+                    mismatches.append("reverses_transaction_id")
+                if len(posted_entries) != len(expected_entries):
+                    mismatches.append("entry_count")
+                if sorted(actual_entries) != sorted(expected_entries):
+                    mismatches.append("journal_entries")
+                if mismatches:
+                    raise EconomyError(
+                        "Bank loan repayment does not match the contract: "
+                        + ", ".join(mismatches)
+                    )
+                transactions.append({
+                    field: str(transaction.get(field, ""))
+                    for field in TRANSACTION_FIELDS
+                })
+                for entry in posted_entries:
+                    entries.append({
+                        field: str(entry.get(field, ""))
+                        for field in JOURNAL_FIELDS
+                    })
+                loan["principal_outstanding_minor"] -= expected_principal_payment
+                loan["accrued_interest_minor"] = interest_due - expected_interest_payment
+                loan["last_interest_at"] = event["occurred_at"]
+                loan["payment_count"] = sequence
+                loan["payments"].append({
+                    "payment_reference": payment_reference,
+                    "payment_minor": payment_minor,
+                    "principal_paid_minor": expected_principal_payment,
+                    "interest_paid_minor": expected_interest_payment,
+                    "calculated_interest_minor": calculated_interest,
+                    "transaction_id": transaction["transaction_id"],
+                    "paid_at": event["occurred_at"],
+                })
+                if (
+                    loan["principal_outstanding_minor"] == 0
+                    and loan["accrued_interest_minor"] == 0
+                ):
+                    loan["status"] = "PAID"
+
             elif event_type == "economy.public_expenditure_contract_approved":
                 self._verify_owner_payload_signature(event_type, payload)
                 contract = payload.get("contract")
