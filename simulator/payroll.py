@@ -253,7 +253,7 @@ class PayrollSimulator:
         if not isinstance(source_account_id, str) or not source_account_id.strip():
             raise SimulationError("source_account_id must be a non-empty string.")
         state = self._load_state()
-        accounts, transactions, _, ledger = self.economy._load_snapshot()
+        accounts, transactions, entries, ledger = self.economy._load_snapshot()
         account_index = {item["account_id"]: item for item in accounts}
         source = account_index.get(source_account_id)
         if source is None or source.get("status") != "ACTIVE":
@@ -286,6 +286,30 @@ class PayrollSimulator:
             prior = transaction_by_operation.get(operation_id)
             total_due += amount
             if prior is not None:
+                expected_entries = sorted([
+                    (source_account_id, "CREDIT", str(amount)),
+                    (
+                        self._payee_account_id(organization_id, employee_id),
+                        "DEBIT",
+                        str(amount),
+                    ),
+                ])
+                prior_entries = sorted(
+                    (item["account_id"], item["side"], item["amount_minor"])
+                    for item in entries
+                    if item["transaction_id"] == prior["transaction_id"]
+                )
+                if (
+                    prior.get("actor_id") != "OWNER"
+                    or prior.get("reference") != f"PAYROLL-{organization_id}-{period}"
+                    or prior.get("description")
+                    != f"Monthly salary for {employee_id}, period {period}."
+                    or prior.get("transaction_type") != "INTERNAL_TRANSFER"
+                    or prior_entries != expected_entries
+                ):
+                    raise SimulationError(
+                        f"Payroll operation ID collision or inconsistent payment for {employee_id}."
+                    )
                 already_paid += amount
             rows.append({
                 "employee_id": employee_id,
