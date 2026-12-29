@@ -57,7 +57,7 @@ Każda nagroda może być wypłacona tylko raz. Ponowienie tej samej operacji je
 
 ## Działający interfejs sandboxa
 
-Najpierw właściciel konfiguruje lokalny sekret (minimum 20 znaków), który jest przechowywany wyłącznie jako hash scrypt i sól poza repozytorium:
+Najpierw właściciel konfiguruje lokalny sekret (minimum 20 znaków), który jest przechowywany wyłącznie jako sól i pochodny klucz scrypt poza repozytorium. Eventy kontraktów, akceptacji płatnych zadań, anulowań i wypłat są podpisywane HMAC-SHA256 obejmującym identyfikator świata, typ i pełną treść zdarzenia; brak lub zmiana podpisu blokuje replay księgi:
 
 ```bash
 python -m simulator --sandbox-configure-owner-auth
