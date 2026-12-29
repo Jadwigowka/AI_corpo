@@ -78,8 +78,13 @@ class SharedMemoryService:
             raise SharedMemoryError("Credential-like content cannot enter shared memory.")
         if any(term in combined for term in ("private message", "private conversation", "personal memory")):
             raise SharedMemoryError("Private or personal information cannot enter shared memory.")
-        if event_time is not None and (not isinstance(event_time, str) or len(event_time) > 64):
-            raise SharedMemoryError("Invalid event timestamp.")
+        if event_time is not None:
+            if not isinstance(event_time, str) or not event_time.strip() or len(event_time) > 64:
+                raise SharedMemoryError("Invalid event timestamp.")
+            try:
+                datetime.fromisoformat(event_time.strip().replace("Z", "+00:00"))
+            except ValueError as exc:
+                raise SharedMemoryError("Event timestamp must use ISO 8601 format.") from exc
 
         proposal = {
             "proposal_id": "SMP-" + uuid.uuid4().hex,
