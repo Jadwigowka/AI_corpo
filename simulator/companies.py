@@ -82,6 +82,7 @@ class CompanySimulator:
             elif event_type in {
                 "company.customer_order_accepted",
                 "company.customer_order_delivered",
+                "company.intercompany.shipment_delivered",
                 "company.customer_order_cancelled",
             }:
                 order = state["customer_orders"].get(payload["order_id"])
