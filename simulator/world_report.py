@@ -56,8 +56,15 @@ class WorldReportSimulator:
                 "ministries": government["ministry_count"],
                 "laws": legislation["law_count"],
                 "payroll_salary_policies": payroll["salary_policy_count"],
+                "payroll_tax_policies": payroll["payroll_tax_policy_count"],
                 "completed_payroll_batches": payroll["completed_batch_count"],
                 "payroll_paid_minor": payroll["total_payroll_paid_minor"],
+                "payroll_gross_paid_minor": payroll["total_payroll_paid_minor"],
+                "payroll_net_paid_minor": sum(
+                    item.get("total_net_paid_minor", item["total_paid_minor"])
+                    for item in payroll["completed_batches"]
+                ),
+                "payroll_withheld_minor": payroll["total_payroll_withheld_minor"],
                 "government_directives": government_execution["ministry_directive_count"],
                 "government_execution_work_items": government_execution["execution_work_item_count"],
                 "government_overdue_executions": government_execution["overdue_execution_count"],

@@ -104,6 +104,8 @@ Przed wypłatą można wykonać podgląd. Sprawdza on aktywne zatrudnienie, brak
 
 Konto źródłowe musi być aktywnym kontem typu ASSET należącym do wypłacającej organizacji. Kwoty w komendzie ustawiania pensji podaje się w minor units SRT (100 minor units = 1 SRT). Okres podaje się jako YYYY-MM. Wypłata wymaga lokalnego sekretu właściciela; oficjalny świat pozostaje nieaktywny.
 
+Payroll obsługuje również zatwierdzane potrącenie od wynagrodzenia. Właściciel ustawia stawkę w basis points (100 bps = 1%), miesiąc wejścia w życie, rachunek rządowy oraz aktywny akt prawny kategorii `TAXATION`. Potrącenie jest liczone od wynagrodzenia brutto metodą całkowitoliczbową, a pracownik otrzymuje kwotę netto. Firma wykonuje osobny transfer potrącenia na rachunek rządowy. Polityka jest niezmienna dla danego miesiąca; nie można jej dodać ani zmienić po rozpoczęciu lub zakończeniu wypłat w tym miesiącu. Po rozpoczęciu batcha zamrożone są również stawki wynagrodzeń wszystkich pracowników tej organizacji za ten miesiąc, aby częściowa wypłata nie zmieniała później całkowitego kosztu listy płac. Jest to mechanizm symulacyjny, nie implementacja rzeczywistego prawa podatkowego ani rozliczeń składkowych.
+
 Przed użyciem payroll trzeba zaimportować rejestry do sandboxa, skonfigurować lokalny sekret właściciela oraz przygotować istniejące, aktywne i zasilone konto SRT typu `ORGANIZATION` należące do pracodawcy. Samo otwarcie konta nie tworzy pieniędzy — rachunek musi być zasilony osobną, owner-approved operacją ekonomiczną. Nie ma domyślnych pensji ani automatycznego zatrudniania.
 
 Przykład dla uprzednio zasilonego konta `EMPLOYER-PAYROLL`:
@@ -113,12 +115,13 @@ python -m simulator --sandbox-seed-registries
 python -m simulator --sandbox-configure-owner-auth
 python -m simulator --sandbox-payroll-set-salary AI-CORPO-000 GPT-6-CEO-001 125000 2026-12 OWNER-SALARY-APPROVAL-001
 python -m simulator --sandbox-payroll-set-salary AI-CORPO-000 GPT-6-HR-001 90000 2026-12 OWNER-SALARY-APPROVAL-002
+python -m simulator --sandbox-payroll-set-tax-policy PAYROLL-TAX-2026 AI-CORPO-000 1200 2026-12 GOVERNMENT-TAX-ACCOUNT TAX-LAW-2026 OWNER-TAX-APPROVAL-001
 python -m simulator --sandbox-payroll-preview AI-CORPO-000 2026-12 EMPLOYER-PAYROLL
 python -m simulator --sandbox-payroll-run AI-CORPO-000 2026-12 EMPLOYER-PAYROLL
 python -m simulator --sandbox-payroll-report
 ```
 
-Wypłata nie nalicza jeszcze podatku dochodowego ani składek pracownika. Potrącenia, płaca minimalna, premie, urlopy, nieobecności i automatyczny harmonogram miesięczny wymagają osobnych reguł i zatwierdzonych parametrów.
+Wypłata nie uruchamia automatycznego naliczania podatków ani składek. Potrącenie działa tylko po jawnej konfiguracji właściciela i potwierdzeniu aktywnej podstawy prawnej. Płaca minimalna, premie, urlopy, nieobecności, składki oraz automatyczny harmonogram miesięczny nadal wymagają osobnych reguł i zatwierdzonych parametrów.
 
 ## Granice sandboxa
 
@@ -126,11 +129,11 @@ Sandbox nie:
 - uruchamia agentów ani sam nie wywołuje API LLM;
 - zapisuje zmian do HR, Society ani rejestrów organizacji;
 - aktywuje korporacji, rządu, bankowości ani polityki;
-- wykonuje dowolnych, niezatwierdzonych płatności ani podatków dochodowych, składek czy opłat za utrzymanie;
+- wykonuje dowolnych, niezatwierdzonych płatności ani niezatwierdzonych podatków; payroll withholding wymaga osobnej polityki, aktywnego aktu TAXATION i autoryzacji właściciela;
 - nie tworzy ani nie emituje SRT;
 - nie zapisuje oficjalnego statusu świata w core/WORLD_CONFIG.json.
 
-Rejestr zasobów przechowuje wyłącznie ilości i jednostki. Katalog produktów nie prowadzi sprzedaży ani przychodów. Automatyczne cykliczne uruchamianie payroll, potrącenia od wynagrodzeń, składki, podatek dochodowy, płaca minimalna i dzienne opłaty utrzymania pozostają nieaktywne. Ceny produktów i podatki od sprzedaży są obsługiwane przez odrębne przepływy SRT wymagające odpowiednich zatwierdzeń.
+Rejestr zasobów przechowuje wyłącznie ilości i jednostki. Katalog produktów nie prowadzi sprzedaży ani przychodów. Automatyczne cykliczne uruchamianie payroll, składki, płaca minimalna i dzienne opłaty utrzymania pozostają nieaktywne. Potrącenia od wynagrodzeń są dostępne wyłącznie w opisanym wyżej, jawnie zatwierdzanym trybie. Ceny produktów i podatki od sprzedaży są obsługiwane przez odrębne przepływy SRT wymagające odpowiednich zatwierdzeń.
 
 Lokalna baza znajduje się w ignorowanym przez Git katalogu agent_manager_data/simulator/sandbox.sqlite3. Oficjalna baza jest odrębna: agent_manager_data/simulator/world.sqlite3. Zmiana runtime_status na RUNNING nie jest wykonywana przez silnik.
 

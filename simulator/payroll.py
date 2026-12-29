@@ -4,7 +4,7 @@ import hashlib
 import re
 from typing import Any
 
-from .economy import EconomySimulator, _format_srt
+from .economy import EconomyError, EconomySimulator, _format_srt
 from .engine import SimulationEngine, SimulationError
 
 
@@ -52,6 +52,13 @@ class PayrollSimulator:
         ).hexdigest()[:24].upper()
         return f"PAYBATCH-{digest}"
 
+    @staticmethod
+    def _tax_operation_id(organization_id: str, employee_id: str, period: str) -> str:
+        digest = hashlib.sha256(
+            f"{organization_id}:{employee_id}:{period}:WITHHOLDING".encode("utf-8")
+        ).hexdigest().upper()
+        return f"PAYROLLTAX-{digest}"
+
     def _organization(self, organization_id: str) -> dict[str, Any]:
         entity = self.engine.state["entities"].get(f"org-{organization_id}")
         if entity is None or entity.get("entity_type") != "organization":
@@ -82,8 +89,10 @@ class PayrollSimulator:
 
     def _load_state(self) -> dict[str, Any]:
         salaries: dict[tuple[str, str, str], dict[str, Any]] = {}
+        tax_policies: dict[str, dict[str, Any]] = {}
+        tax_policy_months: set[tuple[str, str]] = set()
         batches: dict[tuple[str, str], dict[str, Any]] = {}
-        for event in self.engine.state["domain_events"]:
+        for event_sequence, event in enumerate(self.engine.state["domain_events"], start=1):
             event_type = event["event_type"]
             payload = event["payload"]
             if event_type == "economy.payroll_salary_set":
@@ -118,6 +127,69 @@ class PayrollSimulator:
                     "approved_at": event["occurred_at"],
                     "event_id": event["event_id"],
                 }
+            elif event_type == "economy.payroll_tax_policy_set":
+                self.economy._verify_owner_payload_signature(event_type, payload)
+                policy = payload.get("policy")
+                if not isinstance(policy, dict):
+                    raise SimulationError("Stored payroll tax policy is invalid.")
+                policy_id = policy.get("policy_id")
+                organization_id = policy.get("organization_id")
+                effective_month = policy.get("effective_month")
+                rate_bps = policy.get("rate_bps")
+                government_account_id = policy.get("government_account_id")
+                legal_basis_law_id = policy.get("legal_basis_law_id")
+                if (
+                    not isinstance(policy_id, str)
+                    or not policy_id.strip()
+                    or policy_id in tax_policies
+                    or not isinstance(organization_id, str)
+                    or not organization_id.strip()
+                    or not isinstance(effective_month, str)
+                    or not _MONTH.fullmatch(effective_month)
+                    or type(rate_bps) is not int
+                    or not 0 <= rate_bps < 10000
+                    or not isinstance(government_account_id, str)
+                    or not government_account_id.strip()
+                    or not isinstance(legal_basis_law_id, str)
+                    or not legal_basis_law_id.strip()
+                    or not isinstance(policy.get("approval_reference"), str)
+                    or not policy["approval_reference"].strip()
+                    or policy.get("tax_type") != "PAYROLL_WITHHOLDING"
+                    or policy.get("currency") != "SRT"
+                    or policy.get("approved_by") != "OWNER"
+                    or effective_month < event["occurred_at"][:7]
+                ):
+                    raise SimulationError("Stored payroll tax policy fields are invalid.")
+                month_key = (organization_id, effective_month)
+                if month_key in tax_policy_months:
+                    raise SimulationError("Duplicate payroll tax policy for organization and effective month.")
+                try:
+                    legal_basis = self.economy._require_active_tax_law(
+                        legal_basis_law_id,
+                        event["occurred_at"],
+                        event_sequence,
+                    )
+                except EconomyError as exc:
+                    raise SimulationError(f"Payroll tax policy has no active TAXATION law: {exc}") from exc
+                if policy.get("legal_basis_publication_reference") != legal_basis["publication_reference"]:
+                    raise SimulationError("Payroll tax policy legal publication reference does not match the promulgated act.")
+                tax_policies[policy_id] = {
+                    "policy_id": policy_id,
+                    "organization_id": organization_id,
+                    "tax_type": "PAYROLL_WITHHOLDING",
+                    "rate_bps": rate_bps,
+                    "effective_month": effective_month,
+                    "government_account_id": government_account_id,
+                    "legal_basis_law_id": legal_basis_law_id,
+                    "legal_basis_publication_reference": legal_basis["publication_reference"],
+                    "approval_reference": policy["approval_reference"].strip(),
+                    "currency": "SRT",
+                    "approved_by": "OWNER",
+                    "event_id": event["event_id"],
+                    "event_sequence": event_sequence,
+                    "effective_at": event["occurred_at"],
+                }
+                tax_policy_months.add(month_key)
             elif event_type == "economy.payroll_batch_paid":
                 self.economy._verify_owner_payload_signature(event_type, payload)
                 organization_id = payload.get("organization_id")
@@ -144,27 +216,53 @@ class PayrollSimulator:
                     raise SimulationError("Stored payroll batch is invalid.")
                 payment_ids = set()
                 payment_total = 0
+                net_total = 0
+                withheld_total = 0
                 for payment in payments:
                     if not isinstance(payment, dict):
                         raise SimulationError("Stored payroll batch contains an invalid payment.")
                     employee_id = payment.get("employee_id")
                     amount = payment.get("amount_minor")
+                    net_amount = payment.get("net_amount_minor", amount)
+                    withheld_amount = payment.get("withheld_amount_minor", 0)
+                    tax_transaction_id = payment.get("tax_transaction_id", "")
+                    tax_account_id = payment.get("tax_account_id", "")
                     if (
                         not isinstance(employee_id, str)
                         or not employee_id.strip()
                         or employee_id in payment_ids
                         or type(amount) is not int
                         or amount <= 0
+                        or type(net_amount) is not int
+                        or net_amount <= 0
+                        or type(withheld_amount) is not int
+                        or withheld_amount < 0
+                        or net_amount + withheld_amount != amount
                         or not isinstance(payment.get("payee_account_id"), str)
                         or not payment["payee_account_id"].strip()
                         or not isinstance(payment.get("transaction_id"), str)
                         or not payment["transaction_id"].strip()
+                        or not isinstance(tax_transaction_id, str)
+                        or not isinstance(tax_account_id, str)
+                        or (withheld_amount > 0 and (not tax_transaction_id.strip() or not tax_account_id.strip()))
+                        or (withheld_amount == 0 and tax_transaction_id.strip())
                     ):
                         raise SimulationError("Stored payroll batch contains an invalid payment.")
                     payment_ids.add(employee_id)
                     payment_total += amount
-                if payment_total != total:
-                    raise SimulationError("Stored payroll batch total does not match its payments.")
+                    net_total += net_amount
+                    withheld_total += withheld_amount
+                recorded_net = payload.get("total_net_paid_minor", total)
+                recorded_withheld = payload.get("total_withheld_minor", 0)
+                if (
+                    payment_total != total
+                    or type(recorded_net) is not int
+                    or type(recorded_withheld) is not int
+                    or recorded_net != net_total
+                    or recorded_withheld != withheld_total
+                    or (withheld_total > 0 and not payload.get("tax_policy_id"))
+                ):
+                    raise SimulationError("Stored payroll batch totals do not match its payments.")
                 key = (organization_id, period)
                 if key in batches:
                     raise SimulationError("Duplicate payroll batch in event history.")
@@ -173,7 +271,11 @@ class PayrollSimulator:
                     "recorded_at": event["occurred_at"],
                     "event_id": event["event_id"],
                 }
-        return {"salary_policies": salaries, "batches": batches}
+        return {
+            "salary_policies": salaries,
+            "tax_policies": tax_policies,
+            "batches": batches,
+        }
 
     def set_salary(
         self,
@@ -202,6 +304,18 @@ class PayrollSimulator:
             )
 
         state = self._load_state()
+        if (organization_id, effective_month) in state["batches"]:
+            raise SimulationError("Salary policies cannot be changed after payroll for this organization and month is completed.")
+        _, transactions, _, _ = self.economy._load_snapshot()
+        payroll_reference = f"PAYROLL-{organization_id}-{effective_month}"
+        tax_reference = f"PAYROLL-TAX-{organization_id}-{effective_month}"
+        if any(
+            item.get("reference") in {payroll_reference, tax_reference}
+            for item in transactions
+        ):
+            raise SimulationError(
+                "Salary policies cannot be changed after payroll payments for this organization and month have started."
+            )
         key = (organization_id, employee_id, effective_month)
         if key in state["salary_policies"]:
             raise SimulationError(
@@ -228,6 +342,105 @@ class PayrollSimulator:
             "monthly_salary_srt": _format_srt(monthly_salary_minor),
         }
 
+    def set_withholding_policy(
+        self,
+        policy_id: str,
+        organization_id: str,
+        rate_bps: int,
+        effective_month: str,
+        government_account_id: str,
+        legal_basis_law_id: str,
+        approval_reference: str,
+        owner_secret: str,
+    ) -> dict[str, Any]:
+        self.economy._verify_owner_secret(owner_secret)
+        self._organization(organization_id)
+        if not isinstance(policy_id, str) or not policy_id.strip() or len(policy_id) > 128:
+            raise SimulationError("policy_id must be a non-empty identifier of at most 128 characters.")
+        if type(rate_bps) is not int or not 0 <= rate_bps < 10000:
+            raise SimulationError("Payroll withholding rate must be an integer from 0 to 9999 basis points.")
+        effective_month = self._month(effective_month, "effective month")
+        if effective_month < self.engine.simulation_time.strftime("%Y-%m"):
+            raise SimulationError("Payroll tax policies cannot take effect retroactively.")
+        if not isinstance(government_account_id, str) or not government_account_id.strip():
+            raise SimulationError("government_account_id must be a non-empty string.")
+        if not isinstance(legal_basis_law_id, str) or not legal_basis_law_id.strip():
+            raise SimulationError("legal_basis_law_id must be a non-empty string.")
+        if not isinstance(approval_reference, str) or not approval_reference.strip():
+            raise SimulationError("A non-empty owner approval reference is required.")
+
+        accounts, _, _, _ = self.economy._load_snapshot()
+        tax_account = next(
+            (item for item in accounts if item["account_id"] == government_account_id),
+            None,
+        )
+        if tax_account is None or (
+            tax_account["owner_type"] != "GOVERNMENT"
+            or tax_account["account_type"] != "ASSET"
+            or tax_account["currency"] != "SRT"
+            or tax_account["status"] != "ACTIVE"
+        ):
+            raise SimulationError(
+                "Payroll withholding requires an ACTIVE GOVERNMENT SRT asset account."
+            )
+        try:
+            legal_basis = self.economy._require_active_tax_law(
+                legal_basis_law_id,
+                self.engine.simulation_time.isoformat(),
+                self.engine.state["sequence"] + 1,
+            )
+        except EconomyError as exc:
+            raise SimulationError(f"Payroll withholding requires an active TAXATION law: {exc}") from exc
+
+        state = self._load_state()
+        if (organization_id, effective_month) in state["batches"]:
+            raise SimulationError("Payroll tax policies cannot be changed after payroll for this organization and month is completed.")
+        _, transactions, _, _ = self.economy._load_snapshot()
+        payroll_reference = f"PAYROLL-{organization_id}-{effective_month}"
+        tax_reference = f"PAYROLL-TAX-{organization_id}-{effective_month}"
+        if any(
+            item.get("reference") in {payroll_reference, tax_reference}
+            for item in transactions
+        ):
+            raise SimulationError("Payroll tax policies cannot be changed after payments for this organization and month have started.")
+        if policy_id in state["tax_policies"]:
+            raise SimulationError(f"Payroll tax policy already exists: {policy_id}")
+        if any(
+            item["organization_id"] == organization_id
+            and item["effective_month"] == effective_month
+            for item in state["tax_policies"].values()
+        ):
+            raise SimulationError(
+                "A payroll tax policy already exists for this organization and effective month."
+            )
+        policy = {
+            "policy_id": policy_id.strip(),
+            "organization_id": organization_id,
+            "tax_type": "PAYROLL_WITHHOLDING",
+            "rate_bps": rate_bps,
+            "effective_month": effective_month,
+            "government_account_id": government_account_id,
+            "legal_basis_law_id": legal_basis_law_id,
+            "legal_basis_publication_reference": legal_basis["publication_reference"],
+            "approval_reference": approval_reference.strip(),
+            "currency": "SRT",
+            "approved_by": "OWNER",
+        }
+        payload = {"policy": policy}
+        payload["owner_signature"] = self.economy._sign_owner_payload(
+            "economy.payroll_tax_policy_set", payload, owner_secret,
+        )
+        event = self.engine.record_domain_event("economy.payroll_tax_policy_set", payload)
+        return {
+            "created": True,
+            **policy,
+            "rate_percent": rate_bps / 100,
+            "effective_after_event_id": event.event_id,
+            "event_id": event.event_id,
+            "owner_approved": True,
+            "official_world_modified": False,
+        }
+
     def _salary_for(
         self,
         state: dict[str, Any],
@@ -241,6 +454,19 @@ class PayrollSimulator:
             if org_id == organization_id
             and emp_id == employee_id
             and effective <= period
+        ]
+        return max(candidates, key=lambda item: item["effective_month"]) if candidates else None
+
+    def _tax_policy_for(
+        self,
+        state: dict[str, Any],
+        organization_id: str,
+        period: str,
+    ) -> dict[str, Any] | None:
+        candidates = [
+            item for item in state["tax_policies"].values()
+            if item["organization_id"] == organization_id
+            and item["effective_month"] <= period
         ]
         return max(candidates, key=lambda item: item["effective_month"]) if candidates else None
 
@@ -269,13 +495,38 @@ class PayrollSimulator:
                 "Payroll source account must be an ACTIVE ORGANIZATION asset account owned by the employer."
             )
 
-        transaction_by_operation = {
-            item["operation_id"]: item for item in transactions
-        }
+        tax_policy = self._tax_policy_for(state, organization_id, period)
+        tax_account_id = None
+        if tax_policy is not None:
+            try:
+                self.economy._require_active_tax_law(
+                    tax_policy["legal_basis_law_id"],
+                    self.engine.simulation_time.isoformat(),
+                    self.engine.state["sequence"] + 1,
+                )
+            except EconomyError as exc:
+                raise SimulationError(
+                    f"Payroll withholding policy is no longer backed by an active TAXATION law: {exc}"
+                ) from exc
+            tax_account_id = tax_policy["government_account_id"]
+            tax_account = account_index.get(tax_account_id)
+            if tax_account is None or (
+                tax_account.get("owner_type") != "GOVERNMENT"
+                or tax_account.get("account_type") != "ASSET"
+                or tax_account.get("currency") != "SRT"
+                or tax_account.get("status") != "ACTIVE"
+            ):
+                raise SimulationError(
+                    "Payroll withholding requires an ACTIVE GOVERNMENT SRT asset account."
+                )
+
+        transaction_by_operation = {item["operation_id"]: item for item in transactions}
         rows = []
         missing = []
         total_due = 0
         already_paid = 0
+        total_net = 0
+        total_withheld = 0
         for employment in self._active_employees(organization_id):
             attrs = employment["attributes"]
             employee_id = attrs["employee_id"]
@@ -283,47 +534,105 @@ class PayrollSimulator:
             if salary is None:
                 missing.append(employee_id)
                 continue
-            amount = salary["monthly_salary_minor"]
-            operation_id = self._operation_id(organization_id, employee_id, period)
-            prior = transaction_by_operation.get(operation_id)
-            total_due += amount
-            if prior is not None:
-                expected_entries = sorted([
-                    (source_account_id, "CREDIT", str(amount)),
-                    (
-                        self._payee_account_id(organization_id, employee_id),
-                        "DEBIT",
-                        str(amount),
-                    ),
-                ])
+
+            gross = salary["monthly_salary_minor"]
+            withheld = (
+                gross * tax_policy["rate_bps"] // 10000
+                if tax_policy is not None else 0
+            )
+            net = gross - withheld
+            if net <= 0:
+                raise SimulationError(
+                    f"Payroll withholding leaves no positive salary payment for {employee_id}."
+                )
+            net_operation_id = self._operation_id(organization_id, employee_id, period)
+            tax_operation_id = self._tax_operation_id(organization_id, employee_id, period)
+            prior_net = transaction_by_operation.get(net_operation_id)
+            prior_tax = transaction_by_operation.get(tax_operation_id)
+            expected_net_entries = sorted([
+                (source_account_id, "CREDIT", str(net)),
+                (self._payee_account_id(organization_id, employee_id), "DEBIT", str(net)),
+            ])
+            net_paid = 0
+            if prior_net is not None:
                 prior_entries = sorted(
                     (item["account_id"], item["side"], item["amount_minor"])
                     for item in entries
-                    if item["transaction_id"] == prior["transaction_id"]
+                    if item["transaction_id"] == prior_net["transaction_id"]
                 )
                 if (
-                    prior.get("actor_id") != "OWNER"
-                    or prior.get("reference") != f"PAYROLL-{organization_id}-{period}"
-                    or prior.get("description")
+                    prior_net.get("actor_id") != "OWNER"
+                    or prior_net.get("reference") != f"PAYROLL-{organization_id}-{period}"
+                    or prior_net.get("description")
                     != f"Monthly salary for {employee_id}, period {period}."
-                    or prior.get("transaction_type") != "PAYROLL"
-                    or prior_entries != expected_entries
+                    or prior_net.get("transaction_type") != "PAYROLL"
+                    or prior_entries != expected_net_entries
                 ):
                     raise SimulationError(
-                        f"Payroll operation ID collision or inconsistent payment for {employee_id}."
+                        f"Payroll operation ID collision or inconsistent net payment for {employee_id}."
                     )
-                already_paid += amount
+                net_paid = net
+
+            tax_paid = 0
+            if withheld > 0:
+                expected_tax_entries = sorted([
+                    (source_account_id, "CREDIT", str(withheld)),
+                    (tax_account_id, "DEBIT", str(withheld)),
+                ])
+                if prior_tax is not None:
+                    prior_tax_entries = sorted(
+                        (item["account_id"], item["side"], item["amount_minor"])
+                        for item in entries
+                        if item["transaction_id"] == prior_tax["transaction_id"]
+                    )
+                    expected_description = (
+                        f"Payroll withholding for {employee_id}, period {period}, "
+                        f"policy {tax_policy['policy_id']}."
+                    )
+                    if (
+                        prior_net is None
+                        or prior_tax.get("actor_id") != "OWNER"
+                        or prior_tax.get("reference") != f"PAYROLL-TAX-{organization_id}-{period}"
+                        or prior_tax.get("description") != expected_description
+                        or prior_tax.get("transaction_type") != "INTERNAL_TRANSFER"
+                        or prior_tax_entries != expected_tax_entries
+                    ):
+                        raise SimulationError(
+                            f"Payroll tax operation ID collision or inconsistent withholding for {employee_id}."
+                        )
+                    tax_paid = withheld
+            elif prior_tax is not None:
+                raise SimulationError(
+                    f"Unexpected payroll tax transaction exists for {employee_id} without an effective withholding."
+                )
+
+            paid_for_employee = net_paid + tax_paid
+            if paid_for_employee > gross:
+                raise SimulationError(f"Recorded payroll payments exceed gross salary for {employee_id}.")
+            total_due += gross
+            already_paid += paid_for_employee
+            total_net += net
+            total_withheld += withheld
             rows.append({
                 "employee_id": employee_id,
                 "role": attrs.get("role", ""),
                 "department": attrs.get("department", ""),
-                "monthly_salary_minor": amount,
-                "monthly_salary_srt": _format_srt(amount),
-                "effective_month": salary["effective_month"],
+                "monthly_salary_minor": gross,
+                "monthly_salary_srt": _format_srt(gross),
+                "net_payable_minor": net,
+                "net_payable_srt": _format_srt(net),
+                "withheld_minor": withheld,
+                "withheld_srt": _format_srt(withheld),
+                "tax_rate_bps": tax_policy["rate_bps"] if tax_policy else 0,
+                "tax_policy_id": tax_policy["policy_id"] if tax_policy else None,
+                "tax_account_id": tax_account_id if withheld > 0 else None,
                 "payee_account_id": self._payee_account_id(organization_id, employee_id),
-                "operation_id": operation_id,
-                "already_paid": prior is not None,
-                "transaction_id": prior.get("transaction_id") if prior else None,
+                "operation_id": net_operation_id,
+                "tax_operation_id": tax_operation_id if withheld > 0 else None,
+                "already_paid": paid_for_employee == gross,
+                "already_paid_minor": paid_for_employee,
+                "transaction_id": prior_net.get("transaction_id") if prior_net else None,
+                "tax_transaction_id": prior_tax.get("transaction_id") if prior_tax else None,
             })
 
         remaining = total_due - already_paid
@@ -332,6 +641,18 @@ class PayrollSimulator:
         available = max(0, balance - reserved)
         sufficient = available >= remaining
         active_count = len(self._active_employees(organization_id))
+        withholding = (
+            {"status": "NOT_CONFIGURED"}
+            if tax_policy is None
+            else {
+                "status": "CONFIGURED",
+                "policy_id": tax_policy["policy_id"],
+                "rate_bps": tax_policy["rate_bps"],
+                "rate_percent": tax_policy["rate_bps"] / 100,
+                "government_account_id": tax_policy["government_account_id"],
+                "legal_basis_law_id": tax_policy["legal_basis_law_id"],
+            }
+        )
         return {
             "mode": "SANDBOX",
             "read_only": True,
@@ -345,6 +666,10 @@ class PayrollSimulator:
             "payments": rows,
             "total_due_minor": total_due,
             "total_due_srt": _format_srt(total_due),
+            "total_net_payable_minor": total_net,
+            "total_net_payable_srt": _format_srt(total_net),
+            "total_withheld_minor": total_withheld,
+            "total_withheld_srt": _format_srt(total_withheld),
             "already_paid_minor": already_paid,
             "remaining_payable_minor": remaining,
             "remaining_payable_srt": _format_srt(remaining),
@@ -359,7 +684,7 @@ class PayrollSimulator:
                 and sufficient
                 and (organization_id, period) not in state["batches"]
             ),
-            "payroll_tax_withholding": "NOT_CONFIGURED",
+            "payroll_tax_withholding": withholding,
         }
 
     def run(
@@ -410,10 +735,11 @@ class PayrollSimulator:
                 raise SimulationError(
                     f"Payroll destination account collision for employee {employee_id}."
                 )
-            transfer = self.economy.transfer(
+
+            net_transfer = self.economy.transfer(
                 source_account_id,
                 payee_account_id,
-                payment["monthly_salary_minor"],
+                payment["net_payable_minor"],
                 "OWNER",
                 payment["operation_id"],
                 f"PAYROLL-{organization_id}-{period}",
@@ -421,16 +747,40 @@ class PayrollSimulator:
                 owner_secret=owner_secret,
                 transaction_type="PAYROLL",
             )
+            tax_transfer = None
+            if payment["withheld_minor"] > 0:
+                tax_transfer = self.economy.transfer(
+                    source_account_id,
+                    payment["tax_account_id"],
+                    payment["withheld_minor"],
+                    "OWNER",
+                    payment["tax_operation_id"],
+                    f"PAYROLL-TAX-{organization_id}-{period}",
+                    (
+                        f"Payroll withholding for {employee_id}, period {period}, "
+                        f"policy {payment['tax_policy_id']}."
+                    ),
+                    owner_secret=owner_secret,
+                    transaction_type="INTERNAL_TRANSFER",
+                )
             results.append({
                 "employee_id": employee_id,
                 "payee_account_id": payee_account_id,
                 "amount_minor": payment["monthly_salary_minor"],
-                "amount_srt": payment["monthly_salary_srt"],
-                "transaction_id": transfer["transaction_id"],
-                "idempotent_replay": transfer.get("idempotent_replay", False),
+                "net_amount_minor": payment["net_payable_minor"],
+                "withheld_amount_minor": payment["withheld_minor"],
+                "tax_account_id": payment["tax_account_id"] or "",
+                "transaction_id": net_transfer["transaction_id"],
+                "tax_transaction_id": tax_transfer["transaction_id"] if tax_transfer else "",
+                "idempotent_replay": net_transfer.get("idempotent_replay", False),
+                "tax_idempotent_replay": (
+                    tax_transfer.get("idempotent_replay", False) if tax_transfer else False
+                ),
             })
 
         total = sum(item["amount_minor"] for item in results)
+        total_net = sum(item["net_amount_minor"] for item in results)
+        total_withheld = sum(item["withheld_amount_minor"] for item in results)
         payload = {
             "batch_id": self._batch_id(organization_id, period),
             "organization_id": organization_id,
@@ -438,6 +788,13 @@ class PayrollSimulator:
             "source_account_id": source_account_id,
             "currency": "SRT",
             "total_paid_minor": total,
+            "total_net_paid_minor": total_net,
+            "total_withheld_minor": total_withheld,
+            "tax_policy_id": (
+                preview["payroll_tax_withholding"].get("policy_id")
+                if preview["payroll_tax_withholding"]["status"] == "CONFIGURED"
+                else None
+            ),
             "payments": results,
             "approved_by": "OWNER",
         }
@@ -454,6 +811,11 @@ class PayrollSimulator:
             "employee_count": len(results),
             "total_paid_minor": total,
             "total_paid_srt": _format_srt(total),
+            "total_net_paid_minor": total_net,
+            "total_net_paid_srt": _format_srt(total_net),
+            "total_withheld_minor": total_withheld,
+            "total_withheld_srt": _format_srt(total_withheld),
+            "tax_policy_id": payload["tax_policy_id"],
             "payments": results,
             "official_world_modified": False,
         }
@@ -466,22 +828,36 @@ class PayrollSimulator:
                 item["organization_id"], item["employee_id"], item["effective_month"],
             ),
         )
+        tax_policies = sorted(
+            state["tax_policies"].values(),
+            key=lambda item: (item["organization_id"], item["effective_month"], item["policy_id"]),
+        )
         batches = sorted(
             state["batches"].values(),
             key=lambda item: (item["period"], item["organization_id"]),
+        )
+        total_gross = sum(item["total_paid_minor"] for item in batches)
+        total_withheld = sum(item.get("total_withheld_minor", 0) for item in batches)
+        withholding_report = (
+            {"status": "NOT_CONFIGURED", "policies": []}
+            if not tax_policies
+            else {
+                "status": "CONFIGURED",
+                "policies": tax_policies,
+            }
         )
         return {
             "mode": "SANDBOX",
             "salary_policy_count": len(policies),
             "salary_policies": policies,
+            "payroll_tax_policy_count": len(tax_policies),
+            "payroll_tax_policies": tax_policies,
             "completed_batch_count": len(batches),
             "completed_batches": batches,
-            "total_payroll_paid_minor": sum(
-                item["total_paid_minor"] for item in batches
-            ),
-            "total_payroll_paid_srt": _format_srt(sum(
-                item["total_paid_minor"] for item in batches
-            )),
-            "payroll_tax_withholding": "NOT_CONFIGURED",
+            "total_payroll_paid_minor": total_gross,
+            "total_payroll_paid_srt": _format_srt(total_gross),
+            "total_payroll_withheld_minor": total_withheld,
+            "total_payroll_withheld_srt": _format_srt(total_withheld),
+            "payroll_tax_withholding": withholding_report,
             "official_world_modified": False,
         }

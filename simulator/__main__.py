@@ -43,6 +43,7 @@ def main() -> int:
     modes.add_argument("--sandbox-economy-report", action="store_true", help="Show SRT accounts and balances in the isolated sandbox")
     modes.add_argument("--sandbox-payroll-report", action="store_true", help="Show owner-approved salary policies and completed payroll batches")
     modes.add_argument("--sandbox-payroll-set-salary", nargs=5, metavar=("ORG_ID", "EMPLOYEE_ID", "MONTHLY_MINOR", "EFFECTIVE_MONTH", "APPROVAL_REFERENCE"), help="Set an owner-approved monthly salary in SRT minor units")
+    modes.add_argument("--sandbox-payroll-set-tax-policy", nargs=7, metavar=("POLICY_ID", "ORG_ID", "RATE_BPS", "EFFECTIVE_MONTH", "GOV_ACCOUNT_ID", "TAX_LAW_ID", "APPROVAL_REFERENCE"), help="Set owner-approved payroll withholding backed by an active TAXATION law")
     modes.add_argument("--sandbox-payroll-preview", nargs=3, metavar=("ORG_ID", "PERIOD", "SOURCE_ACCOUNT_ID"), help="Preview payroll costs and available funds without posting payments")
     modes.add_argument("--sandbox-payroll-run", nargs=3, metavar=("ORG_ID", "PERIOD", "SOURCE_ACCOUNT_ID"), help="Execute an owner-authorized monthly SRT payroll batch")
     modes.add_argument("--sandbox-public-budget-report", action="store_true", help="Show government SRT budget balances, reservations, tax receipts and expenditures")
@@ -262,6 +263,7 @@ def main() -> int:
         or args.sandbox_economy_report
         or args.sandbox_payroll_report
         or args.sandbox_payroll_set_salary is not None
+        or args.sandbox_payroll_set_tax_policy is not None
         or args.sandbox_payroll_preview is not None
         or args.sandbox_payroll_run is not None
         or args.sandbox_public_budget_report
@@ -480,6 +482,14 @@ def main() -> int:
             result = PayrollSimulator(engine).set_salary(
                 organization_id, employee_id, int(monthly_minor), effective_month,
                 approval_reference, owner_secret,
+            )
+        elif args.sandbox_payroll_set_tax_policy is not None:
+            policy_id, organization_id, rate_bps, effective_month, government_account_id, legal_basis_law_id, approval_reference = args.sandbox_payroll_set_tax_policy
+            owner_secret = getpass("Owner authorization secret: ")
+            result = PayrollSimulator(engine).set_withholding_policy(
+                policy_id, organization_id, int(rate_bps), effective_month,
+                government_account_id, legal_basis_law_id, approval_reference,
+                owner_secret,
             )
         elif args.sandbox_payroll_preview is not None:
             organization_id, period, source_account_id = args.sandbox_payroll_preview
