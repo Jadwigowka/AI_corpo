@@ -1599,7 +1599,7 @@ def main() -> int:
                 result = company.cancel_work_item(args.sandbox_cancel_work_item, args.reason)
         _json(result)
         return 0
-    except (GovernmentError, LegislationError, ParliamentError, PoliticsError, SimulationError, IntegrityError, OSError, ValueError) as exc:
+    except (GovernmentExecutionError, GovernmentError, LegislationError, ParliamentError, PoliticsError, SimulationError, IntegrityError, OSError, ValueError) as exc:
         print(f"SIMULATION ERROR: {exc}")
         return 2
 
