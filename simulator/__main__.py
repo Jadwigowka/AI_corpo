@@ -9,6 +9,7 @@ from pathlib import Path
 from .bootstrap import seed_registry_snapshot
 from .companies import CompanySimulator
 from .economy import EconomySimulator
+from .government import GovernmentError, GovernmentSimulator
 from .engine import SimulationEngine, SimulationError
 from .intercompany import IntercompanySimulator
 from .legislation import LegislationError, LegislationSimulator
@@ -57,6 +58,13 @@ def main() -> int:
     modes.add_argument("--sandbox-parliament-close-bill-vote", metavar="BILL_ID", help="Close a parliamentary bill vote after its deadline")
     modes.add_argument("--sandbox-parliament-certify-bill-vote", metavar="BILL_ID", help="Certify the recorded parliamentary bill vote")
     modes.add_argument("--sandbox-parliament-bill", metavar="BILL_ID", help="Show a sandbox bill and its vote status")
+    modes.add_argument("--sandbox-government-report", action="store_true", help="Show sandbox cabinets and confidence vote results")
+    modes.add_argument("--sandbox-government", metavar="GOVERNMENT_ID", help="Show a sandbox government cabinet")
+    modes.add_argument("--sandbox-government-propose", nargs=5, metavar=("GOVERNMENT_ID", "PARLIAMENT_ID", "PRIME_MINISTER_ID", "MINISTERS_JSON", "APPROVAL_REFERENCE"), help="Propose an elected-member cabinet for parliamentary confidence")
+    modes.add_argument("--sandbox-government-open-confidence-vote", nargs=5, metavar=("GOVERNMENT_ID", "OPENS_AT", "CLOSES_AT", "QUORUM_BPS", "PASSAGE_BPS"), help="Owner-authorize a parliamentary cabinet confidence vote")
+    modes.add_argument("--sandbox-government-cast-confidence-vote", nargs=2, metavar=("GOVERNMENT_ID", "CHOICE"), help="Cast FOR, AGAINST or ABSTAIN using an elected member token")
+    modes.add_argument("--sandbox-government-close-confidence-vote", metavar="GOVERNMENT_ID", help="Close a confidence vote after its configured deadline")
+    modes.add_argument("--sandbox-government-certify-confidence-vote", metavar="GOVERNMENT_ID", help="Certify the confidence vote and determine whether the cabinet takes office")
     modes.add_argument("--sandbox-laws-report", action="store_true", help="Show promulgated legal acts and their sandbox effective status")
     modes.add_argument("--sandbox-promulgate-bill", nargs=5, metavar=("BILL_ID", "LAW_ID", "CATEGORY", "PUBLICATION_REFERENCE", "EFFECTIVE_AT"), help="Owner-authorize publication of a certified PASSED parliamentary bill")
     modes.add_argument("--sandbox-law", metavar="LAW_ID", help="Show a promulgated legal act and its current status")
@@ -277,6 +285,13 @@ def main() -> int:
         or args.sandbox_parliament_close_bill_vote is not None
         or args.sandbox_parliament_certify_bill_vote is not None
         or args.sandbox_parliament_bill is not None
+        or args.sandbox_government_report
+        or args.sandbox_government is not None
+        or args.sandbox_government_propose is not None
+        or args.sandbox_government_open_confidence_vote is not None
+        or args.sandbox_government_cast_confidence_vote is not None
+        or args.sandbox_government_close_confidence_vote is not None
+        or args.sandbox_government_certify_confidence_vote is not None
         or args.sandbox_laws_report
         or args.sandbox_promulgate_bill is not None
         or args.sandbox_law is not None
@@ -559,6 +574,55 @@ def main() -> int:
         elif args.sandbox_parliament_bill is not None:
             result = ParliamentSimulator(engine).get_bill(
                 args.sandbox_parliament_bill
+            )
+        elif args.sandbox_government_report:
+            result = GovernmentSimulator(engine).report()
+        elif args.sandbox_government is not None:
+            result = GovernmentSimulator(engine).get_government(
+                args.sandbox_government
+            )
+        elif args.sandbox_government_propose is not None:
+            government_id, parliament_id, prime_minister_id, ministers_json, approval_reference = args.sandbox_government_propose
+            ministers = json.loads(ministers_json)
+            owner_secret = getpass("Owner authorization secret: ")
+            result = GovernmentSimulator(engine).propose_government(
+                government_id,
+                parliament_id,
+                prime_minister_id,
+                ministers,
+                approval_reference,
+                owner_secret,
+            )
+        elif args.sandbox_government_open_confidence_vote is not None:
+            government_id, opens_at, closes_at, quorum_text, passage_text = args.sandbox_government_open_confidence_vote
+            owner_secret = getpass("Owner authorization secret: ")
+            result = GovernmentSimulator(engine).open_confidence_vote(
+                government_id,
+                opens_at,
+                closes_at,
+                int(quorum_text),
+                int(passage_text),
+                owner_secret,
+            )
+        elif args.sandbox_government_cast_confidence_vote is not None:
+            government_id, choice = args.sandbox_government_cast_confidence_vote
+            member_token = getpass("Parliament member token (input hidden): ")
+            result = GovernmentSimulator(engine).cast_confidence_vote(
+                government_id,
+                member_token,
+                choice,
+            )
+        elif args.sandbox_government_close_confidence_vote is not None:
+            owner_secret = getpass("Owner authorization secret: ")
+            result = GovernmentSimulator(engine).close_confidence_vote(
+                args.sandbox_government_close_confidence_vote,
+                owner_secret,
+            )
+        elif args.sandbox_government_certify_confidence_vote is not None:
+            owner_secret = getpass("Owner authorization secret: ")
+            result = GovernmentSimulator(engine).certify_confidence_vote(
+                args.sandbox_government_certify_confidence_vote,
+                owner_secret,
             )
         elif args.sandbox_laws_report:
             result = LegislationSimulator(engine).report()
@@ -1387,7 +1451,7 @@ def main() -> int:
                 result = company.cancel_work_item(args.sandbox_cancel_work_item, args.reason)
         _json(result)
         return 0
-    except (LegislationError, ParliamentError, PoliticsError, SimulationError, IntegrityError, OSError, ValueError) as exc:
+    except (GovernmentError, LegislationError, ParliamentError, PoliticsError, SimulationError, IntegrityError, OSError, ValueError) as exc:
         print(f"SIMULATION ERROR: {exc}")
         return 2
 
