@@ -944,6 +944,7 @@ class EconomySimulator:
         self.engine.record_domain_event(
             "economy.transaction_posted",
             posting_payload,
+            occurred_at=timestamp,
         )
         return {
             "created": True,
@@ -1190,6 +1191,7 @@ class EconomySimulator:
         event = self.engine.record_domain_event(
             "economy.issuance_executed",
             execution_payload,
+            occurred_at=timestamp,
         )
         return {
             "executed": True,
@@ -1459,6 +1461,7 @@ class EconomySimulator:
         event = self.engine.record_domain_event(
             "economy.development_reward_paid",
             payout_payload,
+            occurred_at=timestamp,
         )
         return {
             "paid": True,
