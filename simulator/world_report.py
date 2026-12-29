@@ -67,6 +67,9 @@ class WorldReportSimulator:
                     for item in payroll["completed_batches"]
                 ),
                 "payroll_withheld_minor": payroll["total_payroll_withheld_minor"],
+                "payroll_withholding_gross_minor": payroll["total_payroll_withholding_gross_minor"],
+                "payroll_withholding_reversed_minor": payroll["total_payroll_withholding_reversed_minor"],
+                "payroll_withholding_net_collected_minor": payroll["total_payroll_withholding_net_collected_minor"],
                 "government_directives": government_execution["ministry_directive_count"],
                 "government_execution_work_items": government_execution["execution_work_item_count"],
                 "government_overdue_executions": government_execution["overdue_execution_count"],
