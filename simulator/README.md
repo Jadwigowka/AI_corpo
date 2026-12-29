@@ -143,7 +143,7 @@ python -m simulator --sandbox-list-incoming-inventory
 python -m simulator --sandbox-cancel-intercompany-order ORDER_ID --reason "Powód anulowania"
 ```
 
-Dostawa zmniejsza stan magazynowy dostawcy i zwiększa ewidencję przyjęć kupującego. Po wysłaniu przesyłki anulowanie jest blokowane; zwroty i wyjątki transportowe wymagają osobnego procesu. Moduł nie obsługuje cen, faktur, płatności ani SRT.
+Dostawa zmniejsza globalny stan dostawcy i zwiększa ewidencję przyjęć kupującego. Jeśli dostawca ma magazyny, akceptacja rezerwuje w nich ilości FIFO, wysyłka odejmuje towar z magazynów źródłowych, a odbiór księguje go w pierwszym utworzonym aktywnym magazynie kupującego. Kontrolowana jest pojemność magazynu docelowego. Bez magazynów zachowany jest dotychczasowy przepływ globalny. Po wysłaniu przesyłki anulowanie jest blokowane. Zwroty nadal nie aktualizują fizycznych stanów magazynowych. Moduł nie obsługuje cen, faktur, płatności ani SRT.
 
 
 ### Zwroty międzyfirmowe — sandbox
@@ -172,7 +172,7 @@ Ukończenie produkcji zwiększa globalny stan produktu i jednocześnie przyjmuje
 
 Akceptacja zamówienia rezerwuje dostępne ilości w magazynach (FIFO), dostawa zmniejsza stan lokalizacyjny, a anulowanie zwalnia rezerwację. Rezerwacje zamówień klientów i przesunięć wewnętrznych współdzielą limit dostępnego stanu. Jeżeli organizacja nie ma aktywnych magazynów, produkcja zachowuje dotychczasowy globalny stan bez lokalizacji.
 
-Dostawy międzyfirmowe i zwroty nadal nie aktualizują automatycznie stanów magazynowych; ich integracja pozostaje otwarta.
+Dostawy międzyfirmowe aktualizują już lokalizacje: akceptacja rezerwuje ilości FIFO w magazynach dostawcy, wysyłka pomniejsza stan źródłowy, a odbiór przyjmuje towar do pierwszego utworzonego aktywnego magazynu kupującego (z kontrolą pojemności). Jeśli kupujący nie ma magazynu, dotychczasowa ewidencja przyjęć pozostaje dostępna. Zwroty nadal wymagają integracji z lokalizacjami magazynowymi.
 
 ## Magazyny i przesunięcia wewnętrzne — sandbox
 
