@@ -83,6 +83,17 @@ class CommunicationServiceTests(unittest.TestCase):
         self.assertEqual(sent[0]["status"], "READ")
         self.assertEqual(sent[0]["recipient_status"]["AGENT-B"]["status"], "READ")
 
+    def test_administrator_inbox_view_does_not_impersonate_agent_delivery(self):
+        message = self._send()
+        admin_view = self.service.admin_inbox("AGENT-B")
+        self.assertEqual(len(admin_view), 1)
+        self.assertEqual(admin_view[0]["status"], "SENT")
+        self.assertEqual(self.mailbox_a.sent()[0]["status"], "SENT")
+
+        agent_view = self.mailbox_b.inbox()
+        self.assertEqual(agent_view[0]["status"], "DELIVERED")
+        self.assertEqual(self.mailbox_a.sent()[0]["status"], "DELIVERED")
+
     def test_read_receipt_is_idempotent(self):
         message = self._send()
         first = self.mailbox_b.read(message["message_id"])
