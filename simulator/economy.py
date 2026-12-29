@@ -1985,6 +1985,7 @@ class EconomySimulator:
                 "seller_account_id": sale["seller_account_id"],
                 "government_account_id": policy["government_account_id"],
                 "policy_id": policy["policy_id"],
+                "legal_basis_law_id": policy["legal_basis_law_id"],
                 "tax_base_minor": sale["total_price_minor"],
                 "tax_base_srt": _format_srt(sale["total_price_minor"]),
                 "rate_bps": policy["rate_bps"],
