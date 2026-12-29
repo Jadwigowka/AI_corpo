@@ -13,6 +13,7 @@ from .engine import SimulationEngine, SimulationError
 from .intercompany import IntercompanySimulator
 from .logistics import LogisticsSimulator
 from .politics import PoliticsError, PoliticsSimulator
+from .parliament import ParliamentError, ParliamentSimulator
 from .transport import TransportSimulator
 from .store import IntegrityError, utc_iso
 
@@ -46,6 +47,15 @@ def main() -> int:
     modes.add_argument("--sandbox-politics-close-election", metavar="ELECTION_ID", help="Close an election after its configured end time")
     modes.add_argument("--sandbox-politics-certify-election", metavar="ELECTION_ID", help="Certify and freeze the audited election result")
     modes.add_argument("--sandbox-politics-results", metavar="ELECTION_ID", help="Show the certified election result")
+    modes.add_argument("--sandbox-parliament-report", action="store_true", help="Show elected parliament and bills in the sandbox")
+    modes.add_argument("--sandbox-parliament-create", nargs=4, metavar=("PARLIAMENT_ID", "ELECTION_ID", "TERM_START", "TERM_END"), help="Form a parliament from a certified election result")
+    modes.add_argument("--sandbox-parliament-register-member-token", nargs=2, metavar=("PARLIAMENT_ID", "MEMBER_ID"), help="Issue a one-use credential to an elected parliament member")
+    modes.add_argument("--sandbox-parliament-introduce-bill", nargs=5, metavar=("PARLIAMENT_ID", "BILL_ID", "TITLE", "CATEGORY", "BILL_TEXT"), help="Introduce a bill using an elected member credential")
+    modes.add_argument("--sandbox-parliament-open-bill-vote", nargs=5, metavar=("BILL_ID", "OPENS_AT", "CLOSES_AT", "QUORUM_BPS", "PASSAGE_BPS"), help="Owner-authorize parliamentary bill voting")
+    modes.add_argument("--sandbox-parliament-cast-bill-vote", nargs=2, metavar=("BILL_ID", "CHOICE"), help="Cast FOR, AGAINST or ABSTAIN using a hidden member token")
+    modes.add_argument("--sandbox-parliament-close-bill-vote", metavar="BILL_ID", help="Close a parliamentary bill vote after its deadline")
+    modes.add_argument("--sandbox-parliament-certify-bill-vote", metavar="BILL_ID", help="Certify the recorded parliamentary bill vote")
+    modes.add_argument("--sandbox-parliament-bill", metavar="BILL_ID", help="Show a sandbox bill and its vote status")
     modes.add_argument("--sandbox-economy-create-loan-contract", nargs=14, metavar=("LOAN_ID", "BANK_ID", "BANK_CASH_ACCOUNT_ID", "BANK_LOAN_ASSET_ACCOUNT_ID", "BANK_INTEREST_REVENUE_ACCOUNT_ID", "BORROWER_OWNER_TYPE", "BORROWER_OWNER_ID", "BORROWER_CASH_ACCOUNT_ID", "BORROWER_LOAN_LIABILITY_ACCOUNT_ID", "BORROWER_INTEREST_EXPENSE_ACCOUNT_ID", "PRINCIPAL_MINOR", "ANNUAL_INTEREST_BPS", "TERM_DAYS", "APPROVAL_REFERENCE"), help="Approve and reserve a bank loan before disbursement")
     modes.add_argument("--sandbox-economy-disburse-loan", metavar="LOAN_ID", help="Disburse an approved SRT bank loan")
     modes.add_argument("--sandbox-economy-repay-loan", nargs=3, metavar=("LOAN_ID", "PAYMENT_MINOR", "PAYMENT_REFERENCE"), help="Record a bank loan repayment with interest and principal split")
@@ -253,6 +263,15 @@ def main() -> int:
         or args.sandbox_politics_close_election is not None
         or args.sandbox_politics_certify_election is not None
         or args.sandbox_politics_results is not None
+        or args.sandbox_parliament_report
+        or args.sandbox_parliament_create is not None
+        or args.sandbox_parliament_register_member_token is not None
+        or args.sandbox_parliament_introduce_bill is not None
+        or args.sandbox_parliament_open_bill_vote is not None
+        or args.sandbox_parliament_cast_bill_vote is not None
+        or args.sandbox_parliament_close_bill_vote is not None
+        or args.sandbox_parliament_certify_bill_vote is not None
+        or args.sandbox_parliament_bill is not None
         or args.sandbox_run_days is not None
         or args.sandbox_list_work_items
         or args.sandbox_suggest_work_item_assignees is not None
@@ -465,6 +484,72 @@ def main() -> int:
         elif args.sandbox_politics_results is not None:
             result = PoliticsSimulator(engine).get_election_result(
                 args.sandbox_politics_results
+            )
+        elif args.sandbox_parliament_report:
+            result = ParliamentSimulator(engine).report()
+        elif args.sandbox_parliament_create is not None:
+            parliament_id, election_id, term_start, term_end = args.sandbox_parliament_create
+            owner_secret = getpass("Owner authorization secret: ")
+            result = ParliamentSimulator(engine).create_parliament(
+                parliament_id,
+                election_id,
+                term_start,
+                term_end,
+                owner_secret,
+            )
+        elif args.sandbox_parliament_register_member_token is not None:
+            parliament_id, member_id = args.sandbox_parliament_register_member_token
+            owner_secret = getpass("Owner authorization secret: ")
+            result = ParliamentSimulator(engine).register_member_token(
+                parliament_id,
+                member_id,
+                owner_secret,
+            )
+        elif args.sandbox_parliament_introduce_bill is not None:
+            parliament_id, bill_id, title, category, bill_text = args.sandbox_parliament_introduce_bill
+            member_token = getpass("Parliament member token (input hidden): ")
+            result = ParliamentSimulator(engine).introduce_bill(
+                parliament_id,
+                bill_id,
+                title,
+                bill_text,
+                category,
+                member_token,
+            )
+        elif args.sandbox_parliament_open_bill_vote is not None:
+            bill_id, opens_at, closes_at, quorum_text, passage_text = args.sandbox_parliament_open_bill_vote
+            owner_secret = getpass("Owner authorization secret: ")
+            result = ParliamentSimulator(engine).open_bill_vote(
+                bill_id,
+                opens_at,
+                closes_at,
+                int(quorum_text),
+                int(passage_text),
+                owner_secret,
+            )
+        elif args.sandbox_parliament_cast_bill_vote is not None:
+            bill_id, choice = args.sandbox_parliament_cast_bill_vote
+            member_token = getpass("Parliament member token (input hidden): ")
+            result = ParliamentSimulator(engine).cast_bill_vote(
+                bill_id,
+                member_token,
+                choice,
+            )
+        elif args.sandbox_parliament_close_bill_vote is not None:
+            owner_secret = getpass("Owner authorization secret: ")
+            result = ParliamentSimulator(engine).close_bill_vote(
+                args.sandbox_parliament_close_bill_vote,
+                owner_secret,
+            )
+        elif args.sandbox_parliament_certify_bill_vote is not None:
+            owner_secret = getpass("Owner authorization secret: ")
+            result = ParliamentSimulator(engine).certify_bill_vote(
+                args.sandbox_parliament_certify_bill_vote,
+                owner_secret,
+            )
+        elif args.sandbox_parliament_bill is not None:
+            result = ParliamentSimulator(engine).get_bill(
+                args.sandbox_parliament_bill
             )
         elif args.sandbox_economy_create_loan_contract is not None:
             (
@@ -1267,7 +1352,7 @@ def main() -> int:
                 result = company.cancel_work_item(args.sandbox_cancel_work_item, args.reason)
         _json(result)
         return 0
-    except (PoliticsError, SimulationError, IntegrityError, OSError, ValueError) as exc:
+    except (ParliamentError, PoliticsError, SimulationError, IntegrityError, OSError, ValueError) as exc:
         print(f"SIMULATION ERROR: {exc}")
         return 2
 
