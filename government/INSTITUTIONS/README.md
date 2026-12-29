@@ -1,6 +1,6 @@
 # Instytucje państwowe — projekt struktury
 
-**Status: SANDBOX_CABINET_ENGINE_IMPLEMENTED / NO ACTIVE CABINET.** Pozostałe instytucje pozostają na etapie projektu; nie obsadzono żadnego urzędu agentem ani nie uruchomiono oficjalnej administracji.
+**Status: SANDBOX_CABINET_AND_DISMISSAL_ENGINE_IMPLEMENTED / NO OFFICIAL CABINET.** Pozostałe instytucje pozostają na etapie projektu; nie obsadzono żadnego urzędu agentem ani nie uruchomiono oficjalnej administracji.
 
 Docelowy podział:
 - PARLIAMENT — władza ustawodawcza;
@@ -15,4 +15,4 @@ Każda instytucja wymaga mandatu, zakresu kompetencji, procedur, rejestru decyzj
 
 `simulator/government.py` pozwala zapisać propozycję gabinetu opartego wyłącznie na mandatach parlamentarnych, przypisać unikalne portfolio oraz poddać skład głosowaniu nad wotum zaufania. Status `ACTIVE` jest nadawany dopiero po certyfikacji głosowania z wymaganym kworum i większością. Skład partii koalicyjnych jest obliczany z członków gabinetu.
 
-Nie jest to jeszcze administracja wykonawcza: brak rejestru ministerstw i ich zespołów, obsady agentów, kompetencji wykonawczych, wotum nieufności, procedury dymisji ani automatycznego wpływu decyzji rządu na podatki, budżety i prawo. Wszystkie operacje finansowe pozostają odrębnymi, podpisywanymi działaniami sandboxa.
+Nie jest to jeszcze administracja wykonawcza: brak rejestru ministerstw i ich zespołów, obsady agentów, kompetencji wykonawczych, formalnych wniosków o wotum nieufności składanych samodzielnie przez posłów ani automatycznego wpływu decyzji rządu na podatki, budżety i prawo. Techniczny proces dymisji i propozycji następnego gabinetu jest dostępny w sandboxie. Wszystkie operacje finansowe pozostają odrębnymi, podpisywanymi działaniami sandboxa.
