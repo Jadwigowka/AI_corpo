@@ -596,5 +596,140 @@ class EconomyCliTests(unittest.TestCase):
         self.assertEqual(report["sales_tax_assessments"][0]["status"], "PAID")
         self.assertFalse(report["official_world_modified"])
 
+
+    def test_cli_public_expenditure_contract_reserves_and_pays_government_budget(self):
+        owner_secret = "cli-public-budget-owner-secret-long"
+        code, configure_output = self.run_cli(
+            "--sandbox-configure-owner-auth",
+            owner_passwords=[owner_secret, owner_secret],
+        )
+        self.assertEqual(code, 0, configure_output)
+
+        engine = SimulationEngine(
+            self.root,
+            self.root / "agent_manager_data/simulator/sandbox.sqlite3",
+            sandbox=True,
+        )
+        economy = EconomySimulator(engine)
+        account_specs = (
+            ("PUBLIC-RESERVE", "SYSTEM", "TREASURY", "ASSET", "DEBIT"),
+            ("MINISTRY-BUDGET", "GOVERNMENT", "MINISTRY-EDUCATION", "ASSET", "DEBIT"),
+            ("PUBLIC-SUPPLIER", "ORGANIZATION", "PUBLIC-SUPPLIER-ORG", "ASSET", "DEBIT"),
+            ("PUBLIC-EQUITY", "SYSTEM", "TREASURY-EQUITY", "EQUITY", "CREDIT"),
+        )
+        for account_id, owner_type, owner_id, account_type, normal_side in account_specs:
+            economy.open_account(
+                account_id,
+                owner_type,
+                owner_id,
+                "OWNER",
+            )
+
+        opening_transaction = {
+            "transaction_id": "TXN-PUBLIC-OPENING-001",
+            "operation_id": "OP-PUBLIC-OPENING-001",
+            "actor_id": "OWNER",
+            "timestamp": "2026-01-01T00:00:00.000000Z",
+            "transaction_type": "INTERNAL_TRANSFER",
+            "status": "POSTED",
+            "reference": "PUBLIC-EXPENDITURE-CLI-FIXTURE",
+            "description": "Test-only initial public treasury funding.",
+            "reverses_transaction_id": "",
+        }
+        opening_entries = [
+            {
+                "entry_id": "ENT-PUBLIC-OPENING-001",
+                "transaction_id": opening_transaction["transaction_id"],
+                "account_id": "PUBLIC-RESERVE",
+                "side": "DEBIT",
+                "amount_minor": "5000",
+            },
+            {
+                "entry_id": "ENT-PUBLIC-OPENING-002",
+                "transaction_id": opening_transaction["transaction_id"],
+                "account_id": "PUBLIC-EQUITY",
+                "side": "CREDIT",
+                "amount_minor": "5000",
+            },
+        ]
+        opening_payload = {
+            "transaction": opening_transaction,
+            "entries": opening_entries,
+        }
+        opening_payload["owner_signature"] = economy._sign_owner_payload(
+            "economy.transaction_posted",
+            opening_payload,
+            owner_secret,
+        )
+        engine.record_domain_event(
+            "economy.transaction_posted",
+            opening_payload,
+        )
+
+        code, transfer_output = self.run_cli(
+            "--sandbox-economy-transfer",
+            "PUBLIC-RESERVE",
+            "MINISTRY-BUDGET",
+            "4000",
+            "OWNER",
+            "OP-FUND-MINISTRY-CLI-001",
+            owner_passwords=[owner_secret],
+        )
+        self.assertEqual(code, 0, transfer_output)
+
+        code, contract_output = self.run_cli(
+            "--sandbox-economy-create-public-expenditure",
+            "PUBLIC-EXP-CLI-001",
+            "MINISTRY-BUDGET",
+            "PUBLIC-SUPPLIER",
+            "2500",
+            "EDUCATION",
+            "School laboratory equipment",
+            "Deliver and install the approved laboratory equipment at the school.",
+            "PUBLIC-APPROVAL-CLI-001",
+            owner_passwords=[owner_secret],
+        )
+        self.assertEqual(code, 0, contract_output)
+        contract = json.loads(contract_output)
+        self.assertEqual(contract["status"], "APPROVED")
+        self.assertTrue(contract["funds_reserved"])
+
+        code, report_output = self.run_cli("--sandbox-economy-report")
+        self.assertEqual(code, 0, report_output)
+        report = json.loads(report_output)
+        self.assertEqual(report["public_expenditure_committed_minor"], 2500)
+        self.assertEqual(report["public_expenditure_paid_minor"], 0)
+        ministry_reservation = next(
+            item for item in report["reserved_funds_by_budget"]
+            if item["budget_account_id"] == "MINISTRY-BUDGET"
+        )
+        self.assertEqual(ministry_reservation["public_expenditure_reserved_minor"], 2500)
+        self.assertEqual(ministry_reservation["available_minor"], 1500)
+
+        code, payment_output = self.run_cli(
+            "--sandbox-economy-pay-public-expenditure",
+            "PUBLIC-EXP-CLI-001",
+            "ACCEPTANCE-REFERENCE-CLI-001",
+            owner_passwords=[owner_secret],
+        )
+        self.assertEqual(code, 0, payment_output)
+        payment = json.loads(payment_output)
+        self.assertTrue(payment["paid"])
+        self.assertEqual(payment["amount_minor"], 2500)
+
+        code, final_output = self.run_cli("--sandbox-economy-report")
+        self.assertEqual(code, 0, final_output)
+        final_report = json.loads(final_output)
+        balances = {
+            item["account_id"]: item["balance_minor"]
+            for item in final_report["accounts"]
+        }
+        self.assertEqual(balances["MINISTRY-BUDGET"], 1500)
+        self.assertEqual(balances["PUBLIC-SUPPLIER"], 2500)
+        self.assertEqual(final_report["public_expenditure_contracts"][0]["status"], "PAID")
+        self.assertEqual(final_report["public_expenditure_paid_minor"], 2500)
+        self.assertEqual(final_report["public_expenditure_committed_minor"], 0)
+        self.assertFalse(final_report["official_world_modified"])
+
 if __name__ == "__main__":
     unittest.main()
