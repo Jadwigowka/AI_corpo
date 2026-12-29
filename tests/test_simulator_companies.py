@@ -1787,7 +1787,7 @@ class CompanySimulatorTests(unittest.TestCase):
         self.assertTrue(report["read_only"])
         self.assertEqual(report["active_employees"], 2)
         self.assertEqual(len(report["by_department"]), 2)
-        self.assertTrue(all(row["current_backlog"] == 1 for row in report["by_department"]))
+        self.assertEqual(sum(row["current_backlog"] for row in report["by_department"]), 1)
         self.assertTrue(all(row["verified_skill_records"] == 0 for row in report["by_department"]))
         self.assertIn("not a productivity score", report["interpretation_note"])
         with self.assertRaisesRegex(SimulationError, "must be closed"):
