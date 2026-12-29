@@ -168,7 +168,7 @@ Limit zgłaszanych zwrotów uwzględnia już otwarte i zakończone zwroty, aby n
 
 ## Integracja magazynów z produkcją i zamówieniami klientów
 
-Ukończenie produkcji zwiększa globalny stan produktu i jednocześnie przyjmuje gotową ilość do pierwszego aktywnego magazynu organizacji albo do magazynu wskazanego przez operatora. Kontrola pojemności odbywa się przed zapisem. Zużycie materiałów, ukończenie zlecenia i przyjęcie magazynowe są odtwarzane z jednego zdarzenia.
+Ukończenie produkcji zwiększa globalny stan produktu i jednocześnie przyjmuje gotową ilość do pierwszego utworzonego aktywnego magazynu organizacji albo do magazynu wskazanego przez operatora. Kontrola pojemności odbywa się przed zapisem. Zużycie materiałów, ukończenie zlecenia i przyjęcie magazynowe są odtwarzane z jednego zdarzenia.
 
 Akceptacja zamówienia rezerwuje dostępne ilości w magazynach (FIFO), dostawa zmniejsza stan lokalizacyjny, a anulowanie zwalnia rezerwację. Rezerwacje zamówień klientów i przesunięć wewnętrznych współdzielą limit dostępnego stanu. Jeżeli organizacja nie ma aktywnych magazynów, produkcja zachowuje dotychczasowy globalny stan bez lokalizacji.
 
