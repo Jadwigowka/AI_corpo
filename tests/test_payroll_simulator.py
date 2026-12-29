@@ -126,6 +126,11 @@ class PayrollSimulatorTests(unittest.TestCase):
         self.assertTrue(result["paid"])
         self.assertEqual(result["employee_count"], 2)
         self.assertEqual(result["total_paid_minor"], 3000)
+        payroll_transactions = [
+            item for item in self.economy._load_snapshot()[1]
+            if item["transaction_type"] == "PAYROLL"
+        ]
+        self.assertEqual(len(payroll_transactions), 2)
         self.assertEqual(
             sum(item["balance_minor"] for item in self.economy.report()["accounts"]
                 if item["owner_type"] == "AGENT"),
