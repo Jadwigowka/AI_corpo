@@ -1732,6 +1732,26 @@ class CompanySimulatorTests(unittest.TestCase):
             evidence["collaboration_metrics"],
         )
 
+    def test_collaboration_report_aggregates_employee_department_and_organization(self):
+        item = self.create_item()
+        self.company.record_employee_collaboration_event(item["work_item_id"], "HANDOFF", "AGENT-001", "AGENT-002", "A documented handoff with the implementation context.")
+        self.company.record_employee_collaboration_event(item["work_item_id"], "HELP_RESPONSE", "AGENT-002", "AGENT-001", "Provided a detailed response and verified the edge cases.")
+        self.engine.advance_time(days=1)
+        report = self.company.get_collaboration_report("2026-01-01", "2026-01-01", "ACME-001")
+        self.assertTrue(report["read_only"])
+        self.assertEqual(report["active_employees"], 2)
+        self.assertEqual(report["events_in_period"], 2)
+        self.assertEqual(report["employees_with_events"], 2)
+        self.assertEqual(report["metrics"]["handoffs_given"], 1)
+        self.assertEqual(report["metrics"]["help_responses_given"], 1)
+        self.assertEqual(len(report["by_department"]), 1)
+        self.assertEqual(report["by_department"][0]["events_in_period"], 4)
+        self.assertEqual(len(report["by_employee"]), 2)
+        self.assertIn("not collaboration quality", report["interpretation_note"])
+        all_report = self.company.get_collaboration_report("2026-01-01", "2026-01-01")
+        self.assertEqual(all_report["events_in_period"], 2)
+        with self.assertRaisesRegex(SimulationError, "must be closed"):
+            self.company.get_collaboration_report(self.engine.simulation_time.date().isoformat(), self.engine.simulation_time.date().isoformat(), "ACME-001")
     def test_collaboration_event_requires_two_active_employees_of_task_organization(self):
         item = self.create_item()
         with self.assertRaisesRegex(SimulationError, "Unknown employee"):
