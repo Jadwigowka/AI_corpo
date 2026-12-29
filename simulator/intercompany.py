@@ -22,6 +22,8 @@ class IntercompanySimulator:
         orders: dict[str, dict[str, Any]] = {}
         shipments: dict[str, dict[str, Any]] = {}
         incoming: dict[str, dict[str, Any]] = {}
+        returns: dict[str, dict[str, Any]] = {}
+        return_shipments: dict[str, dict[str, Any]] = {}
         for event in self.engine.state["domain_events"]:
             kind = event["event_type"]
             payload = event["payload"]
@@ -40,6 +42,59 @@ class IntercompanySimulator:
                         "actor_id": payload.get("actor_id", "OWNER"),
                         "reason": payload.get("reason", ""),
                     })
+            elif kind == "company.intercompany.return_created":
+                returns[payload["return"]["return_id"]] = deepcopy(payload["return"])
+            elif kind in {
+                "company.intercompany.return_accepted",
+                "company.intercompany.return_rejected",
+                "company.intercompany.return_cancelled",
+            }:
+                item = returns.get(payload["return_id"])
+                if item:
+                    item["status"] = payload["status"]
+                    item["updated_at"] = event["occurred_at"]
+                    item.setdefault("history", []).append({
+                        "status": payload["status"], "at": event["occurred_at"],
+                        "actor_id": payload.get("actor_id", "OWNER"),
+                        "reason": payload.get("reason", ""),
+                    })
+            elif kind == "company.intercompany.return_shipment_created":
+                return_shipments[payload["shipment"]["shipment_id"]] = deepcopy(payload["shipment"])
+                item = returns.get(payload["shipment"]["return_id"])
+                if item:
+                    item["shipment_id"] = payload["shipment"]["shipment_id"]
+            elif kind in {
+                "company.intercompany.return_shipment_dispatched",
+                "company.intercompany.return_delivered",
+            }:
+                shipment = return_shipments.get(payload["shipment_id"])
+                if shipment:
+                    shipment["status"] = payload["status"]
+                    shipment["updated_at"] = event["occurred_at"]
+                    shipment.setdefault("history", []).append({
+                        "status": payload["status"], "at": event["occurred_at"],
+                        "actor_id": payload.get("actor_id", "OWNER"),
+                        "note": payload.get("note", ""),
+                    })
+                if kind == "company.intercompany.return_delivered":
+                    item = returns.get(payload["return_id"])
+                    if item:
+                        item["status"] = "DELIVERED"
+                        item["updated_at"] = event["occurred_at"]
+                        item.setdefault("history", []).append({
+                            "status": "DELIVERED", "at": event["occurred_at"],
+                            "actor_id": payload.get("actor_id", "OWNER"),
+                            "reason": "",
+                        })
+                    key = f'{payload["buyer_organization_id"]}:{payload["product_id"]}'
+                    record = incoming.setdefault(key, {
+                        "organization_id": payload["buyer_organization_id"],
+                        "product_id": payload["product_id"],
+                        "product_name": payload["product_name"],
+                        "quantity_received": 0,
+                    })
+                    record["quantity_received"] -= payload["quantity"]
+                    record["quantity_returned"] = record.get("quantity_returned", 0) + payload["quantity"]
             elif kind == "company.intercompany.shipment_created":
                 shipments[payload["shipment"]["shipment_id"]] = deepcopy(payload["shipment"])
                 order = orders.get(payload["shipment"]["order_id"])
@@ -58,7 +113,7 @@ class IntercompanySimulator:
                         "actor_id": payload.get("actor_id", "OWNER"),
                         "note": payload.get("note", ""),
                     })
-                if kind == "company.intercompany.shipment_delivered":
+                if kind == "company.intercompany.shipment_delivered" and "trade_order_id" in payload:
                     order = orders.get(payload["trade_order_id"])
                     if order:
                         order["status"] = "DELIVERED"
@@ -85,7 +140,10 @@ class IntercompanySimulator:
                     "quantity_received": 0,
                 })
                 record["quantity_received"] += payload["quantity"]
-        return {"orders": orders, "shipments": shipments, "incoming_inventory": incoming}
+        return {
+            "orders": orders, "shipments": shipments, "incoming_inventory": incoming,
+            "returns": returns, "return_shipments": return_shipments,
+        }
 
     def create_order(
         self, buyer_organization_id: str, supplier_organization_id: str,
@@ -218,6 +276,128 @@ class IntercompanySimulator:
             "actor_id": actor_id, "reason": reason.strip(),
         })
         return self._get_order(order_id)
+
+    def create_return(
+        self, order_id: str, quantity: int, reason: str, *, requested_by: str = "OWNER",
+    ) -> dict[str, Any]:
+        order = self._get_order(order_id)
+        if order["status"] != "DELIVERED":
+            raise SimulationError("Returns can only be requested for delivered orders.")
+        self._validate_reason(reason)
+        if isinstance(quantity, bool) or not isinstance(quantity, int) or quantity < 1:
+            raise SimulationError("Return quantity must be a positive integer.")
+        state = self._state()
+        already_returned = sum(
+            item["quantity"] for item in state["returns"].values()
+            if item["order_id"] == order_id and item["status"] in {
+                "REQUESTED", "ACCEPTED", "IN_TRANSIT", "DELIVERED"
+            }
+        )
+        if quantity + already_returned > order["quantity"]:
+            raise SimulationError("Return quantity exceeds the delivered quantity not already returned.")
+        now = utc_iso(self.engine.simulation_time)
+        item = {
+            "return_id": f"return-{uuid.uuid4().hex[:16]}",
+            "order_id": order_id, "supplier_order_id": order["supplier_order_id"],
+            "buyer_organization_id": order["buyer_organization_id"],
+            "supplier_organization_id": order["supplier_organization_id"],
+            "product_id": order["product_id"], "product_name": order["product_name"],
+            "quantity": quantity, "reason": reason.strip(), "status": "REQUESTED",
+            "created_at": now, "updated_at": now,
+            "history": [{"status": "REQUESTED", "at": now, "actor_id": requested_by, "reason": reason.strip()}],
+        }
+        self.engine.record_domain_event("company.intercompany.return_created", {"return": item})
+        return deepcopy(self._state()["returns"][item["return_id"]])
+
+    def decide_return(
+        self, return_id: str, accept: bool, reason: str = "", *, actor_id: str = "OWNER",
+    ) -> dict[str, Any]:
+        item = self._get_return(return_id)
+        if item["status"] != "REQUESTED":
+            raise SimulationError("Only requested returns can be decided.")
+        if not isinstance(accept, bool):
+            raise SimulationError("Return decision must be true or false.")
+        if not accept:
+            self._validate_reason(reason)
+        status = "ACCEPTED" if accept else "REJECTED"
+        self.engine.record_domain_event(
+            f"company.intercompany.return_{'accepted' if accept else 'rejected'}",
+            {"return_id": return_id, "status": status, "actor_id": actor_id,
+             "reason": reason.strip() if reason else ""},
+        )
+        return self._get_return(return_id)
+
+    def create_return_shipment(self, return_id: str, *, actor_id: str = "OWNER") -> dict[str, Any]:
+        item = self._get_return(return_id)
+        if item["status"] != "ACCEPTED":
+            raise SimulationError("A return shipment requires an accepted return.")
+        if item.get("shipment_id"):
+            raise SimulationError("A shipment already exists for this return.")
+        now = utc_iso(self.engine.simulation_time)
+        shipment = {
+            "shipment_id": f"return-shipment-{uuid.uuid4().hex[:16]}",
+            "return_id": return_id, "status": "PREPARING",
+            "created_at": now, "updated_at": now,
+            "history": [{"status": "PREPARING", "at": now, "actor_id": actor_id}],
+        }
+        self.engine.record_domain_event("company.intercompany.return_shipment_created", {"shipment": shipment})
+        return deepcopy(self._state()["return_shipments"][shipment["shipment_id"]])
+
+    def dispatch_return_shipment(self, shipment_id: str, *, actor_id: str = "OWNER", note: str = "") -> dict[str, Any]:
+        shipment = self._get_return_shipment(shipment_id)
+        if shipment["status"] != "PREPARING":
+            raise SimulationError("Only return shipments being prepared can be dispatched.")
+        self.engine.record_domain_event("company.intercompany.return_shipment_dispatched", {
+            "shipment_id": shipment_id, "status": "IN_TRANSIT",
+            "actor_id": actor_id, "note": note.strip(),
+        })
+        return self._get_return_shipment(shipment_id)
+
+    def deliver_return_shipment(self, shipment_id: str, *, actor_id: str = "OWNER", note: str = "") -> dict[str, Any]:
+        shipment = self._get_return_shipment(shipment_id)
+        if shipment["status"] != "IN_TRANSIT":
+            raise SimulationError("Only in-transit return shipments can be delivered.")
+        item = self._get_return(shipment["return_id"])
+        available = self._state()["incoming_inventory"].get(
+            f'{item["buyer_organization_id"]}:{item["product_id"]}', {}
+        ).get("quantity_received", 0)
+        if item["status"] != "ACCEPTED" or available < item["quantity"]:
+            raise SimulationError("Return is not accepted or buyer inventory is insufficient.")
+        self.engine.record_domain_event("company.intercompany.return_delivered", {
+            "shipment_id": shipment_id, "status": "DELIVERED",
+            "return_id": item["return_id"], "order_id": item["supplier_order_id"],
+            "buyer_organization_id": item["buyer_organization_id"],
+            "supplier_organization_id": item["supplier_organization_id"],
+            "product_id": item["product_id"], "product_name": item["product_name"],
+            "quantity": item["quantity"], "actor_id": actor_id, "note": note.strip(),
+        })
+        return self._get_return_shipment(shipment_id)
+
+    def list_returns(self, organization_id: str | None = None) -> list[dict[str, Any]]:
+        return sorted([
+            deepcopy(item) for item in self._state()["returns"].values()
+            if organization_id is None or organization_id in {
+                item["buyer_organization_id"], item["supplier_organization_id"]
+            }
+        ], key=lambda item: (item["created_at"], item["return_id"]))
+
+    def list_return_shipments(self) -> list[dict[str, Any]]:
+        return sorted(
+            [deepcopy(item) for item in self._state()["return_shipments"].values()],
+            key=lambda item: (item["created_at"], item["shipment_id"]),
+        )
+
+    def _get_return(self, return_id: str) -> dict[str, Any]:
+        item = self._state()["returns"].get(return_id)
+        if item is None:
+            raise SimulationError(f"Unknown return: {return_id}")
+        return item
+
+    def _get_return_shipment(self, shipment_id: str) -> dict[str, Any]:
+        item = self._state()["return_shipments"].get(shipment_id)
+        if item is None:
+            raise SimulationError(f"Unknown return shipment: {shipment_id}")
+        return item
 
     def list_orders(self, organization_id: str | None = None) -> list[dict[str, Any]]:
         orders = self._state()["orders"].values()
