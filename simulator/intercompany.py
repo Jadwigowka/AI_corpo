@@ -25,11 +25,11 @@ class IntercompanySimulator:
         for event in self.engine.state["domain_events"]:
             kind = event["event_type"]
             payload = event["payload"]
-            if kind == "intercompany.order_created":
+            if kind == "company.intercompany.order_created":
                 orders[payload["order"]["order_id"]] = deepcopy(payload["order"])
             elif kind in {
-                "intercompany.order_accepted", "intercompany.order_rejected",
-                "intercompany.order_cancelled", "intercompany.order_delivered",
+                "company.intercompany.order_accepted", "company.intercompany.order_rejected",
+                "company.intercompany.order_cancelled", "company.intercompany.order_delivered",
             }:
                 order = orders.get(payload["order_id"])
                 if order:
@@ -40,14 +40,14 @@ class IntercompanySimulator:
                         "actor_id": payload.get("actor_id", "OWNER"),
                         "reason": payload.get("reason", ""),
                     })
-            elif kind == "intercompany.shipment_created":
+            elif kind == "company.intercompany.shipment_created":
                 shipments[payload["shipment"]["shipment_id"]] = deepcopy(payload["shipment"])
                 order = orders.get(payload["shipment"]["order_id"])
                 if order:
                     order["shipment_id"] = payload["shipment"]["shipment_id"]
             elif kind in {
-                "intercompany.shipment_dispatched", "intercompany.shipment_delivered",
-                "intercompany.shipment_cancelled",
+                "company.intercompany.shipment_dispatched", "company.intercompany.shipment_delivered",
+                "company.intercompany.shipment_cancelled",
             }:
                 shipment = shipments.get(payload["shipment_id"])
                 if shipment:
@@ -58,7 +58,7 @@ class IntercompanySimulator:
                         "actor_id": payload.get("actor_id", "OWNER"),
                         "note": payload.get("note", ""),
                     })
-                if kind == "intercompany.shipment_delivered" and shipment:
+                if kind == "company.intercompany.shipment_delivered" and shipment:
                     order = orders.get(shipment["order_id"])
                     if order:
                         key = f'{order["buyer_organization_id"]}:{order["product_id"]}'
@@ -69,7 +69,7 @@ class IntercompanySimulator:
                             "quantity_received": 0,
                         })
                         record["quantity_received"] += order["quantity"]
-            elif kind == "intercompany.inventory_received":
+            elif kind == "company.intercompany.inventory_received":
                 key = f'{payload["organization_id"]}:{payload["product_id"]}'
                 record = incoming.setdefault(key, {
                     "organization_id": payload["organization_id"],
@@ -110,7 +110,7 @@ class IntercompanySimulator:
             "updated_at": now,
             "history": [{"status": "REQUESTED", "at": now, "actor_id": requested_by}],
         }
-        self.engine.record_domain_event("intercompany.order_created", {"order": order})
+        self.engine.record_domain_event("company.intercompany.order_created", {"order": order})
         return deepcopy(self._state()["orders"][order["order_id"]])
 
     def accept_order(self, order_id: str, *, actor_id: str = "OWNER") -> dict[str, Any]:
@@ -118,7 +118,7 @@ class IntercompanySimulator:
         if order["status"] != "REQUESTED":
             raise SimulationError("Only requested inter-company orders can be accepted.")
         self.companies.accept_customer_order(order["supplier_order_id"], actor_id=actor_id)
-        self.engine.record_domain_event("intercompany.order_accepted", {
+        self.engine.record_domain_event("company.intercompany.order_accepted", {
             "order_id": order_id, "status": "ACCEPTED", "actor_id": actor_id,
         })
         return self._get_order(order_id)
@@ -129,7 +129,7 @@ class IntercompanySimulator:
             raise SimulationError("Only requested inter-company orders can be rejected.")
         self._validate_reason(reason)
         self.companies.cancel_customer_order(order["supplier_order_id"], reason, actor_id=actor_id)
-        self.engine.record_domain_event("intercompany.order_rejected", {
+        self.engine.record_domain_event("company.intercompany.order_rejected", {
             "order_id": order_id, "status": "REJECTED", "actor_id": actor_id,
             "reason": reason.strip(),
         })
@@ -150,7 +150,7 @@ class IntercompanySimulator:
             "updated_at": now,
             "history": [{"status": "PREPARING", "at": now, "actor_id": actor_id}],
         }
-        self.engine.record_domain_event("intercompany.shipment_created", {"shipment": shipment})
+        self.engine.record_domain_event("company.intercompany.shipment_created", {"shipment": shipment})
         return deepcopy(self._state()["shipments"][shipment["shipment_id"]])
 
     def dispatch_shipment(
@@ -159,7 +159,7 @@ class IntercompanySimulator:
         shipment = self._get_shipment(shipment_id)
         if shipment["status"] != "PREPARING":
             raise SimulationError("Only shipments being prepared can be dispatched.")
-        self.engine.record_domain_event("intercompany.shipment_dispatched", {
+        self.engine.record_domain_event("company.intercompany.shipment_dispatched", {
             "shipment_id": shipment_id, "status": "IN_TRANSIT",
             "actor_id": actor_id, "note": note.strip(),
         })
@@ -175,16 +175,16 @@ class IntercompanySimulator:
         self.companies.deliver_customer_order(
             order["supplier_order_id"], actor_id=actor_id, delivery_note=note,
         )
-        self.engine.record_domain_event("intercompany.inventory_received", {
+        self.engine.record_domain_event("company.intercompany.inventory_received", {
             "organization_id": order["buyer_organization_id"],
             "product_id": order["product_id"], "product_name": order["product_name"],
             "quantity": order["quantity"], "shipment_id": shipment_id,
         })
-        self.engine.record_domain_event("intercompany.shipment_delivered", {
+        self.engine.record_domain_event("company.intercompany.shipment_delivered", {
             "shipment_id": shipment_id, "status": "DELIVERED",
             "actor_id": actor_id, "note": note.strip(),
         })
-        self.engine.record_domain_event("intercompany.order_delivered", {
+        self.engine.record_domain_event("company.intercompany.order_delivered", {
             "order_id": order["order_id"], "status": "DELIVERED", "actor_id": actor_id,
         })
         return self._get_shipment(shipment_id)
@@ -198,12 +198,12 @@ class IntercompanySimulator:
             shipment = self._get_shipment(order["shipment_id"])
             if shipment["status"] != "PREPARING":
                 raise SimulationError("A dispatched shipment cannot be cancelled through this operation.")
-            self.engine.record_domain_event("intercompany.shipment_cancelled", {
+            self.engine.record_domain_event("company.intercompany.shipment_cancelled", {
                 "shipment_id": shipment["shipment_id"], "status": "CANCELLED",
                 "actor_id": actor_id, "note": reason.strip(),
             })
         self.companies.cancel_customer_order(order["supplier_order_id"], reason, actor_id=actor_id)
-        self.engine.record_domain_event("intercompany.order_cancelled", {
+        self.engine.record_domain_event("company.intercompany.order_cancelled", {
             "order_id": order_id, "status": "CANCELLED",
             "actor_id": actor_id, "reason": reason.strip(),
         })
