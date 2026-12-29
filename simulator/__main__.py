@@ -42,6 +42,8 @@ def main() -> int:
     modes.add_argument("--sandbox-economy-open-bank-deposit-account", nargs=9, metavar=("DEPOSIT_ACCOUNT_ID", "BANK_ID", "BANK_CASH_ACCOUNT_ID", "BANK_DEPOSIT_LIABILITY_ACCOUNT_ID", "CUSTOMER_OWNER_TYPE", "CUSTOMER_OWNER_ID", "CUSTOMER_CASH_ACCOUNT_ID", "CUSTOMER_DEPOSIT_ASSET_ACCOUNT_ID", "APPROVAL_REFERENCE"), help="Owner-authorize a linked customer deposit asset and bank deposit liability")
     modes.add_argument("--sandbox-economy-deposit", nargs=3, metavar=("DEPOSIT_ACCOUNT_ID", "AMOUNT_MINOR", "PAYMENT_REFERENCE"), help="Deposit customer SRT cash into a linked bank account")
     modes.add_argument("--sandbox-economy-withdraw", nargs=3, metavar=("DEPOSIT_ACCOUNT_ID", "AMOUNT_MINOR", "PAYMENT_REFERENCE"), help="Withdraw SRT cash from a linked customer bank deposit account")
+    modes.add_argument("--sandbox-economy-open-bank-capital-account", nargs=9, metavar=("CAPITAL_ACCOUNT_ID", "BANK_ID", "BANK_CASH_ACCOUNT_ID", "BANK_EQUITY_ACCOUNT_ID", "INVESTOR_OWNER_TYPE", "INVESTOR_OWNER_ID", "INVESTOR_CASH_ACCOUNT_ID", "INVESTOR_INVESTMENT_ASSET_ACCOUNT_ID", "APPROVAL_REFERENCE"), help="Owner-authorize a bank equity and investor capital account relationship")
+    modes.add_argument("--sandbox-economy-contribute-bank-capital", nargs=3, metavar=("CAPITAL_ACCOUNT_ID", "AMOUNT_MINOR", "CONTRIBUTION_REFERENCE"), help="Post a signed investor capital contribution into bank cash and equity")
     modes.add_argument("--sandbox-economy-open-account", nargs=4, metavar=("ACCOUNT_ID", "OWNER_TYPE", "OWNER_ID", "ACTOR_ID"), help="Open a zero-balance SRT asset account in the isolated sandbox")
     modes.add_argument("--sandbox-economy-open-account-typed", nargs=5, metavar=("ACCOUNT_ID", "OWNER_TYPE", "OWNER_ID", "ACCOUNT_TYPE", "ACTOR_ID"), help="Open a typed SRT account (ASSET, LIABILITY, EQUITY, REVENUE or EXPENSE)")
     modes.add_argument("--sandbox-economy-transfer", nargs=5, metavar=("SOURCE_ID", "DESTINATION_ID", "AMOUNT_MINOR", "ACTOR_ID", "OPERATION_ID"), help="Transfer existing SRT funds in the isolated sandbox")
@@ -212,6 +214,8 @@ def main() -> int:
         or args.sandbox_economy_open_bank_deposit_account is not None
         or args.sandbox_economy_deposit is not None
         or args.sandbox_economy_withdraw is not None
+        or args.sandbox_economy_open_bank_capital_account is not None
+        or args.sandbox_economy_contribute_bank_capital is not None
         or args.sandbox_economy_open_account is not None
         or args.sandbox_economy_open_account_typed is not None
         or args.sandbox_economy_transfer is not None
@@ -470,6 +474,40 @@ def main() -> int:
                 deposit_account_id,
                 int(amount_text),
                 payment_reference,
+                owner_secret,
+            )
+        elif args.sandbox_economy_open_bank_capital_account is not None:
+            (
+                capital_account_id,
+                bank_id,
+                bank_cash_account_id,
+                bank_equity_account_id,
+                investor_owner_type,
+                investor_owner_id,
+                investor_cash_account_id,
+                investor_investment_asset_account_id,
+                approval_reference,
+            ) = args.sandbox_economy_open_bank_capital_account
+            owner_secret = getpass("Owner authorization secret: ")
+            result = EconomySimulator(engine).create_bank_capital_account(
+                capital_account_id,
+                bank_id,
+                bank_cash_account_id,
+                bank_equity_account_id,
+                investor_owner_type,
+                investor_owner_id,
+                investor_cash_account_id,
+                investor_investment_asset_account_id,
+                approval_reference,
+                owner_secret,
+            )
+        elif args.sandbox_economy_contribute_bank_capital is not None:
+            capital_account_id, amount_text, contribution_reference = args.sandbox_economy_contribute_bank_capital
+            owner_secret = getpass("Owner authorization secret: ")
+            result = EconomySimulator(engine).contribute_bank_capital(
+                capital_account_id,
+                int(amount_text),
+                contribution_reference,
                 owner_secret,
             )
         elif args.sandbox_economy_open_account_typed is not None:
