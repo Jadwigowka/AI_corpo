@@ -328,6 +328,33 @@ def validate_economy_ledger(files: Mapping[str, str]) -> LedgerReport:
                 )
     for transaction_id, transaction in transactions.items():
         lines = grouped.get(transaction_id, [])
+        if transaction.transaction_type == "DEVELOPMENT_REWARD":
+            if transaction.actor_id != "OWNER" or len(lines) != 2:
+                raise LedgerValidationError(
+                    f"{transaction_id}: development reward requires exactly two journal entries and actor OWNER."
+                )
+            debit_lines = [entry for entry in lines if entry.side == "DEBIT"]
+            credit_lines = [entry for entry in lines if entry.side == "CREDIT"]
+            if len(debit_lines) != 1 or len(credit_lines) != 1:
+                raise LedgerValidationError(
+                    f"{transaction_id}: development reward must debit one agent account and credit one budget account."
+                )
+            recipient = accounts[debit_lines[0].account_id]
+            budget = accounts[credit_lines[0].account_id]
+            if (
+                recipient.owner_type != "AGENT"
+                or recipient.account_type != "ASSET"
+                or budget.owner_type not in {"ORGANIZATION", "GOVERNMENT", "SYSTEM"}
+                or budget.account_type != "ASSET"
+            ):
+                raise LedgerValidationError(
+                    f"{transaction_id}: development reward must pay an AGENT ASSET account from an organizational budget ASSET account."
+                )
+            if debit_lines[0].amount_minor != credit_lines[0].amount_minor:
+                raise LedgerValidationError(
+                    f"{transaction_id}: reward recipient and budget amounts must match."
+                )
+
         if len(lines) < 2:
             raise LedgerValidationError(f"{transaction_id}: a posted transaction needs at least two journal entries.")
         debit = sum(entry.amount_minor for entry in lines if entry.side == "DEBIT")
