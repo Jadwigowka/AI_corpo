@@ -19,6 +19,14 @@ class LogisticsSimulator:
         self.companies = CompanySimulator(engine)
 
     def _state(self) -> dict[str, dict[str, Any]]:
+        if any(
+            event["event_type"] == "company.intercompany.shipment_delivered"
+            and isinstance(event["payload"].get("settlement"), dict)
+            for event in self.engine.state["domain_events"]
+        ):
+            from .economy import EconomySimulator
+
+            EconomySimulator(self.engine)
         warehouses: dict[str, dict[str, Any]] = {}
         transfers: dict[str, dict[str, Any]] = {}
         stock: dict[str, dict[str, int]] = {}
