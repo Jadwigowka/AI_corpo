@@ -147,6 +147,7 @@ class IntercompanySimulatorTests(unittest.TestCase):
         self.trade.deliver_shipment(shipment["shipment_id"])
 
         returned = self.trade.create_return(order["order_id"], 3, "Damaged units")
+        self.trade.decide_return(returned["return_id"], True)
         buyer_before = logistics.warehouse_inventory(buyer_warehouse["warehouse_id"])["items"][0]
         self.assertEqual(buyer_before["return_reserved_quantity"], 3)
         return_shipment = self.trade.create_return_shipment(returned["return_id"])
