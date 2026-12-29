@@ -97,6 +97,52 @@ class PayrollSimulatorTests(unittest.TestCase):
         )
         self.engine.record_domain_event("economy.transaction_posted", payload)
 
+    def _reverse_transaction(self, transaction_id):
+        _, transactions, entries, _ = self.economy._load_snapshot()
+        original = next(
+            item for item in transactions
+            if item["transaction_id"] == transaction_id
+        )
+        original_entries = [
+            item for item in entries
+            if item["transaction_id"] == transaction_id
+        ]
+        self.engine.advance_time(hours=1)
+        reversal_id = f"TXN-{len(transactions) + 1:08d}"
+        reversal = {
+            "transaction_id": reversal_id,
+            "operation_id": f"REVERSAL-{transaction_id}",
+            "actor_id": "OWNER",
+            "timestamp": self.engine.simulation_time.isoformat(),
+            "transaction_type": "REVERSAL",
+            "status": "POSTED",
+            "reference": f"REVERSAL-{transaction_id}",
+            "description": f"Reverse transaction {transaction_id}.",
+            "reverses_transaction_id": transaction_id,
+        }
+        reversal_entries = [
+            {
+                "entry_id": f"ENT-{len(entries) + index:08d}",
+                "transaction_id": reversal_id,
+                "account_id": item["account_id"],
+                "side": "CREDIT" if item["side"] == "DEBIT" else "DEBIT",
+                "amount_minor": item["amount_minor"],
+            }
+            for index, item in enumerate(original_entries, start=1)
+        ]
+        payload = {"transaction": reversal, "entries": reversal_entries}
+        payload["owner_signature"] = self.economy._sign_owner_payload(
+            "economy.transaction_posted",
+            payload,
+            self.owner_secret,
+        )
+        self.engine.record_domain_event(
+            "economy.transaction_posted",
+            payload,
+            occurred_at=reversal["timestamp"],
+        )
+        return reversal
+
     def _set_standard_salaries(self):
         self.payroll.set_salary(
             "ACME-001", "AGENT-001", 1250, "2026-01",
@@ -368,6 +414,10 @@ class PayrollSimulatorTests(unittest.TestCase):
                 payroll_report["payroll_tax_withholding"]["status"],
                 "CONFIGURED",
             )
+            reversal = self._reverse_transaction(
+                result["payments"][0]["tax_transaction_id"],
+            )
+            self.assertEqual(reversal["transaction_type"], "REVERSAL")
             integrated_report = WorldReportSimulator(self.engine).report()
             self.assertEqual(integrated_report["summary"]["payroll_paid_minor"], 3000)
             self.assertEqual(integrated_report["summary"]["payroll_gross_paid_minor"], 3000)
@@ -375,7 +425,7 @@ class PayrollSimulatorTests(unittest.TestCase):
             self.assertEqual(integrated_report["summary"]["payroll_withheld_minor"], 300)
             self.assertEqual(
                 integrated_report["summary"]["public_budget_payroll_withholding_collected_minor"],
-                300,
+                175,
             )
             self.assertEqual(
                 integrated_report["domains"]["public_budget"]["totals"]["payroll_withholding_collected_minor"],
@@ -398,10 +448,16 @@ class PayrollSimulatorTests(unittest.TestCase):
                 tax_transaction["timestamp"],
                 tax_event_sequence,
             )
-            self.assertEqual(budget_report["totals"]["payroll_withholding_collected_minor"], 300)
+            self.assertEqual(budget_report["totals"]["payroll_withholding_gross_minor"], 300)
+            self.assertEqual(budget_report["totals"]["payroll_withholding_reversed_minor"], 125)
+            self.assertEqual(budget_report["totals"]["payroll_withholding_collected_minor"], 175)
             self.assertEqual(
                 budget_report["totals"]["payroll_withholding_transaction_count"],
-                2,
+                1,
+            )
+            self.assertEqual(
+                budget_report["totals"]["payroll_withholding_reversal_count"],
+                1,
             )
             budget_tax_account = next(
                 item for item in budget_report["government_budget_accounts"]
@@ -409,7 +465,11 @@ class PayrollSimulatorTests(unittest.TestCase):
             )
             self.assertEqual(
                 budget_tax_account["payroll_withholding_collected_minor"],
-                300,
+                175,
+            )
+            self.assertEqual(
+                budget_tax_account["payroll_withholding_reversed_minor"],
+                125,
             )
             with self.assertRaisesRegex(SimulationError, "already completed"):
                 self.payroll.run(
