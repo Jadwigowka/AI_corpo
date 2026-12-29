@@ -64,6 +64,7 @@ class CompanySimulationWindow:
         production_tab = ttk.Frame(tabs, padding=8)
         customer_tab = ttk.Frame(tabs, padding=8)
         trade_tab = ttk.Frame(tabs, padding=8)
+        returns_tab = ttk.Frame(tabs, padding=8)
         alerts_tab = ttk.Frame(tabs, padding=8)
         tabs.add(company_tab, text="Firmy i zatrudnienie")
         tabs.add(work_tab, text="Zadania firmowe")
@@ -73,6 +74,7 @@ class CompanySimulationWindow:
         tabs.add(production_tab, text="Produkcja")
         tabs.add(customer_tab, text="Zamówienia")
         tabs.add(trade_tab, text="Handel międzyfirmowy")
+        tabs.add(returns_tab, text="Zwroty międzyfirmowe")
         tabs.add(alerts_tab, text="Alerty")
 
         self.company_tree = ttk.Treeview(
@@ -421,6 +423,53 @@ class CompanySimulationWindow:
         self.incoming_inventory_tree.pack(side="left", fill="both", expand=True)
         incoming_scroll.pack(side="right", fill="y")
 
+        return_toolbar = ttk.Frame(returns_tab)
+        return_toolbar.pack(fill="x", pady=(0, 6))
+        ttk.Button(return_toolbar, text="Zgłoś zwrot z zamówienia", command=self.create_intercompany_return).pack(side="left", padx=(0, 4))
+        ttk.Button(return_toolbar, text="Akceptuj zwrot", command=self.accept_intercompany_return).pack(side="left", padx=4)
+        ttk.Button(return_toolbar, text="Odrzuć zwrot", command=self.reject_intercompany_return).pack(side="left", padx=4)
+        ttk.Button(return_toolbar, text="Przygotuj przesyłkę", command=self.create_intercompany_return_shipment).pack(side="left", padx=4)
+        ttk.Button(return_toolbar, text="Wyślij", command=self.dispatch_intercompany_return_shipment).pack(side="left", padx=4)
+        ttk.Button(return_toolbar, text="Potwierdź odbiór", command=self.deliver_intercompany_return_shipment).pack(side="left", padx=4)
+        ttk.Button(return_toolbar, text="Odśwież", command=self.refresh).pack(side="left", padx=4)
+
+        returns_frame = ttk.LabelFrame(returns_tab, text="Zgłoszenia zwrotów — wybierz zgłoszenie do decyzji lub przesyłkę poniżej", padding=4)
+        returns_frame.pack(fill="both", expand=True, pady=(0, 6))
+        self.trade_return_tree = ttk.Treeview(
+            returns_frame,
+            columns=("id", "order", "buyer", "supplier", "product", "quantity", "status"),
+            show="headings", height=10,
+        )
+        for column, heading, width in (
+            ("id", "Zwrot", 180), ("order", "Zamówienie", 180),
+            ("buyer", "Kupujący", 110), ("supplier", "Dostawca", 110),
+            ("product", "Produkt", 190), ("quantity", "Ilość", 65), ("status", "Status", 105),
+        ):
+            self.trade_return_tree.heading(column, text=heading)
+            self.trade_return_tree.column(column, width=width, minwidth=55, anchor="w")
+        return_scroll = ttk.Scrollbar(returns_frame, orient="vertical", command=self.trade_return_tree.yview)
+        self.trade_return_tree.configure(yscrollcommand=return_scroll.set)
+        self.trade_return_tree.pack(side="left", fill="both", expand=True)
+        return_scroll.pack(side="right", fill="y")
+
+        return_shipments_frame = ttk.LabelFrame(returns_tab, text="Przesyłki zwrotne", padding=4)
+        return_shipments_frame.pack(fill="both", expand=True)
+        self.trade_return_shipment_tree = ttk.Treeview(
+            return_shipments_frame,
+            columns=("id", "return", "status", "created"),
+            show="headings", height=7,
+        )
+        for column, heading, width in (
+            ("id", "Przesyłka", 210), ("return", "Zwrot", 210),
+            ("status", "Status", 120), ("created", "Utworzono UTC", 180),
+        ):
+            self.trade_return_shipment_tree.heading(column, text=heading)
+            self.trade_return_shipment_tree.column(column, width=width, minwidth=55, anchor="w")
+        return_shipment_scroll = ttk.Scrollbar(return_shipments_frame, orient="vertical", command=self.trade_return_shipment_tree.yview)
+        self.trade_return_shipment_tree.configure(yscrollcommand=return_shipment_scroll.set)
+        self.trade_return_shipment_tree.pack(side="left", fill="both", expand=True)
+        return_shipment_scroll.pack(side="right", fill="y")
+
         alert_frame = ttk.LabelFrame(alerts_tab, text="Bieżące alerty operacyjne", padding=4)
         alert_frame.pack(fill="both", expand=True)
         self.alert_tree = ttk.Treeview(
@@ -604,6 +653,21 @@ class CompanySimulationWindow:
                         record["organization_id"], record["product_id"],
                         record["product_name"], record["quantity_received"],
                     ),
+                )
+            for item in self.trade_return_tree.get_children():
+                self.trade_return_tree.delete(item)
+            for item in self.trade.list_returns():
+                self.trade_return_tree.insert(
+                    "", "end", iid=item["return_id"],
+                    values=(item["return_id"], item["order_id"], item["buyer_organization_id"],
+                            item["supplier_organization_id"], item["product_name"], item["quantity"], item["status"]),
+                )
+            for item in self.trade_return_shipment_tree.get_children():
+                self.trade_return_shipment_tree.delete(item)
+            for shipment in self.trade.list_return_shipments():
+                self.trade_return_shipment_tree.insert(
+                    "", "end", iid=shipment["shipment_id"],
+                    values=(shipment["shipment_id"], shipment["return_id"], shipment["status"], shipment["created_at"]),
                 )
             for item in self.alert_tree.get_children():
                 self.alert_tree.delete(item)
@@ -825,6 +889,94 @@ class CompanySimulationWindow:
             self.refresh()
         except SimulationError as exc:
             messagebox.showerror("Nie anulowano zamówienia", str(exc), parent=self.window)
+
+    def _selected_intercompany_return_id(self) -> str | None:
+        selection = self.trade_return_tree.selection()
+        return selection[0] if selection else None
+
+    def _selected_intercompany_return_shipment_id(self) -> str | None:
+        selection = self.trade_return_shipment_tree.selection()
+        return selection[0] if selection else None
+
+    def create_intercompany_return(self) -> None:
+        order_id = self._selected_intercompany_order_id()
+        if not order_id:
+            messagebox.showwarning("Wybór zamówienia", "Wybierz dostarczone zamówienie w zakładce Handel międzyfirmowy.", parent=self.window)
+            return
+        quantity = simpledialog.askinteger("Zgłoszenie zwrotu", "Zwracana ilość:", minvalue=1, parent=self.window)
+        if quantity is None:
+            return
+        reason = simpledialog.askstring("Zgłoszenie zwrotu", "Przyczyna zwrotu:", parent=self.window)
+        if not reason:
+            return
+        try:
+            item = self.trade.create_return(order_id, quantity, reason.strip())
+            self.refresh()
+            messagebox.showinfo("Zwrot zgłoszony", f"{item['return_id']} — oczekuje na decyzję dostawcy.", parent=self.window)
+        except SimulationError as exc:
+            messagebox.showerror("Nie zgłoszono zwrotu", str(exc), parent=self.window)
+
+    def accept_intercompany_return(self) -> None:
+        return_id = self._selected_intercompany_return_id()
+        if not return_id:
+            messagebox.showwarning("Wybór zwrotu", "Wybierz zgłoszenie zwrotu.", parent=self.window)
+            return
+        try:
+            self.trade.decide_return(return_id, True)
+            self.refresh()
+        except SimulationError as exc:
+            messagebox.showerror("Nie zaakceptowano zwrotu", str(exc), parent=self.window)
+
+    def reject_intercompany_return(self) -> None:
+        return_id = self._selected_intercompany_return_id()
+        if not return_id:
+            messagebox.showwarning("Wybór zwrotu", "Wybierz zgłoszenie zwrotu.", parent=self.window)
+            return
+        reason = simpledialog.askstring("Odrzucenie zwrotu", "Powód odrzucenia:", parent=self.window)
+        if not reason:
+            return
+        try:
+            self.trade.decide_return(return_id, False, reason.strip())
+            self.refresh()
+        except SimulationError as exc:
+            messagebox.showerror("Nie odrzucono zwrotu", str(exc), parent=self.window)
+
+    def create_intercompany_return_shipment(self) -> None:
+        return_id = self._selected_intercompany_return_id()
+        if not return_id:
+            messagebox.showwarning("Wybór zwrotu", "Wybierz zaakceptowany zwrot.", parent=self.window)
+            return
+        try:
+            self.trade.create_return_shipment(return_id)
+            self.refresh()
+        except SimulationError as exc:
+            messagebox.showerror("Nie przygotowano przesyłki zwrotnej", str(exc), parent=self.window)
+
+    def dispatch_intercompany_return_shipment(self) -> None:
+        shipment_id = self._selected_intercompany_return_shipment_id()
+        if not shipment_id:
+            messagebox.showwarning("Wybór przesyłki", "Wybierz przesyłkę zwrotną.", parent=self.window)
+            return
+        note = simpledialog.askstring("Wysyłka zwrotu", "Notatka transportowa (opcjonalnie):", parent=self.window) or ""
+        try:
+            self.trade.dispatch_return_shipment(shipment_id, note=note)
+            self.refresh()
+        except SimulationError as exc:
+            messagebox.showerror("Nie wysłano zwrotu", str(exc), parent=self.window)
+
+    def deliver_intercompany_return_shipment(self) -> None:
+        shipment_id = self._selected_intercompany_return_shipment_id()
+        if not shipment_id:
+            messagebox.showwarning("Wybór przesyłki", "Wybierz przesyłkę zwrotną.", parent=self.window)
+            return
+        if not messagebox.askyesno("Potwierdzenie zwrotu", "Potwierdzić odbiór zwrotu przez dostawcę? Stan dostawcy wzrośnie, a ilość netto kupującego zostanie zmniejszona.", parent=self.window):
+            return
+        note = simpledialog.askstring("Odbiór zwrotu", "Notatka odbioru (opcjonalnie):", parent=self.window) or ""
+        try:
+            self.trade.deliver_return_shipment(shipment_id, note=note)
+            self.refresh()
+        except SimulationError as exc:
+            messagebox.showerror("Nie potwierdzono odbioru zwrotu", str(exc), parent=self.window)
 
     def _selected_customer_order_id(self) -> str | None:
         selection = self.customer_tree.selection()
