@@ -1,0 +1,133 @@
+from __future__ import annotations
+
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+from simulator.companies import CompanySimulator
+from simulator.engine import SimulationEngine, SimulationError
+from simulator.logistics import LogisticsSimulator
+from simulator.store import StoreError
+
+
+class LogisticsSimulatorTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.root = Path(self.temp.name)
+        (self.root / "core").mkdir()
+        (self.root / "core/WORLD_CONFIG.json").write_text(json.dumps({
+            "world_id": "AI-SOCIETY-LOGISTICS-TEST",
+            "name": "Logistics Test World",
+            "runtime_status": "STOPPED",
+            "simulation_time": "2026-01-01T00:00:00Z",
+        }), encoding="utf-8")
+        self.engine = SimulationEngine(self.root, self.root / "sandbox/logistics.sqlite3", sandbox=True)
+        for org_id, name in (("ACME-001", "Acme"), ("BETA-001", "Beta")):
+            self.engine.create_entity(f"org-{org_id}", "organization", {
+                "organization_id": org_id, "name": name, "type": "CORPORATION",
+                "status": "EXISTING", "agents_enabled": "false",
+                "financial_operations_enabled": "false",
+            }, status="EXISTING")
+        self.company = CompanySimulator(self.engine)
+        self.product = self.company.create_product(
+            "ACME-001", "Steel assembly", "PHYSICAL_PRODUCT",
+            "A physical assembly used for warehouse transfer tests.",
+        )
+        self.product_id = self.product["product_id"]
+        for status in ("PLANNING", "DEVELOPMENT", "PROTOTYPE"):
+            self.company.change_product_status(self.product_id, status)
+        material = self.company.create_resource("ACME-001", "Steel", "MATERIAL", "pcs", quantity=10)
+        self.company.set_product_recipe(self.product_id, [{
+            "resource_id": material["resource_id"], "quantity_per_unit": 1,
+        }])
+        production = self.company.create_production_order(self.product_id, 10)
+        self.company.start_production_order(production["production_order_id"])
+        self.company.complete_production_order(production["production_order_id"])
+        self.company.change_product_status(self.product_id, "AVAILABLE", release_note="Released for logistics tests.")
+        self.logistics = LogisticsSimulator(self.engine)
+        self.source = self.logistics.create_warehouse("ACME-001", "Central warehouse", "North industrial district")
+        self.destination = self.logistics.create_warehouse("ACME-001", "Regional warehouse", "South industrial district")
+        self.logistics.initialize_stock(self.source["warehouse_id"], self.product_id, 8)
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def test_internal_transfer_moves_stock_and_replays(self):
+        transfer = self.logistics.create_transfer(
+            self.source["warehouse_id"], self.destination["warehouse_id"],
+            self.product_id, 5, reason="Rebalance regional inventory.",
+        )
+        self.assertEqual(transfer["status"], "PREPARING")
+        self.logistics.dispatch_transfer(transfer["transfer_id"], note="Vehicle departed.")
+        self.assertEqual(self.logistics.warehouse_inventory(self.source["warehouse_id"])["items"][0]["quantity"], 3)
+        self.assertEqual(self.logistics.warehouse_inventory(self.destination["warehouse_id"])["items"], [])
+        self.logistics.receive_transfer(transfer["transfer_id"], note="Goods counted and received.")
+        self.assertEqual(self.logistics.warehouse_inventory(self.destination["warehouse_id"])["items"][0]["quantity"], 5)
+        self.assertEqual(self.logistics._transfer(transfer["transfer_id"])["status"], "RECEIVED")
+        self.engine.store.verify()
+
+        replay = SimulationEngine(self.root, self.root / "sandbox/logistics.sqlite3", sandbox=True)
+        logistics = LogisticsSimulator(replay)
+        self.assertEqual(logistics.warehouse_inventory(self.source["warehouse_id"])["items"][0]["quantity"], 3)
+        self.assertEqual(logistics.warehouse_inventory(self.destination["warehouse_id"])["items"][0]["quantity"], 5)
+        self.assertEqual(logistics.list_transfers()[0]["status"], "RECEIVED")
+
+    def test_preparing_transfers_reserve_source_quantity(self):
+        first = self.logistics.create_transfer(
+            self.source["warehouse_id"], self.destination["warehouse_id"],
+            self.product_id, 5, reason="First regional replenishment.",
+        )
+        with self.assertRaisesRegex(SimulationError, "Only 3 units"):
+            self.logistics.create_transfer(
+                self.source["warehouse_id"], self.destination["warehouse_id"],
+                self.product_id, 4, reason="Second regional replenishment.",
+            )
+        self.logistics.cancel_transfer(first["transfer_id"], "Regional demand was revised.")
+        second = self.logistics.create_transfer(
+            self.source["warehouse_id"], self.destination["warehouse_id"],
+            self.product_id, 8, reason="Full stock transfer after cancellation.",
+        )
+        self.assertEqual(second["status"], "PREPARING")
+
+    def test_transfer_cannot_cross_organizations_or_repeat_receipt(self):
+        other = self.logistics.create_warehouse("BETA-001", "Beta warehouse", "Beta industrial area")
+        with self.assertRaisesRegex(SimulationError, "same organization"):
+            self.logistics.create_transfer(
+                self.source["warehouse_id"], other["warehouse_id"],
+                self.product_id, 1, reason="Invalid cross-company movement.",
+            )
+        transfer = self.logistics.create_transfer(
+            self.source["warehouse_id"], self.destination["warehouse_id"],
+            self.product_id, 1, reason="Single unit transfer.",
+        )
+        self.logistics.dispatch_transfer(transfer["transfer_id"])
+        self.logistics.receive_transfer(transfer["transfer_id"])
+        with self.assertRaisesRegex(SimulationError, "Only in-transit"):
+            self.logistics.receive_transfer(transfer["transfer_id"])
+
+    def test_dispatch_append_failure_does_not_remove_source_stock(self):
+        transfer = self.logistics.create_transfer(
+            self.source["warehouse_id"], self.destination["warehouse_id"],
+            self.product_id, 2, reason="Atomic dispatch failure test.",
+        )
+        count_before = self.engine.store.count()
+        original_append = self.engine.store.append
+
+        def fail_append(*args, **kwargs):
+            raise StoreError("simulated dispatch interruption")
+
+        self.engine.store.append = fail_append
+        try:
+            with self.assertRaises(SimulationError):
+                self.logistics.dispatch_transfer(transfer["transfer_id"])
+        finally:
+            self.engine.store.append = original_append
+
+        self.assertEqual(self.engine.store.count(), count_before)
+        self.assertEqual(self.logistics._transfer(transfer["transfer_id"])["status"], "PREPARING")
+        self.assertEqual(self.logistics.warehouse_inventory(self.source["warehouse_id"])["items"][0]["quantity"], 8)
+
+
+if __name__ == "__main__":
+    unittest.main()
