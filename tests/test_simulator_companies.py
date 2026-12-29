@@ -1278,7 +1278,18 @@ class CompanySimulatorTests(unittest.TestCase):
 
         self.assertEqual(training["program_id"], "python-foundations")
         self.assertEqual(len(training["program_snapshot"]["modules"]), 2)
+        self.assertEqual(training["completed_modules"], {})
         self.company.start_employee_training(training["training_id"])
+        with self.assertRaisesRegex(SimulationError, "Only the employee"):
+            self.company.complete_employee_training_module(
+                training["training_id"], "AGENT-002", "python-basics",
+                "Evidence submitted by the wrong employee.",
+            )
+        with self.assertRaisesRegex(SimulationError, "Unknown module"):
+            self.company.complete_employee_training_module(
+                training["training_id"], "AGENT-001", "not-a-module",
+                "Evidence for an unknown module should not be accepted.",
+            )
         with self.assertRaisesRegex(SimulationError, "every programme module"):
             self.company.submit_employee_training(
                 training["training_id"], "AGENT-001",
@@ -1288,6 +1299,12 @@ class CompanySimulatorTests(unittest.TestCase):
             training = self.company.complete_employee_training_module(
                 training["training_id"], "AGENT-001", module_id,
                 f"Evidence for completing the {module_id} practical exercise.",
+            )
+        self.assertEqual(set(training["completed_modules"]), {"python-basics", "python-tests"})
+        with self.assertRaisesRegex(SimulationError, "already been completed"):
+            self.company.complete_employee_training_module(
+                training["training_id"], "AGENT-001", "python-basics",
+                "Attempt to submit duplicate module evidence.",
             )
         submitted = self.company.submit_employee_training(
             training["training_id"],
@@ -1316,6 +1333,8 @@ class CompanySimulatorTests(unittest.TestCase):
         replay_training = replay_company.list_employee_trainings()[0]
         replay_profile = replay_company.get_employee_skill_profile("ACME-001", "AGENT-001")
         self.assertEqual(replay_training["status"], "ACCEPTED")
+        self.assertEqual(set(replay_training["completed_modules"]), {"python-basics", "python-tests"})
+        self.assertEqual(replay_training["program_id"], "python-foundations")
         self.assertEqual(replay_profile["skills"][0]["level"], 2)
         self.assertTrue(replay_profile["skills"][0]["verified"])
 
