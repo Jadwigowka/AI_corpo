@@ -320,6 +320,15 @@ class CompanySimulator:
             elif event_type == "company.employee_training_created":
                 training = deepcopy(payload["training"])
                 state["employee_trainings"][training["training_id"]] = training
+            elif event_type == "company.employee_training_module_completed":
+                training = state["employee_trainings"].get(payload["training_id"])
+                if training is not None:
+                    training.setdefault("completed_modules", {})[payload["module_id"]] = {
+                        "evidence": payload["evidence"],
+                        "completed_at": event["occurred_at"],
+                        "employee_id": payload["employee_id"],
+                    }
+                    training["updated_at"] = event["occurred_at"]
             elif event_type in {
                 "company.employee_training_started",
                 "company.employee_training_submitted",
@@ -2163,6 +2172,8 @@ class CompanySimulator:
         if active_training is not None:
             raise SimulationError("An active training for this employee and skill already exists.")
 
+        matched_programs = list_training_programs(skill_name.strip())
+        program_snapshot = matched_programs[0] if matched_programs else None
         now = utc_iso(self.engine.simulation_time)
         training_id = f"training-{uuid.uuid4().hex[:16]}"
         training = {
@@ -2174,6 +2185,9 @@ class CompanySimulator:
             "current_level_at_creation": current_level,
             "target_level": target_level,
             "title": title.strip(),
+            "program_id": program_snapshot["program_id"] if program_snapshot else None,
+            "program_snapshot": program_snapshot,
+            "completed_modules": {},
             "status": "PLANNED",
             "evidence": "",
             "created_by": created_by.strip(),
@@ -2216,6 +2230,43 @@ class CompanySimulator:
         )
         return deepcopy(self._get_employee_training(training_id))
 
+    def complete_employee_training_module(
+        self,
+        training_id: str,
+        employee_id: str,
+        module_id: str,
+        evidence: str,
+    ) -> dict[str, Any]:
+        training = self._get_employee_training(training_id)
+        if training["status"] != "IN_PROGRESS":
+            raise SimulationError("Modules can be completed only while training is in progress.")
+        if employee_id != training["employee_id"]:
+            raise SimulationError("Only the employee assigned to this training may complete modules.")
+        if not isinstance(module_id, str) or not module_id.strip():
+            raise SimulationError("A module ID is required.")
+        if not isinstance(evidence, str) or not 8 <= len(evidence.strip()) <= 1000:
+            raise SimulationError("Module evidence must contain 8–1000 characters.")
+        program = training.get("program_snapshot")
+        if program is None:
+            raise SimulationError("This legacy training has no programme modules.")
+        module_ids = {
+            module["module_id"] for module in program.get("modules", [])
+        }
+        if module_id not in module_ids:
+            raise SimulationError(f"Unknown module for this training: {module_id}")
+        if module_id in training.get("completed_modules", {}):
+            raise SimulationError("This training module has already been completed.")
+        self.engine.record_domain_event(
+            "company.employee_training_module_completed",
+            {
+                "training_id": training_id,
+                "employee_id": employee_id,
+                "module_id": module_id,
+                "evidence": evidence.strip(),
+            },
+        )
+        return deepcopy(self._get_employee_training(training_id))
+
     def submit_employee_training(
         self, training_id: str, employee_id: str, evidence: str,
     ) -> dict[str, Any]:
@@ -2226,6 +2277,18 @@ class CompanySimulator:
             raise SimulationError("Only the employee assigned to this training may submit it.")
         if not isinstance(evidence, str) or not 8 <= len(evidence.strip()) <= 1000:
             raise SimulationError("Training evidence must contain 8–1000 characters.")
+        program = training.get("program_snapshot")
+        if program is not None:
+            required_modules = {
+                module["module_id"] for module in program.get("modules", [])
+            }
+            completed_modules = set(training.get("completed_modules", {}))
+            missing_modules = sorted(required_modules - completed_modules)
+            if missing_modules:
+                raise SimulationError(
+                    "Training cannot be submitted before every programme module is completed: "
+                    + ", ".join(missing_modules)
+                )
         self.engine.record_domain_event(
             "company.employee_training_submitted",
             {
