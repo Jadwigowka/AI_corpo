@@ -280,10 +280,13 @@ class EconomySimulator:
         accounts, transactions, entries, ledger = self._load_snapshot()
         account_rows = []
         total_assets_minor = 0
+        circulation_liability_minor = 0
         for account in ledger.accounts:
             balance = ledger.balances_minor[account.account_id]
             if account.account_type == "ASSET":
                 total_assets_minor += balance
+            if account.account_id == CIRCULATION_ACCOUNT_ID:
+                circulation_liability_minor = balance
             account_rows.append({
                 "account_id": account.account_id,
                 "owner_type": account.owner_type,
@@ -303,6 +306,8 @@ class EconomySimulator:
             "journal_entry_count": len(entries),
             "total_asset_balances_minor": total_assets_minor,
             "total_asset_balances_srt": _format_srt(total_assets_minor),
+            "circulation_liability_minor": circulation_liability_minor,
+            "circulation_liability_srt": _format_srt(circulation_liability_minor),
             "accounts": account_rows,
             "issuance_requests": [
                 {
