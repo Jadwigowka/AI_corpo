@@ -1421,12 +1421,35 @@ class CompanySimulationWindow:
             "Notatka z kontroli jakości (opcjonalnie):",
             parent=self.window,
         ) or ""
+        warehouses = [
+            item for item in self.logistics.list_warehouses()
+            if item["organization_id"] == self.company._get_production_order(order_id)["organization_id"]
+            and item["status"] == "ACTIVE"
+        ]
+        warehouse_id = None
+        if warehouses:
+            choices = "\\n".join(f"{item['name']} — {item['warehouse_id']}" for item in warehouses)
+            warehouse_id = simpledialog.askstring(
+                "Magazyn docelowy",
+                "Wpisz ID magazynu. Puste pole wybierze pierwszy utworzony magazyn.\\n\\n" + choices,
+                parent=self.window,
+            )
+            if warehouse_id is None:
+                return
+            warehouse_id = warehouse_id.strip() or None
         try:
-            self.company.complete_production_order(
+            completed = self.company.complete_production_order(
                 order_id,
                 result_note=note,
+                warehouse_id=warehouse_id,
             )
             self.refresh()
+            if completed.get("warehouse_id"):
+                messagebox.showinfo(
+                    "Przyjęto produkcję",
+                    f"Gotowy produkt przyjęto do magazynu: {completed['warehouse_id']}",
+                    parent=self.window,
+                )
         except SimulationError as exc:
             messagebox.showerror("Nie ukończono produkcji", str(exc), parent=self.window)
 
