@@ -2718,3 +2718,282 @@ class EconomySimulator:
             "transaction_id": transaction_id,
             "event_id": event.event_id,
         }
+
+
+    def create_public_expenditure_contract(
+        self,
+        contract_id: str,
+        budget_account_id: str,
+        payee_account_id: str,
+        amount_minor: int,
+        category: str,
+        purpose: str,
+        deliverable: str,
+        approval_reference: str,
+        owner_secret: str,
+    ) -> dict[str, Any]:
+        self._verify_owner_secret(owner_secret)
+        contract_id = _require_identifier(contract_id, "contract_id")
+        budget_account_id = _require_identifier(budget_account_id, "budget_account_id")
+        payee_account_id = _require_identifier(payee_account_id, "payee_account_id")
+        amount_minor = _require_amount(amount_minor)
+        category = _require_text(category, "category").upper()
+        if category not in _PUBLIC_EXPENDITURE_CATEGORIES:
+            raise EconomyError(
+                "Unsupported public expenditure category. Use PROCUREMENT, INFRASTRUCTURE, EDUCATION, HEALTH, TRANSPORT, ADMINISTRATION, WELFARE, MAINTENANCE or OTHER."
+            )
+        purpose = _require_text(purpose, "purpose")
+        deliverable = _require_text(deliverable, "deliverable")
+        if not 12 <= len(deliverable) <= 2000:
+            raise EconomyError("Public expenditure deliverable must contain 12–2000 characters.")
+        approval_reference = _require_text(approval_reference, "approval_reference")
+
+        accounts, _, _, ledger = self._load_snapshot()
+        if contract_id in self._public_expenditure_contracts:
+            raise EconomyError(f"Public expenditure contract already exists: {contract_id}")
+        account_index = {item["account_id"]: item for item in accounts}
+        budget = account_index.get(budget_account_id)
+        payee = account_index.get(payee_account_id)
+        if budget is None or (
+            budget["owner_type"] != "GOVERNMENT"
+            or budget["account_type"] != "ASSET"
+            or budget["currency"] != "SRT"
+            or budget["status"] != "ACTIVE"
+        ):
+            raise EconomyError("Public expenditure budget must be an ACTIVE GOVERNMENT SRT asset account.")
+        if payee is None or (
+            payee["owner_type"] not in {"AGENT", "ORGANIZATION"}
+            or payee["account_type"] != "ASSET"
+            or payee["currency"] != "SRT"
+            or payee["status"] != "ACTIVE"
+        ):
+            raise EconomyError("Public expenditure payee must be an ACTIVE AGENT or ORGANIZATION SRT asset account.")
+        if budget_account_id == payee_account_id:
+            raise EconomyError("Public expenditure budget and payee accounts must be different.")
+
+        reserved_minor = self._reserved_funds_by_account.get(budget_account_id, 0)
+        balance_minor = ledger.balances_minor.get(budget_account_id, 0)
+        available_minor = balance_minor - reserved_minor
+        if amount_minor > available_minor:
+            raise EconomyError(
+                f"Insufficient unreserved public budget: requested {amount_minor}, available {max(available_minor, 0)}."
+            )
+
+        contract = {
+            "contract_id": contract_id,
+            "budget_account_id": budget_account_id,
+            "payee_account_id": payee_account_id,
+            "amount_minor": amount_minor,
+            "category": category,
+            "purpose": purpose,
+            "deliverable": deliverable,
+            "approval_reference": approval_reference,
+            "approved_by": "OWNER",
+        }
+        payload = {"contract": contract}
+        payload["owner_signature"] = self._sign_owner_payload(
+            "economy.public_expenditure_contract_approved",
+            payload,
+            owner_secret,
+        )
+        event = self.engine.record_domain_event(
+            "economy.public_expenditure_contract_approved",
+            payload,
+        )
+        return {
+            "created": True,
+            "status": "APPROVED",
+            **contract,
+            "amount_srt": _format_srt(amount_minor),
+            "approval_event_id": event.event_id,
+            "funds_reserved": True,
+            "payment_is_separate": True,
+            "official_world_modified": False,
+        }
+
+    def cancel_public_expenditure_contract(
+        self,
+        contract_id: str,
+        owner_secret: str,
+        reason: str,
+    ) -> dict[str, Any]:
+        self._verify_owner_secret(owner_secret)
+        contract_id = _require_identifier(contract_id, "contract_id")
+        reason = _require_text(reason, "reason")
+        if len(reason) > 1000:
+            raise EconomyError("Public expenditure cancellation reason cannot exceed 1000 characters.")
+        self._load_snapshot()
+        contract = self._public_expenditure_contracts.get(contract_id)
+        if contract is None:
+            raise EconomyError(f"Unknown public expenditure contract: {contract_id}")
+        if contract["status"] == "PAID":
+            raise EconomyError("A paid public expenditure contract cannot be cancelled.")
+        if contract["status"] == "CANCELLED":
+            return {
+                "cancelled": True,
+                "idempotent_replay": True,
+                "status": "CANCELLED",
+                "contract_id": contract_id,
+                "released_minor": contract["amount_minor"],
+            }
+        payload = {
+            "contract_id": contract_id,
+            "approval_event_id": contract["approval_event_id"],
+            "cancelled_by": "OWNER",
+            "reason": reason,
+        }
+        payload["owner_signature"] = self._sign_owner_payload(
+            "economy.public_expenditure_contract_cancelled",
+            payload,
+            owner_secret,
+        )
+        event = self.engine.record_domain_event(
+            "economy.public_expenditure_contract_cancelled",
+            payload,
+        )
+        return {
+            "cancelled": True,
+            "idempotent_replay": False,
+            "status": "CANCELLED",
+            "contract_id": contract_id,
+            "released_minor": contract["amount_minor"],
+            "released_srt": _format_srt(contract["amount_minor"]),
+            "event_id": event.event_id,
+        }
+
+    def pay_public_expenditure_contract(
+        self,
+        contract_id: str,
+        owner_secret: str,
+        acceptance_reference: str,
+    ) -> dict[str, Any]:
+        self._verify_owner_secret(owner_secret)
+        contract_id = _require_identifier(contract_id, "contract_id")
+        acceptance_reference = _require_text(
+            acceptance_reference, "acceptance_reference"
+        )
+        if len(acceptance_reference) > 500:
+            raise EconomyError("Public expenditure acceptance reference cannot exceed 500 characters.")
+
+        accounts, transactions, entries, ledger = self._load_snapshot()
+        contract = self._public_expenditure_contracts.get(contract_id)
+        if contract is None:
+            raise EconomyError(f"Unknown public expenditure contract: {contract_id}")
+        if contract["status"] == "PAID":
+            return {
+                "paid": True,
+                "idempotent_replay": True,
+                "status": "PAID",
+                "contract_id": contract_id,
+                "transaction_id": contract["transaction_id"],
+                "amount_minor": contract["amount_minor"],
+                "amount_srt": _format_srt(contract["amount_minor"]),
+                "acceptance_reference": contract["acceptance_reference"],
+            }
+        if contract["status"] != "APPROVED":
+            raise EconomyError("Only an approved public expenditure contract can be paid.")
+
+        account_index = {item["account_id"]: item for item in accounts}
+        budget = account_index.get(contract["budget_account_id"])
+        payee = account_index.get(contract["payee_account_id"])
+        if budget is None or (
+            budget["owner_type"] != "GOVERNMENT"
+            or budget["account_type"] != "ASSET"
+            or budget["status"] != "ACTIVE"
+        ):
+            raise EconomyError("Public expenditure budget account is no longer active.")
+        if payee is None or (
+            payee["owner_type"] not in {"AGENT", "ORGANIZATION"}
+            or payee["account_type"] != "ASSET"
+            or payee["status"] != "ACTIVE"
+        ):
+            raise EconomyError("Public expenditure payee account is no longer active.")
+
+        amount_minor = contract["amount_minor"]
+        budget_balance = ledger.balances_minor.get(contract["budget_account_id"], 0)
+        all_reserved_minor = self._reserved_funds_by_account.get(
+            contract["budget_account_id"], 0
+        )
+        if budget_balance < all_reserved_minor:
+            raise EconomyError(
+                "Public budget balance is below its total outstanding commitments."
+            )
+        if budget_balance < amount_minor:
+            raise EconomyError("Public budget does not have enough SRT for this approved contract.")
+
+        timestamp = _next_transaction_timestamp(self.engine.simulation_time, transactions)
+        transaction_id = f"TXN-{len(transactions) + 1:08d}"
+        entry_number = len(entries) + 1
+        transaction = {
+            "transaction_id": transaction_id,
+            "operation_id": _public_expenditure_operation_id(contract_id),
+            "actor_id": "OWNER",
+            "timestamp": timestamp,
+            "transaction_type": "PUBLIC_EXPENDITURE",
+            "status": "POSTED",
+            "reference": contract_id,
+            "description": f"Public expenditure {contract_id}: {contract['purpose']}",
+            "reverses_transaction_id": "",
+        }
+        posted_entries = [
+            {
+                "entry_id": f"ENT-{entry_number:08d}",
+                "transaction_id": transaction_id,
+                "account_id": contract["payee_account_id"],
+                "side": "DEBIT",
+                "amount_minor": str(amount_minor),
+            },
+            {
+                "entry_id": f"ENT-{entry_number + 1:08d}",
+                "transaction_id": transaction_id,
+                "account_id": contract["budget_account_id"],
+                "side": "CREDIT",
+                "amount_minor": str(amount_minor),
+            },
+        ]
+        prospective_files = {
+            ACCOUNTS_PATH: _csv_content(ACCOUNT_FIELDS, accounts),
+            TRANSACTIONS_PATH: _csv_content(
+                TRANSACTION_FIELDS, transactions + [transaction],
+            ),
+            JOURNAL_PATH: _csv_content(
+                JOURNAL_FIELDS, entries + posted_entries,
+            ),
+        }
+        try:
+            validate_economy_ledger(prospective_files)
+        except LedgerValidationError as exc:
+            raise EconomyError(str(exc)) from exc
+
+        payload = {
+            "contract_id": contract_id,
+            "approval_event_id": contract["approval_event_id"],
+            "acceptance_reference": acceptance_reference,
+            "paid_by": "OWNER",
+            "transaction": transaction,
+            "entries": posted_entries,
+        }
+        payload["owner_signature"] = self._sign_owner_payload(
+            "economy.public_expenditure_paid",
+            payload,
+            owner_secret,
+        )
+        event = self.engine.record_domain_event(
+            "economy.public_expenditure_paid",
+            payload,
+            occurred_at=timestamp,
+        )
+        return {
+            "paid": True,
+            "idempotent_replay": False,
+            "status": "PAID",
+            "contract_id": contract_id,
+            "amount_minor": amount_minor,
+            "amount_srt": _format_srt(amount_minor),
+            "budget_account_id": contract["budget_account_id"],
+            "payee_account_id": contract["payee_account_id"],
+            "category": contract["category"],
+            "acceptance_reference": acceptance_reference,
+            "transaction_id": transaction_id,
+            "event_id": event.event_id,
+        }
