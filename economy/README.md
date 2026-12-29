@@ -41,6 +41,19 @@ python -m simulator --sandbox-economy-transfer SOURCE-001 DEST-001 2500 OWNER OP
 
 Kwota przelewu jest podawana w jednostkach minor: `2500` oznacza `25.00 SRT`. Polecenia dotyczą wyłącznie lokalnego sandboxa. Nie uruchamiają świata ani providerów agentów.
 
+### Wynagrodzenia za rozwój w sandboxie
+
+Kontrakt nagrody musi zostać zatwierdzony przed startem przypisanego agenta. Kontrakt rezerwuje kwotę w finansowanym budżecie; zwykły przelew nie może wydać zarezerwowanych środków. Po zaakceptowaniu zadania przez właściciela z lokalnym hasłem system księguje `DEVELOPMENT_REWARD` na rachunek agenta. Brak środków daje status `ACCEPTED_AWAITING_FUNDS`, a nie fikcyjną wypłatę. Kontrakt można anulować przed akceptacją, zwalniając rezerwację.
+
+```bash
+python -m simulator --sandbox-economy-create-reward-contract WORK_ITEM_ID AGENT_ID AGENT_ACCOUNT_ID BUDGET_ACCOUNT_ID AMOUNT_MINOR 'Acceptance criteria' APPROVAL_REFERENCE
+python -m simulator --sandbox-review-work-item WORK_ITEM_ID ACCEPTED
+python -m simulator --sandbox-economy-pay-development-reward WORK_ITEM_ID
+python -m simulator --sandbox-economy-cancel-reward-contract WORK_ITEM_ID 'Reason for cancellation'
+python -m simulator --sandbox-economy-report
+```
+
+Komendy zatwierdzania kontraktu, akceptacji zadania z nagrodą, ponowienia wypłaty i anulowania pytają o lokalny sekret właściciela. Sekret nie trafia do dziennika zdarzeń.
 ### Emisja w sandboxie
 
 Wniosek o emisję SRT może utworzyć agent lub operator. Status `APPROVED` wymaga lokalnego hasła właściciela, a `EXECUTED` wymaga kolejnej, osobnej czynności. Emisja księguje debet na rachunku beneficjenta i kredyt na zobowiązaniu podaży `SRT-CIRCULATION` banku centralnego. Raport pokazuje wartość tego zobowiązania jako podaż w obiegu.
