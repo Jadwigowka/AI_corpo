@@ -790,6 +790,95 @@ class EconomyCliTests(unittest.TestCase):
         )
         self.assertEqual(code, 0, transfer_output)
 
+        engine = SimulationEngine(
+            self.root,
+            self.root / "agent_manager_data/simulator/sandbox.sqlite3",
+            sandbox=True,
+        )
+        politics = PoliticsSimulator(engine)
+        opening = engine.simulation_time
+        closing = opening + timedelta(days=1)
+        politics.create_party(
+            "PUBLIC-PARTY-CLI",
+            "Public Finance Group",
+            "A political platform for transparent public budgets, accountable expenditure and reliable public services.",
+            "PUBLIC-PARTY-CLI-APPROVAL",
+            owner_secret,
+        )
+        politics.create_election(
+            "PUBLIC-ELECTION-CLI",
+            "Public finance authority election",
+            1,
+            0,
+            utc_iso(opening),
+            utc_iso(closing),
+            "PUBLIC-ELECTION-CLI-APPROVAL",
+            owner_secret,
+        )
+        politics.register_candidate(
+            "PUBLIC-ELECTION-CLI",
+            "PUBLIC-CANDIDATE-CLI",
+            "PUBLIC-PARTY-CLI",
+            "Public Finance Representative",
+            "A candidate programme for transparent public budgets and accountable expenditure.",
+            owner_secret,
+        )
+        voter_token = politics.register_voter(
+            "PUBLIC-ELECTION-CLI",
+            "PUBLIC-FINANCE-CLI-VOTER",
+            owner_secret,
+        )["voter_token"]
+        politics.open_election("PUBLIC-ELECTION-CLI", owner_secret)
+        politics.cast_ballot("PUBLIC-ELECTION-CLI", voter_token, "PUBLIC-CANDIDATE-CLI")
+        engine.advance_time(days=1)
+        politics.close_election("PUBLIC-ELECTION-CLI", owner_secret)
+        politics.certify_election("PUBLIC-ELECTION-CLI", owner_secret)
+
+        parliament = ParliamentSimulator(engine)
+        term_start = engine.simulation_time
+        parliament.create_parliament(
+            "PUBLIC-PARLIAMENT-CLI",
+            "PUBLIC-ELECTION-CLI",
+            utc_iso(term_start),
+            utc_iso(term_start + timedelta(days=3)),
+            owner_secret,
+        )
+        member_token = parliament.register_member_token(
+            "PUBLIC-PARLIAMENT-CLI",
+            "PUBLIC-CANDIDATE-CLI",
+            owner_secret,
+        )["member_token"]
+        parliament.introduce_bill(
+            "PUBLIC-PARLIAMENT-CLI",
+            "PUBLIC-FINANCE-BILL-CLI",
+            "Public finance and expenditure authority act",
+            "This act establishes the legal authority for public budget commitments, procurement, contract acceptance, transparent expenditure and auditable SRT payments.",
+            "PUBLIC_FINANCE",
+            member_token,
+        )
+        vote_closes = term_start + timedelta(days=1)
+        parliament.open_bill_vote(
+            "PUBLIC-FINANCE-BILL-CLI",
+            utc_iso(term_start),
+            utc_iso(vote_closes),
+            10000,
+            5000,
+            owner_secret,
+        )
+        parliament.cast_bill_vote("PUBLIC-FINANCE-BILL-CLI", member_token, "FOR")
+        engine.advance_time(days=1)
+        parliament.close_bill_vote("PUBLIC-FINANCE-BILL-CLI", owner_secret)
+        parliament.certify_bill_vote("PUBLIC-FINANCE-BILL-CLI", owner_secret)
+        public_finance_law = LegislationSimulator(engine).promulgate_bill(
+            "PUBLIC-FINANCE-BILL-CLI",
+            "LAW-PUBLIC-FINANCE-CLI",
+            "PUBLIC_FINANCE",
+            "GAZETTE-PUBLIC-FINANCE-CLI-001",
+            utc_iso(engine.simulation_time),
+            owner_secret,
+        )
+        self.assertEqual(public_finance_law["status"], "ACTIVE")
+
         code, contract_output = self.run_cli(
             "--sandbox-economy-create-public-expenditure",
             "PUBLIC-EXP-CLI-001",
@@ -799,6 +888,7 @@ class EconomyCliTests(unittest.TestCase):
             "EDUCATION",
             "School laboratory equipment",
             "Deliver and install the approved laboratory equipment at the school.",
+            "LAW-PUBLIC-FINANCE-CLI",
             "PUBLIC-APPROVAL-CLI-001",
             owner_passwords=[owner_secret],
         )
