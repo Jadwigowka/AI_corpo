@@ -54,6 +54,11 @@ def main() -> int:
     modes.add_argument("--sandbox-start-production-order", metavar="ORDER_ID", help="Start a reserved production order")
     modes.add_argument("--sandbox-complete-production-order", metavar="ORDER_ID", help="Complete production and consume reserved materials")
     modes.add_argument("--sandbox-cancel-production-order", metavar="ORDER_ID", help="Cancel production and release material reservations")
+    modes.add_argument("--sandbox-list-customer-orders", action="store_true", help="List sandbox customer orders")
+    modes.add_argument("--sandbox-create-customer-order", nargs=3, metavar=("PRODUCT_ID", "QUANTITY", "BUYER"), help="Create a non-financial customer order")
+    modes.add_argument("--sandbox-accept-customer-order", metavar="ORDER_ID", help="Accept order and reserve finished stock")
+    modes.add_argument("--sandbox-deliver-customer-order", metavar="ORDER_ID", help="Deliver accepted order and deduct finished stock")
+    modes.add_argument("--sandbox-cancel-customer-order", metavar="ORDER_ID", help="Cancel a requested or accepted customer order")
     parser.add_argument("--sandbox", action="store_true", help="Use isolated sandbox database")
     parser.add_argument("--department", default="General", help="Department for a new work item")
     parser.add_argument("--project-id", default=None, help="Optional project link for a new work item")
@@ -104,6 +109,11 @@ def main() -> int:
         or args.sandbox_start_production_order is not None
         or args.sandbox_complete_production_order is not None
         or args.sandbox_cancel_production_order is not None
+        or args.sandbox_list_customer_orders
+        or args.sandbox_create_customer_order is not None
+        or args.sandbox_accept_customer_order is not None
+        or args.sandbox_deliver_customer_order is not None
+        or args.sandbox_cancel_customer_order is not None
         or args.sandbox_step_hours is not None
         or args.sandbox_step_days is not None
     )
@@ -206,6 +216,32 @@ def main() -> int:
             elif args.sandbox_cancel_production_order is not None:
                 result = company.cancel_production_order(
                     args.sandbox_cancel_production_order,
+                    args.reason,
+                )
+            elif args.sandbox_list_customer_orders:
+                result = {"customer_orders": company.list_customer_orders()}
+            elif args.sandbox_create_customer_order is not None:
+                product_id, quantity_text, buyer = args.sandbox_create_customer_order
+                due_at = None
+                if args.due_hours is not None:
+                    if args.due_hours <= 0:
+                        raise SimulationError("--due-hours must be positive.")
+                    due_at = utc_iso(engine.simulation_time + timedelta(hours=args.due_hours))
+                product = company._get_product(product_id)
+                result = company.create_customer_order(
+                    product["organization_id"], product_id, int(quantity_text), buyer,
+                    due_at=due_at,
+                )
+            elif args.sandbox_accept_customer_order is not None:
+                result = company.accept_customer_order(args.sandbox_accept_customer_order)
+            elif args.sandbox_deliver_customer_order is not None:
+                result = company.deliver_customer_order(
+                    args.sandbox_deliver_customer_order,
+                    delivery_note=args.result,
+                )
+            elif args.sandbox_cancel_customer_order is not None:
+                result = company.cancel_customer_order(
+                    args.sandbox_cancel_customer_order,
                     args.reason,
                 )
             elif args.sandbox_list_resources:
