@@ -145,7 +145,17 @@ class CompanySimulator:
                             "company.transport.intercompany_shipment_arrived",
                         } and isinstance(payload.get("settlement"), dict):
                             order["settlement"] = deepcopy(payload["settlement"])
-                        order["status"] = "DELIVERED"
+                        if (
+                            event_type == "company.transport.intercompany_shipment_arrived"
+                            and payload.get("payment_status") == "HELD_FREIGHT_ISSUE"
+                        ):
+                            order["status"] = "DELIVERED_WITH_ISSUE"
+                            order["payment_status"] = "HELD_FREIGHT_ISSUE"
+                            order["payment_hold_reason"] = payload.get("payment_hold_reason", "")
+                        else:
+                            order["status"] = "DELIVERED"
+                            if isinstance(payload.get("settlement"), dict):
+                                order["payment_status"] = "SETTLED"
                         order["delivered_at"] = event["occurred_at"]
                         if product is not None:
                             product["stock_reserved"] = max(0, product.get("stock_reserved", 0) - order["quantity"])
