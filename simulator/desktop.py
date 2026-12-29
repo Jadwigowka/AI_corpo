@@ -1421,10 +1421,11 @@ class CompanySimulationWindow:
             "Notatka z kontroli jakości (opcjonalnie):",
             parent=self.window,
         ) or ""
+        warehouse_state = self.logistics._state()
+        organization_id = self.company._get_production_order(order_id)["organization_id"]
         warehouses = [
-            item for item in self.logistics.list_warehouses()
-            if item["organization_id"] == self.company._get_production_order(order_id)["organization_id"]
-            and item["status"] == "ACTIVE"
+            item for item in warehouse_state["warehouses"].values()
+            if item["organization_id"] == organization_id and item["status"] == "ACTIVE"
         ]
         warehouse_id = None
         if warehouses:
