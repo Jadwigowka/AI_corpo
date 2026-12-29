@@ -13,6 +13,7 @@ from typing import Any
 from agent_manager_v2.economy_ledger import (
     ACCOUNTS_PATH,
     ACCOUNT_FIELDS,
+    ACCOUNT_NORMAL_SIDES,
     JOURNAL_PATH,
     JOURNAL_FIELDS,
     TRANSACTIONS_PATH,
@@ -1468,13 +1469,17 @@ class EconomySimulator:
         owner_type: str,
         owner_id: str,
         actor_id: str,
+        account_type: str = "ASSET",
     ) -> dict[str, Any]:
         account_id = _require_identifier(account_id, "account_id")
         owner_id = _require_identifier(owner_id, "owner_id")
         actor_id = _require_identifier(actor_id, "actor_id")
         owner_type = str(owner_type).strip().upper()
+        account_type = str(account_type).strip().upper()
         if owner_type not in _ALLOWED_OWNER_TYPES:
             raise EconomyError("Unsupported account owner_type.")
+        if account_type not in ACCOUNT_NORMAL_SIDES:
+            raise EconomyError("Unsupported account_type.")
         if actor_id not in {owner_id, "OWNER"}:
             raise EconomyError("Only the account owner or sandbox owner may open this account.")
 
@@ -1487,8 +1492,8 @@ class EconomySimulator:
             "owner_type": owner_type,
             "owner_id": owner_id,
             "currency": "SRT",
-            "account_type": "ASSET",
-            "normal_side": "DEBIT",
+            "account_type": account_type,
+            "normal_side": ACCOUNT_NORMAL_SIDES[account_type],
             "status": "ACTIVE",
             "closed_at": "",
         }
