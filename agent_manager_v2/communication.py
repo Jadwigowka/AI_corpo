@@ -431,8 +431,8 @@ class CommunicationService:
         }
         self._append_jsonl(self.mailbox_file, message)
 
-        for recipient_id in recipients:
-            self._record_status_event(message["message_id"], "DELIVERED", recipient_id)
+        # Delivery is recorded when the recipient actually retrieves the inbox,
+        # not merely when the sender persists the message.
         if reply_to:
             original = self._messages()[reply_to]
             if sender_id != original.get("sender_id"):
