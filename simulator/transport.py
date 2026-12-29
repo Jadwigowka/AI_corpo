@@ -9,6 +9,7 @@ from typing import Any
 from .companies import CompanySimulator
 from .engine import SimulationError, SimulationEngine, parse_datetime
 from .logistics import LogisticsSimulator
+from .intercompany import IntercompanySimulator
 from .store import utc_iso
 
 
@@ -49,6 +50,10 @@ class TransportSimulator:
                 "company.transport.shipment_cancelled",
                 "company.transport.warehouse_transfer_dispatched",
                 "company.transport.warehouse_transfer_arrived",
+                "company.transport.intercompany_shipment_dispatched",
+                "company.transport.intercompany_shipment_arrived",
+                "company.transport.intercompany_return_dispatched",
+                "company.transport.intercompany_return_arrived",
             }:
                 item = shipments.get(payload["shipment_id"])
                 if item:
@@ -227,6 +232,58 @@ class TransportSimulator:
             created_by=created_by,
         )
 
+    def create_intercompany_freight_shipment(
+        self, trade_shipment_id: str, carrier_id: str, vehicle_id: str, route_id: str,
+        *, created_by: str = "OWNER",
+    ) -> dict[str, Any]:
+        trade = IntercompanySimulator(self.engine)
+        linked = trade._get_shipment(trade_shipment_id)
+        if linked["status"] != "PREPARING":
+            raise SimulationError("Only prepared intercompany shipments can be assigned to transport.")
+        state = self._state()
+        if any(
+            item["reference_type"] == "INTERCOMPANY_SHIPMENT"
+            and item["reference_id"] == trade_shipment_id
+            and item["status"] != "CANCELLED"
+            for item in state["shipments"].values()
+        ):
+            raise SimulationError("A freight shipment is already assigned to this intercompany shipment.")
+        order = trade._get_order(linked["order_id"])
+        if order["status"] != "ACCEPTED":
+            raise SimulationError("The intercompany order must be accepted before transport assignment.")
+        return self.create_shipment(
+            carrier_id, vehicle_id, route_id,
+            order["product_name"], order["quantity"],
+            reference_type="INTERCOMPANY_SHIPMENT", reference_id=trade_shipment_id,
+            created_by=created_by,
+        )
+
+    def create_intercompany_return_freight_shipment(
+        self, trade_return_shipment_id: str, carrier_id: str, vehicle_id: str, route_id: str,
+        *, created_by: str = "OWNER",
+    ) -> dict[str, Any]:
+        trade = IntercompanySimulator(self.engine)
+        linked = trade._get_return_shipment(trade_return_shipment_id)
+        if linked["status"] != "PREPARING":
+            raise SimulationError("Only prepared intercompany return shipments can be assigned to transport.")
+        state = self._state()
+        if any(
+            item["reference_type"] == "INTERCOMPANY_RETURN"
+            and item["reference_id"] == trade_return_shipment_id
+            and item["status"] != "CANCELLED"
+            for item in state["shipments"].values()
+        ):
+            raise SimulationError("A freight shipment is already assigned to this intercompany return.")
+        returned = trade._get_return(linked["return_id"])
+        if returned["status"] != "ACCEPTED":
+            raise SimulationError("The intercompany return must be accepted before transport assignment.")
+        return self.create_shipment(
+            carrier_id, vehicle_id, route_id,
+            returned["product_name"], returned["quantity"],
+            reference_type="INTERCOMPANY_RETURN", reference_id=trade_return_shipment_id,
+            created_by=created_by,
+        )
+
     def dispatch_shipment(self, shipment_id: str, *, actor_id: str = "OWNER", note: str = "") -> dict[str, Any]:
         item = self._shipment(shipment_id)
         if item["status"] != "PREPARING":
@@ -251,6 +308,34 @@ class TransportSimulator:
             event_type = "company.transport.warehouse_transfer_dispatched"
             payload = {
                 "shipment_id": shipment_id, "transfer_id": transfer["transfer_id"],
+                "status": "IN_TRANSIT", "actor_id": actor_id, "note": note.strip(),
+            }
+        elif item["reference_type"] == "INTERCOMPANY_SHIPMENT":
+            trade = IntercompanySimulator(self.engine)
+            linked = trade._get_shipment(item["reference_id"])
+            if linked["status"] != "PREPARING" or linked.get("transport_shipment_id") != shipment_id:
+                raise SimulationError("The intercompany shipment is not linked to this prepared freight shipment.")
+            order = trade._get_order(linked["order_id"])
+            if order["status"] != "ACCEPTED":
+                raise SimulationError("The intercompany order must remain accepted until dispatch.")
+            event_type = "company.transport.intercompany_shipment_dispatched"
+            payload = {
+                "shipment_id": shipment_id, "trade_shipment_id": linked["shipment_id"],
+                "supplier_order_id": order["supplier_order_id"],
+                "status": "IN_TRANSIT", "actor_id": actor_id, "note": note.strip(),
+            }
+        elif item["reference_type"] == "INTERCOMPANY_RETURN":
+            trade = IntercompanySimulator(self.engine)
+            linked = trade._get_return_shipment(item["reference_id"])
+            if linked["status"] != "PREPARING" or linked.get("transport_shipment_id") != shipment_id:
+                raise SimulationError("The intercompany return is not linked to this prepared freight shipment.")
+            returned = trade._get_return(linked["return_id"])
+            if returned["status"] != "ACCEPTED":
+                raise SimulationError("The intercompany return must remain accepted until dispatch.")
+            event_type = "company.transport.intercompany_return_dispatched"
+            payload = {
+                "shipment_id": shipment_id, "trade_return_shipment_id": linked["shipment_id"],
+                "return_id": returned["return_id"],
                 "status": "IN_TRANSIT", "actor_id": actor_id, "note": note.strip(),
             }
         else:
@@ -325,6 +410,94 @@ class TransportSimulator:
                 "received_quantity": received_quantity,
                 "damaged_quantity": item["damaged_quantity"],
                 "lost_quantity": item["lost_quantity"],
+                "actor_id": actor_id, "note": note.strip(),
+            }
+        elif item["reference_type"] == "INTERCOMPANY_SHIPMENT":
+            trade = IntercompanySimulator(self.engine)
+            linked = trade._get_shipment(item["reference_id"])
+            order = trade._get_order(linked["order_id"])
+            supplier_order = self.companies._get_customer_order(order["supplier_order_id"])
+            product = self.companies._get_product(order["product_id"])
+            if linked["status"] != "IN_TRANSIT" or linked.get("transport_shipment_id") != shipment_id:
+                raise SimulationError("The linked intercompany shipment is not in transit.")
+            if supplier_order["status"] != "ACCEPTED":
+                raise SimulationError("The supplier order is no longer accepted.")
+            if product.get("stock_reserved", 0) < order["quantity"] or product.get("stock_quantity", 0) < order["quantity"]:
+                raise SimulationError("Reserved supplier stock is inconsistent; delivery was blocked.")
+            logistics = LogisticsSimulator(self.engine)
+            buyer_warehouses = [
+                warehouse for warehouse in logistics._state()["warehouses"].values()
+                if warehouse["organization_id"] == order["buyer_organization_id"]
+                and warehouse["status"] == "ACTIVE"
+            ]
+            destination_warehouse_id = buyer_warehouses[0]["warehouse_id"] if buyer_warehouses else None
+            if destination_warehouse_id:
+                warehouse_state = logistics._state()
+                warehouse = logistics._warehouse(destination_warehouse_id)
+                capacity = warehouse.get("capacity_units")
+                if capacity is not None and logistics._warehouse_occupancy(
+                    warehouse_state, destination_warehouse_id
+                ) + order["quantity"] > capacity:
+                    raise SimulationError("Buyer warehouse capacity would be exceeded; delivery was blocked.")
+            received_quantity = item["quantity"] - item["lost_quantity"]
+            saleable_quantity = received_quantity - item["damaged_quantity"]
+            event_type = "company.transport.intercompany_shipment_arrived"
+            payload = {
+                "shipment_id": shipment_id, "trade_shipment_id": linked["shipment_id"],
+                "status": status, "actor_id": actor_id, "note": note.strip(),
+                "order_id": order["supplier_order_id"],
+                "trade_order_id": order["order_id"],
+                "organization_id": order["buyer_organization_id"],
+                "product_id": order["product_id"], "product_name": order["product_name"],
+                "quantity": order["quantity"],
+                "received_quantity": received_quantity,
+                "saleable_quantity": saleable_quantity,
+                "damaged_quantity": item["damaged_quantity"],
+                "lost_quantity": item["lost_quantity"],
+                "destination_warehouse_id": destination_warehouse_id,
+            }
+        elif item["reference_type"] == "INTERCOMPANY_RETURN":
+            trade = IntercompanySimulator(self.engine)
+            linked = trade._get_return_shipment(item["reference_id"])
+            returned = trade._get_return(linked["return_id"])
+            incoming = trade._state()["incoming_inventory"].get(
+                f'{returned["buyer_organization_id"]}:{returned["product_id"]}', {}
+            ).get("quantity_received", 0)
+            if linked["status"] != "IN_TRANSIT" or linked.get("transport_shipment_id") != shipment_id:
+                raise SimulationError("The linked intercompany return is not in transit.")
+            if returned["status"] != "ACCEPTED" or incoming < returned["quantity"]:
+                raise SimulationError("Return is not accepted or buyer inventory is insufficient.")
+            logistics = LogisticsSimulator(self.engine)
+            supplier_warehouses = [
+                warehouse for warehouse in logistics._state()["warehouses"].values()
+                if warehouse["organization_id"] == returned["supplier_organization_id"]
+                and warehouse["status"] == "ACTIVE"
+            ]
+            destination_warehouse_id = supplier_warehouses[0]["warehouse_id"] if supplier_warehouses else None
+            if destination_warehouse_id:
+                warehouse_state = logistics._state()
+                warehouse = logistics._warehouse(destination_warehouse_id)
+                capacity = warehouse.get("capacity_units")
+                if capacity is not None and logistics._warehouse_occupancy(
+                    warehouse_state, destination_warehouse_id
+                ) + returned["quantity"] > capacity:
+                    raise SimulationError("Supplier warehouse capacity would be exceeded; return receipt was blocked.")
+            received_quantity = item["quantity"] - item["lost_quantity"]
+            saleable_quantity = received_quantity - item["damaged_quantity"]
+            event_type = "company.transport.intercompany_return_arrived"
+            payload = {
+                "shipment_id": shipment_id, "trade_return_shipment_id": linked["shipment_id"],
+                "return_id": returned["return_id"], "status": status,
+                "order_id": returned["supplier_order_id"],
+                "buyer_organization_id": returned["buyer_organization_id"],
+                "supplier_organization_id": returned["supplier_organization_id"],
+                "product_id": returned["product_id"], "product_name": returned["product_name"],
+                "quantity": returned["quantity"],
+                "received_quantity": received_quantity,
+                "saleable_quantity": saleable_quantity,
+                "damaged_quantity": item["damaged_quantity"],
+                "lost_quantity": item["lost_quantity"],
+                "destination_warehouse_id": destination_warehouse_id,
                 "actor_id": actor_id, "note": note.strip(),
             }
         else:
