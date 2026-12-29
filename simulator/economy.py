@@ -94,6 +94,47 @@ def _public_expenditure_operation_id(contract_id: str) -> str:
     return f"PUBEXP-{digest}"
 
 
+def _loan_operation_id(loan_id: str, action: str) -> str:
+    digest = hashlib.sha256(f"{loan_id}:{action}".encode("utf-8")).hexdigest()[:32]
+    return f"LOAN-{digest}"
+
+
+def _loan_payment_operation_id(loan_id: str, payment_number: int) -> str:
+    digest = hashlib.sha256(f"{loan_id}:PAYMENT:{payment_number}".encode("utf-8")).hexdigest()[:32]
+    return f"LOANPAY-{digest}"
+
+
+def _parse_utc_timestamp(value: str) -> datetime:
+    try:
+        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except (AttributeError, TypeError, ValueError) as exc:
+        raise EconomyError("Loan timestamps must be valid ISO-8601 values.") from exc
+    if parsed.tzinfo is None or parsed.utcoffset() is None:
+        raise EconomyError("Loan timestamps must include a timezone.")
+    return parsed.astimezone(timezone.utc)
+
+
+def _loan_interest_minor(
+    principal_minor: int,
+    annual_rate_bps: int,
+    start_at: str,
+    end_at: str,
+) -> int:
+    if type(principal_minor) is not int or principal_minor < 0:
+        raise EconomyError("Loan principal must be a non-negative integer.")
+    if type(annual_rate_bps) is not int or not 0 <= annual_rate_bps <= 10000:
+        raise EconomyError("Annual loan rate must be between 0 and 10000 basis points.")
+    start = _parse_utc_timestamp(start_at)
+    end = _parse_utc_timestamp(end_at)
+    elapsed_seconds = max(0, int((end - start).total_seconds()))
+    return (
+        principal_minor
+        * annual_rate_bps
+        * elapsed_seconds
+        // (10000 * 365 * 24 * 60 * 60)
+    )
+
+
 def _sales_tax_amount_minor(tax_base_minor: int, rate_bps: int) -> int:
     if type(tax_base_minor) is not int or tax_base_minor < 0:
         raise EconomyError("Sales tax base must be a non-negative integer.")
@@ -199,6 +240,7 @@ class EconomySimulator:
         sales_tax_policies: dict[str, dict[str, Any]] = {}
         sales_tax_collections: dict[str, dict[str, Any]] = {}
         public_expenditure_contracts: dict[str, dict[str, Any]] = {}
+        bank_loans: dict[str, dict[str, Any]] = {}
 
         for event_sequence, event in enumerate(self.engine.state["domain_events"], start=1):
             event_type = event["event_type"]
