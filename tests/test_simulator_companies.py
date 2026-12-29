@@ -770,6 +770,34 @@ class CompanySimulatorTests(unittest.TestCase):
         self.assertTrue(verification["requires_operator_approval"])
 
 
+    def test_training_program_catalog_is_read_only_and_returns_curriculum(self):
+        sequence_before = self.engine.state["sequence"]
+        catalogue = self.company.get_training_program_catalog()
+        self.assertTrue(catalogue["read_only"])
+        self.assertGreaterEqual(catalogue["program_count"], 4)
+        python_program = self.company.get_training_program_catalog("Python")["programs"][0]
+        self.assertEqual(python_program["program_id"], "python-foundations")
+        self.assertTrue(python_program["modules"])
+        self.assertTrue(python_program["modules"][0]["exercise"])
+        self.assertTrue(python_program["modules"][0]["acceptance_criteria"])
+        python_program["modules"][0]["title"] = "mutated"
+        fresh = self.company.get_training_program_catalog("Python")["programs"][0]
+        self.assertNotEqual(fresh["modules"][0]["title"], "mutated")
+        self.assertEqual(self.engine.state["sequence"], sequence_before)
+
+    def test_skill_training_recommendations_include_matching_program_template(self):
+        item = self.create_item()
+        self.company.set_work_item_required_skills(item["work_item_id"], [
+            {"name": "Python", "min_level": 2},
+        ])
+        report = self.company.get_skill_training_recommendations("ACME-001")
+        row = next(
+            item for item in report["recommendations"]
+            if item["employee_id"] == "AGENT-001" and item["skill"] == "Python"
+        )
+        self.assertEqual(row["training_program"]["program_id"], "python-foundations")
+        self.assertEqual(row["training_program"]["modules"][0]["module_id"], "python-basics")
+
     def test_skill_training_recommendations_do_not_duplicate_active_training(self):
         item = self.create_item()
         self.engine.state["entities"]["employment-ACME-001-AGENT-001"]["attributes"]["department"] = "HR"
