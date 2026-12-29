@@ -329,6 +329,159 @@ def validate_economy_ledger(files: Mapping[str, str]) -> LedgerReport:
                 )
     for transaction_id, transaction in transactions.items():
         lines = grouped.get(transaction_id, [])
+        if transaction.transaction_type == "LOAN_DISBURSEMENT":
+            if transaction.actor_id != "OWNER" or len(lines) != 4:
+                raise LedgerValidationError(
+                    f"{transaction_id}: loan disbursement requires exactly four journal entries and actor OWNER."
+                )
+            debit_lines = [entry for entry in lines if entry.side == "DEBIT"]
+            credit_lines = [entry for entry in lines if entry.side == "CREDIT"]
+            if len(debit_lines) != 2 or len(credit_lines) != 2:
+                raise LedgerValidationError(
+                    f"{transaction_id}: loan disbursement requires two debits and two credits."
+                )
+            bank_debits = [
+                entry for entry in debit_lines
+                if accounts[entry.account_id].owner_type == "BANK"
+                and accounts[entry.account_id].account_type == "ASSET"
+            ]
+            borrower_debits = [
+                entry for entry in debit_lines
+                if accounts[entry.account_id].owner_type in {"AGENT", "ORGANIZATION"}
+                and accounts[entry.account_id].account_type == "ASSET"
+            ]
+            bank_credits = [
+                entry for entry in credit_lines
+                if accounts[entry.account_id].owner_type == "BANK"
+                and accounts[entry.account_id].account_type == "ASSET"
+            ]
+            borrower_credits = [
+                entry for entry in credit_lines
+                if accounts[entry.account_id].owner_type in {"AGENT", "ORGANIZATION"}
+                and accounts[entry.account_id].account_type == "LIABILITY"
+            ]
+            if (
+                len(bank_debits) != 1
+                or len(borrower_debits) != 1
+                or len(bank_credits) != 1
+                or len(borrower_credits) != 1
+            ):
+                raise LedgerValidationError(
+                    f"{transaction_id}: loan disbursement must debit borrower cash and bank loan portfolio, then credit bank cash and borrower loan payable."
+                )
+            bank_id = accounts[bank_debits[0].account_id].owner_id
+            borrower = accounts[borrower_debits[0].account_id]
+            payable = accounts[borrower_credits[0].account_id]
+            if (
+                accounts[bank_credits[0].account_id].owner_id != bank_id
+                or borrower.owner_type != payable.owner_type
+                or borrower.owner_id != payable.owner_id
+                or bank_debits[0].account_id == bank_credits[0].account_id
+                or borrower_debits[0].account_id == borrower_credits[0].account_id
+            ):
+                raise LedgerValidationError(
+                    f"{transaction_id}: loan disbursement bank and borrower account ownership does not match."
+                )
+            amounts = {entry.amount_minor for entry in lines}
+            if len(amounts) != 1:
+                raise LedgerValidationError(
+                    f"{transaction_id}: all four loan disbursement entries must equal the principal."
+                )
+
+        if transaction.transaction_type == "LOAN_REPAYMENT":
+            if transaction.actor_id != "OWNER" or len(lines) not in {4, 6}:
+                raise LedgerValidationError(
+                    f"{transaction_id}: loan repayment requires four or six journal entries and actor OWNER."
+                )
+            bank_cash_debits = [
+                entry for entry in lines
+                if entry.side == "DEBIT"
+                and accounts[entry.account_id].owner_type == "BANK"
+                and accounts[entry.account_id].account_type == "ASSET"
+            ]
+            borrower_cash_credits = [
+                entry for entry in lines
+                if entry.side == "CREDIT"
+                and accounts[entry.account_id].owner_type in {"AGENT", "ORGANIZATION"}
+                and accounts[entry.account_id].account_type == "ASSET"
+            ]
+            borrower_liability_debits = [
+                entry for entry in lines
+                if entry.side == "DEBIT"
+                and accounts[entry.account_id].owner_type in {"AGENT", "ORGANIZATION"}
+                and accounts[entry.account_id].account_type == "LIABILITY"
+            ]
+            bank_loan_credits = [
+                entry for entry in lines
+                if entry.side == "CREDIT"
+                and accounts[entry.account_id].owner_type == "BANK"
+                and accounts[entry.account_id].account_type == "ASSET"
+            ]
+            borrower_expense_debits = [
+                entry for entry in lines
+                if entry.side == "DEBIT"
+                and accounts[entry.account_id].owner_type in {"AGENT", "ORGANIZATION"}
+                and accounts[entry.account_id].account_type == "EXPENSE"
+            ]
+            bank_revenue_credits = [
+                entry for entry in lines
+                if entry.side == "CREDIT"
+                and accounts[entry.account_id].owner_type == "BANK"
+                and accounts[entry.account_id].account_type == "REVENUE"
+            ]
+            if len(bank_cash_debits) != 1 or len(borrower_cash_credits) != 1:
+                raise LedgerValidationError(
+                    f"{transaction_id}: loan repayment must debit bank cash and credit borrower cash exactly once."
+                )
+            if len(bank_loan_credits) != len(borrower_liability_debits) or len(bank_loan_credits) > 1:
+                raise LedgerValidationError(
+                    f"{transaction_id}: loan principal repayment must reduce one bank loan asset and one borrower loan liability."
+                )
+            if len(bank_revenue_credits) != len(borrower_expense_debits) or len(bank_revenue_credits) > 1:
+                raise LedgerValidationError(
+                    f"{transaction_id}: loan interest repayment must match one bank revenue credit with one borrower expense debit."
+                )
+            expected_line_count = (
+                2
+                + 2 * len(bank_loan_credits)
+                + 2 * len(bank_revenue_credits)
+            )
+            if len(lines) != expected_line_count:
+                raise LedgerValidationError(
+                    f"{transaction_id}: loan repayment contains unexpected journal entry types."
+                )
+            bank_id = accounts[bank_cash_debits[0].account_id].owner_id
+            borrower = accounts[borrower_cash_credits[0].account_id]
+            if accounts[bank_cash_debits[0].account_id].owner_id != bank_id:
+                raise LedgerValidationError(f"{transaction_id}: invalid bank cash owner.")
+            if len(bank_loan_credits) == 1:
+                if (
+                    accounts[bank_loan_credits[0].account_id].owner_id != bank_id
+                    or accounts[borrower_liability_debits[0].account_id].owner_type != borrower.owner_type
+                    or accounts[borrower_liability_debits[0].account_id].owner_id != borrower.owner_id
+                    or bank_loan_credits[0].amount_minor != borrower_liability_debits[0].amount_minor
+                ):
+                    raise LedgerValidationError(
+                        f"{transaction_id}: principal repayment entries do not match the bank and borrower loan accounts."
+                    )
+            if len(bank_revenue_credits) == 1:
+                if (
+                    accounts[bank_revenue_credits[0].account_id].owner_id != bank_id
+                    or accounts[borrower_expense_debits[0].account_id].owner_type != borrower.owner_type
+                    or accounts[borrower_expense_debits[0].account_id].owner_id != borrower.owner_id
+                    or bank_revenue_credits[0].amount_minor != borrower_expense_debits[0].amount_minor
+                ):
+                    raise LedgerValidationError(
+                        f"{transaction_id}: interest repayment entries do not match the bank and borrower interest accounts."
+                    )
+            if (
+                bank_cash_debits[0].amount_minor != borrower_cash_credits[0].amount_minor
+                or bank_cash_debits[0].account_id == bank_loan_credits[0].account_id if bank_loan_credits else False
+            ):
+                raise LedgerValidationError(
+                    f"{transaction_id}: loan repayment cash entries do not balance or reuse the wrong account."
+                )
+
         if transaction.transaction_type == "PUBLIC_EXPENDITURE":
             if transaction.actor_id != "OWNER" or len(lines) != 2:
                 raise LedgerValidationError(
