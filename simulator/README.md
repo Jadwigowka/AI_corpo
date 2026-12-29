@@ -494,6 +494,20 @@ python -m simulator --sandbox-economy-transfer SOURCE-001 DEST-001 2500 OWNER OP
 
 Kwoty podaje się w jednostkach minor (100 jednostek minor = 1 SRT). Wszystkie operacje są wyłącznie sandboxowe i nie modyfikują WORLD_CONFIG.json ani world.sqlite3.
 
+### Kapitał własny banku
+
+Kapitał banku może pochodzić z wkładu istniejących środków inwestora. Najpierw otwórz bankowy rachunek `EQUITY`, rachunek gotówkowy inwestora i jego aktywo inwestycyjne, a następnie utwórz relację i wpłać kapitał:
+
+```bash
+python -m simulator --sandbox-economy-open-account-typed BANK-EQUITY BANK BANK-001 EQUITY OWNER
+python -m simulator --sandbox-economy-open-account INVESTOR-CASH ORGANIZATION INVESTOR-001 OWNER
+python -m simulator --sandbox-economy-open-account INVESTOR-BANK-ASSET ORGANIZATION INVESTOR-001 OWNER
+python -m simulator --sandbox-economy-open-bank-capital-account CAPITAL-001 BANK-001 BANK-CASH BANK-EQUITY ORGANIZATION INVESTOR-001 INVESTOR-CASH INVESTOR-BANK-ASSET CAPITAL-APPROVAL-001
+python -m simulator --sandbox-economy-contribute-bank-capital CAPITAL-001 50000 CAPITAL-CONTRIBUTION-001
+python -m simulator --sandbox-banking-report
+```
+
+Wkład wymaga realnego salda inwestora i podpisu właściciela. Księguje bankową gotówkę oraz equity, a po stronie inwestora zmniejsza gotówkę i zwiększa inwestycję w bank. Nie jest emisją SRT.
 ### Bankowość SRT — depozyty i kredyty
 
 Bankowość działa wyłącznie w sandboxie. Najpierw otwórz typowane rachunki banku i klienta; bank potrzebuje gotówki `ASSET` i zobowiązania depozytowego `LIABILITY`, klient gotówki i roszczenia depozytowego `ASSET`:
