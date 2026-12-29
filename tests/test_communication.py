@@ -67,8 +67,8 @@ class CommunicationServiceTests(unittest.TestCase):
 
     def test_sent_message_is_delivered_and_status_is_derived_from_receipts(self):
         message = self._send()
-        self.assertEqual(message["status"], "DELIVERED")
-        self.assertEqual(message["recipient_status"]["AGENT-B"]["status"], "DELIVERED")
+        self.assertEqual(message["status"], "SENT")
+        self.assertEqual(message["recipient_status"]["AGENT-B"]["status"], "SENT")
 
         inbox = self.mailbox_b.inbox()
         self.assertEqual(len(inbox), 1)
@@ -101,11 +101,12 @@ class CommunicationServiceTests(unittest.TestCase):
             self.mailbox_c.get(message["message_id"])
         with self.assertRaisesRegex(CommunicationError, "Only a message recipient"):
             self.mailbox_c.read(message["message_id"])
-        self.assertEqual(self.mailbox_b.get(message["message_id"])["status"], "DELIVERED")
+        self.assertEqual(self.mailbox_b.get(message["message_id"])["status"], "SENT")
 
     def test_multi_recipient_status_tracks_each_recipient_independently(self):
         message = self._send(["AGENT-B", "AGENT-C"])
-        self.assertEqual(message["status"], "DELIVERED")
+        self.assertEqual(message["status"], "SENT")
+        self.mailbox_c.inbox()
         self.mailbox_b.read(message["message_id"])
         status = self.mailbox_a.sent()[0]
         self.assertEqual(status["status"], "PARTIALLY_READ")
@@ -143,7 +144,7 @@ class CommunicationServiceTests(unittest.TestCase):
                 reply_to=original["message_id"],
             )
         self.assertEqual(self.mailbox_c.inbox(), [])
-        self.assertEqual(self.mailbox_a.get(original["message_id"])["status"], "DELIVERED")
+        self.assertEqual(self.mailbox_a.get(original["message_id"])["status"], "SENT")
 
     def test_original_sender_follow_up_can_only_target_original_recipients(self):
         original = self._send()
@@ -161,7 +162,7 @@ class CommunicationServiceTests(unittest.TestCase):
             reply_to=original["message_id"],
         )
         self.assertEqual(follow_up["thread_id"], original["thread_id"])
-        self.assertEqual(self.mailbox_a.get(original["message_id"])["status"], "DELIVERED")
+        self.assertEqual(self.mailbox_a.get(original["message_id"])["status"], "SENT")
 
     def test_agent_mailbox_cannot_choose_sender_identity(self):
         sent = self.mailbox_b.send(
@@ -206,6 +207,7 @@ class CommunicationServiceTests(unittest.TestCase):
 
     def test_permissions_are_restricted_for_local_mailbox_files(self):
         message = self._send()
+        self.mailbox_b.inbox()
         self.assertTrue(message["message_id"])
         base = self.root / "agent_manager_data" / "communication"
         self.assertEqual(stat.S_IMODE(base.stat().st_mode), 0o700)
@@ -232,6 +234,7 @@ class CommunicationServiceTests(unittest.TestCase):
 
     def test_status_event_log_contains_no_message_content(self):
         message = self._send()
+        self.mailbox_b.inbox()
         events_path = self.root / "agent_manager_data" / "communication" / "events.jsonl"
         events_text = events_path.read_text(encoding="utf-8")
         self.assertNotIn(message["subject"], events_text)
@@ -256,6 +259,7 @@ class CommunicationServiceTests(unittest.TestCase):
 
     def test_tampered_status_event_from_non_recipient_fails_closed(self):
         message = self._send()
+        self.mailbox_b.inbox()
         events_path = self.root / "agent_manager_data" / "communication" / "events.jsonl"
         events = [
             json.loads(line)
@@ -274,6 +278,7 @@ class CommunicationServiceTests(unittest.TestCase):
 
     def test_sender_and_nonparticipant_cannot_mark_message_read(self):
         message = self._send()
+        self.mailbox_b.inbox()
         with self.assertRaisesRegex(CommunicationError, "Only a message recipient"):
             self.mailbox_a.read(message["message_id"])
         with self.assertRaisesRegex(CommunicationError, "Only a conversation participant"):
