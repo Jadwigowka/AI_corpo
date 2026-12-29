@@ -3821,6 +3821,7 @@ class CompanySimulator:
         milestone_id: str | None = None,
         work_item_id: str | None = None,
         source_reference: dict[str, str] | None = None,
+        owner_secret: str | None = None,
     ) -> dict[str, Any]:
         self._organization(organization_id)
         if not isinstance(title, str) or not 4 <= len(title.strip()) <= 120:
@@ -3856,6 +3857,14 @@ class CompanySimulator:
                 for value in source_reference.values()
             ):
                 raise SimulationError("External work-item source fields must be non-empty text of at most 128 characters.")
+            from .economy import EconomyError, EconomySimulator
+
+            try:
+                EconomySimulator(self.engine, eager_load=False)._verify_owner_secret(
+                    owner_secret or ""
+                )
+            except EconomyError as exc:
+                raise SimulationError(str(exc)) from exc
             reference = dict(source_reference)
 
         existing_state = self._project_work_state()["work_items"]
