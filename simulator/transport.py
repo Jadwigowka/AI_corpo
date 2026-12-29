@@ -445,7 +445,14 @@ class TransportSimulator:
         })
         return self._shipment(shipment_id)
 
-    def arrive_shipment(self, shipment_id: str, *, actor_id: str = "OWNER", note: str = "") -> dict[str, Any]:
+    def arrive_shipment(
+        self,
+        shipment_id: str,
+        *,
+        actor_id: str = "OWNER",
+        note: str = "",
+        owner_secret: str | None = None,
+    ) -> dict[str, Any]:
         item = self._shipment(shipment_id)
         if item["status"] != "IN_TRANSIT":
             raise SimulationError("Only in-transit shipments can arrive.")
@@ -513,6 +520,26 @@ class TransportSimulator:
                 "lost_quantity": item["lost_quantity"],
                 "destination_warehouse_id": destination_warehouse_id,
             }
+            if order.get("buyer_account_id"):
+                if status == "DELIVERED":
+                    from .economy import EconomyError, EconomySimulator
+
+                    try:
+                        EconomySimulator(self.engine).settle_customer_order(
+                            order["supplier_order_id"],
+                            owner_secret or "",
+                            actor_id=actor_id,
+                            delivery_note=note,
+                            intercompany_delivery=payload,
+                            intercompany_event_type=event_type,
+                        )
+                    except EconomyError as exc:
+                        raise SimulationError(str(exc)) from exc
+                    return self._shipment(shipment_id)
+                payload["payment_status"] = "HELD_FREIGHT_ISSUE"
+                payload["payment_hold_reason"] = (
+                    "Freight damage or loss must be resolved before charging the buyer."
+                )
         elif item["reference_type"] == "INTERCOMPANY_RETURN":
             trade = IntercompanySimulator(self.engine)
             linked = trade._get_return_shipment(item["reference_id"])
