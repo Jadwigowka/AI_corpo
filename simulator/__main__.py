@@ -1029,7 +1029,7 @@ def main() -> int:
             transport = TransportSimulator(engine)
             if args.sandbox_world_report:
                 result = WorldReportSimulator(engine).report()
-            if args.sandbox_company_report:
+            elif args.sandbox_company_report:
                 result = company.report()
             elif args.sandbox_run_days is not None:
                 result = company.run_days(args.sandbox_run_days)
