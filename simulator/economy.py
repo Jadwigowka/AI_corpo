@@ -1756,6 +1756,50 @@ class EconomySimulator:
                 for contract in self._public_expenditure_contracts.values()
                 if contract["status"] == "PAID"
             ),
+            "bank_loans": [
+                {
+                    **loan,
+                    "principal_srt": _format_srt(loan["principal_minor"]),
+                    "principal_outstanding_srt": _format_srt(
+                        loan["principal_outstanding_minor"]
+                    ),
+                    "accrued_interest_srt": _format_srt(
+                        loan["accrued_interest_minor"]
+                    ),
+                    "annual_interest_percent": loan["annual_interest_bps"] / 100,
+                    "estimated_interest_due_minor": (
+                        loan["accrued_interest_minor"]
+                        + _loan_interest_minor(
+                            loan["principal_outstanding_minor"],
+                            loan["annual_interest_bps"],
+                            loan["last_interest_at"],
+                            utc_iso(self.engine.simulation_time),
+                        )
+                        if loan["status"] == "ACTIVE"
+                        else loan["accrued_interest_minor"]
+                    ),
+                    "is_overdue": (
+                        loan["status"] == "ACTIVE"
+                        and self.engine.simulation_time > _parse_utc_timestamp(loan["due_at"])
+                    ),
+                }
+                for loan in self._bank_loans.values()
+            ],
+            "bank_loan_committed_minor": sum(
+                loan["principal_minor"]
+                for loan in self._bank_loans.values()
+                if loan["status"] == "APPROVED"
+            ),
+            "bank_loan_outstanding_principal_minor": sum(
+                loan["principal_outstanding_minor"]
+                for loan in self._bank_loans.values()
+                if loan["status"] == "ACTIVE"
+            ),
+            "bank_loan_accrued_interest_minor": sum(
+                loan["accrued_interest_minor"]
+                for loan in self._bank_loans.values()
+                if loan["status"] == "ACTIVE"
+            ),
             "product_prices": [
                 {
                     **price,
