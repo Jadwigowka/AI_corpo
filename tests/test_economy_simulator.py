@@ -3077,5 +3077,87 @@ class EconomySimulatorTests(unittest.TestCase):
         )
         self.assertTrue(self.engine.audit()["ok"])
 
+
+    def test_public_expenditure_contract_requires_active_public_finance_law(self):
+        self._prepare_public_expenditure(5000)
+        with self.assertRaisesRegex(EconomyError, "active promulgated PUBLIC_FINANCE law"):
+            self.economy.create_public_expenditure_contract(
+                "PUBLIC-EXP-NO-LAW",
+                "MINISTRY-BUDGET",
+                "PUBLIC-SUPPLIER",
+                100,
+                "EDUCATION",
+                "No legal authority",
+                "Deliver a measurable public service under the stated contract.",
+                "LAW-NOT-PROMULGATED",
+                "PUBLIC-BUDGET-APPROVAL-NO-LAW",
+                self.owner_secret,
+            )
+        wrong_category_law = self._create_active_tax_law()
+        with self.assertRaisesRegex(EconomyError, "PUBLIC_FINANCE"):
+            self.economy.create_public_expenditure_contract(
+                "PUBLIC-EXP-WRONG-LAW-CATEGORY",
+                "MINISTRY-BUDGET",
+                "PUBLIC-SUPPLIER",
+                100,
+                "EDUCATION",
+                "Wrong legal category",
+                "Deliver a measurable public service under the stated contract.",
+                wrong_category_law,
+                "PUBLIC-BUDGET-APPROVAL-WRONG-LAW",
+                self.owner_secret,
+            )
+        self.assertEqual(self.economy.report()["public_expenditure_contracts"], [])
+
+    def test_repealed_public_finance_law_blocks_new_contracts_but_preserves_approved_commitments(self):
+        self._prepare_public_expenditure(5000)
+        contract = self._create_public_expenditure(3000)
+        self.assertEqual(contract["legal_basis_law_id"], self.public_finance_law_id)
+
+        LegislationSimulator(self.engine).repeal_law(
+            self.public_finance_law_id,
+            "The public finance act was repealed after the contract was approved.",
+            "REPEAL-PUBLIC-FINANCE-001",
+            self.owner_secret,
+        )
+
+        with self.assertRaisesRegex(EconomyError, "PUBLIC_FINANCE"):
+            self.economy.create_public_expenditure_contract(
+                "PUBLIC-EXP-AFTER-REPEAL",
+                "MINISTRY-BUDGET",
+                "PUBLIC-SUPPLIER",
+                100,
+                "EDUCATION",
+                "New contract after repeal",
+                "Deliver a measurable public service under the stated contract.",
+                self.public_finance_law_id,
+                "PUBLIC-BUDGET-APPROVAL-AFTER-REPEAL",
+                self.owner_secret,
+            )
+
+        report = self.economy.report()
+        approved = next(
+            item for item in report["public_expenditure_contracts"]
+            if item["contract_id"] == "PUBLIC-EXP-001"
+        )
+        self.assertEqual(approved["status"], "APPROVED")
+        self.assertEqual(approved["legal_basis_law_id"], self.public_finance_law_id)
+        self.assertEqual(report["public_expenditure_committed_minor"], 3000)
+
+        paid = self.economy.pay_public_expenditure_contract(
+            "PUBLIC-EXP-001",
+            self.owner_secret,
+            "ACCEPTANCE-PUBLIC-FINANCE-001",
+        )
+        self.assertTrue(paid["paid"])
+        final_report = self.economy.report()
+        self.assertEqual(final_report["public_expenditure_paid_minor"], 3000)
+        self.assertEqual(final_report["public_expenditure_committed_minor"], 0)
+        self.assertEqual(
+            LegislationSimulator(self.engine).get_law(self.public_finance_law_id)["status"],
+            "REPEALED",
+        )
+        self.assertTrue(self.engine.audit()["ok"])
+
 if __name__ == "__main__":
     unittest.main()
