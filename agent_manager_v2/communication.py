@@ -88,6 +88,30 @@ class CommunicationService:
         except OSError as exc:
             raise CommunicationError(f"Unable to read mailbox storage: {exc}") from exc
 
+    def _messages(self) -> dict[str, dict[str, Any]]:
+        messages: dict[str, dict[str, Any]] = {}
+        for record in self._read_jsonl(self.mailbox_file):
+            message_id = record.get("message_id")
+            sender_id = record.get("sender_id")
+            recipient_ids = record.get("recipient_ids")
+            if (
+                not isinstance(message_id, str)
+                or not message_id
+                or not isinstance(sender_id, str)
+                or not sender_id
+                or not isinstance(recipient_ids, list)
+                or any(not isinstance(item, str) or not item for item in recipient_ids)
+                or len(recipient_ids) != len(set(recipient_ids))
+                or not isinstance(record.get("timestamp"), str)
+                or not isinstance(record.get("subject"), str)
+                or not isinstance(record.get("body"), str)
+            ):
+                raise CommunicationError("Mailbox log contains an invalid message record.")
+            if message_id in messages:
+                raise CommunicationError("Mailbox log contains a duplicate message ID.")
+            messages[message_id] = record
+        return messages
+
     def _append_jsonl(self, path: Path, payload: dict[str, Any]) -> None:
         self._ensure_storage()
         flags = os.O_WRONLY | os.O_APPEND | os.O_CREAT
@@ -117,11 +141,7 @@ class CommunicationService:
             raise CommunicationError("Unsupported mailbox status event.")
         if not isinstance(actor_id, str) or actor_id not in self.agents:
             raise CommunicationError("Unknown mailbox event actor.")
-        messages = self._read_jsonl(self.mailbox_file)
-        message = next(
-            (item for item in messages if item.get("message_id") == message_id),
-            None,
-        )
+        message = self._messages().get(message_id)
         if message is None:
             raise CommunicationError("The message does not exist.")
 
@@ -181,11 +201,7 @@ class CommunicationService:
 
     def _status_index(self) -> dict[str, dict[str, Any]]:
         index: dict[str, dict[str, Any]] = {}
-        messages = {
-            item.get("message_id"): item
-            for item in self._read_jsonl(self.mailbox_file)
-            if isinstance(item.get("message_id"), str)
-        }
+        messages = self._messages()
         for event in self._read_jsonl(self.events_file):
             message_id = event.get("message_id")
             event_type = event.get("event_type")
@@ -275,11 +291,7 @@ class CommunicationService:
     def _reply_thread(self, sender_id: str, reply_to: str | None) -> str | None:
         if not reply_to:
             return None
-        messages = self._read_jsonl(self.mailbox_file)
-        original = next(
-            (item for item in messages if item.get("message_id") == reply_to),
-            None,
-        )
+        original = self._messages().get(reply_to)
         if original is None:
             raise CommunicationError("The message being replied to does not exist.")
         allowed = (
@@ -408,8 +420,8 @@ class CommunicationService:
         if not isinstance(agent_id, str) or agent_id not in self.agents:
             raise CommunicationError("Unknown recipient ID.")
         messages = [
-            item for item in self._read_jsonl(self.mailbox_file)
-            if agent_id in item.get("recipient_ids", [])
+            item for item in self._messages().values()
+            if agent_id in item["recipient_ids"]
         ]
         for message in messages:
             self._record_status_event(message["message_id"], "DELIVERED", agent_id)
@@ -422,8 +434,8 @@ class CommunicationService:
         status_index = self._status_index()
         return [
             self._with_status(item, status_index)
-            for item in self._read_jsonl(self.mailbox_file)
-            if item.get("sender_id") == agent_id
+            for item in self._messages().values()
+            if item["sender_id"] == agent_id
         ]
 
     def get_message(self, message_id: str, actor_id: str) -> dict[str, Any]:
@@ -431,13 +443,7 @@ class CommunicationService:
             raise CommunicationError("message_id must be non-empty text.")
         if not isinstance(actor_id, str) or actor_id not in self.agents:
             raise CommunicationError("Unknown message reader ID.")
-        message = next(
-            (
-                item for item in self._read_jsonl(self.mailbox_file)
-                if item.get("message_id") == message_id
-            ),
-            None,
-        )
+        message = self._messages().get(message_id)
         if message is None:
             raise CommunicationError("The message does not exist.")
         if actor_id != message.get("sender_id") and actor_id not in message.get("recipient_ids", []):
