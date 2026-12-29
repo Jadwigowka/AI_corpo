@@ -244,5 +244,35 @@ class RuntimeGatewayTests(unittest.TestCase):
             self.assertEqual(len(context.inbox), 1)
 
 
+    def test_verified_agent_can_propose_but_unverified_agent_cannot(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            RegistryLoaderTests().make_root(root, runtime_status="verified")
+            report = RegistryLoader(root).load()
+            service = CommunicationService(root, report.agents, enabled=False)
+            gateway = AgentRuntimeGateway(root, report, service)
+            proposal = gateway.propose_shared_memory(
+                "AGENT-001",
+                category="EVENT",
+                title="Public event proposal",
+                content="A public event occurred.",
+                source="Observation pending owner review.",
+            )
+            self.assertEqual(proposal["approval_status"], "PROPOSED")
+            stored = root / "agent_manager_data/shared_memory_proposals.jsonl"
+            self.assertTrue(stored.is_file())
+
+            report.agents[0]["runtime_status"] = "not_verified"
+            blocked_gateway = AgentRuntimeGateway(root, report, service)
+            with self.assertRaises(RuntimeGateError):
+                blocked_gateway.propose_shared_memory(
+                    "AGENT-001",
+                    category="EVENT",
+                    title="Blocked proposal",
+                    content="Should not be stored.",
+                    source="Unverified identity.",
+                )
+
+
 if __name__ == "__main__":
     unittest.main()
