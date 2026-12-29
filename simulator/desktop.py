@@ -356,6 +356,8 @@ class CompanySimulationWindow:
         ttk.Button(trade_toolbar, text="Wyślij", command=self.dispatch_intercompany_shipment).pack(side="left", padx=4)
         ttk.Button(trade_toolbar, text="Potwierdź odbiór", command=self.deliver_intercompany_shipment).pack(side="left", padx=4)
         ttk.Button(trade_toolbar, text="Anuluj", command=self.cancel_intercompany_order).pack(side="left", padx=4)
+        ttk.Button(trade_toolbar, text="Historia zamówienia", command=self.show_intercompany_order_history).pack(side="left", padx=4)
+        ttk.Button(trade_toolbar, text="Historia przesyłki", command=self.show_intercompany_shipment_history).pack(side="left", padx=4)
 
         trade_orders_frame = ttk.LabelFrame(trade_tab, text="Zamówienia między firmami", padding=4)
         trade_orders_frame.pack(fill="both", expand=True, pady=(0, 6))
@@ -779,6 +781,36 @@ class CompanySimulationWindow:
             self.refresh()
         except SimulationError as exc:
             messagebox.showerror("Nie potwierdzono odbioru", str(exc), parent=self.window)
+
+    def show_intercompany_order_history(self) -> None:
+        order_id = self._selected_intercompany_order_id()
+        if not order_id:
+            messagebox.showwarning("Wybór zamówienia", "Wybierz zamówienie międzyfirmowe.", parent=self.window)
+            return
+        order = next((item for item in self.trade.list_orders() if item["order_id"] == order_id), None)
+        if order is None:
+            return
+        lines = [
+            f"{item['at']} — {item['status']} — {item.get('actor_id', 'OWNER')}"
+            + (f" — {item['reason']}" if item.get("reason") else "")
+            for item in order.get("history", [])
+        ]
+        messagebox.showinfo("Historia zamówienia", "\n".join(lines) or "Brak historii.", parent=self.window)
+
+    def show_intercompany_shipment_history(self) -> None:
+        shipment_id = self._selected_intercompany_shipment_id()
+        if not shipment_id:
+            messagebox.showwarning("Wybór przesyłki", "Wybierz przesyłkę.", parent=self.window)
+            return
+        shipment = next((item for item in self.trade.list_shipments() if item["shipment_id"] == shipment_id), None)
+        if shipment is None:
+            return
+        lines = [
+            f"{item['at']} — {item['status']} — {item.get('actor_id', 'OWNER')}"
+            + (f" — {item['note']}" if item.get("note") else "")
+            for item in shipment.get("history", [])
+        ]
+        messagebox.showinfo("Historia przesyłki", "\n".join(lines) or "Brak historii.", parent=self.window)
 
     def cancel_intercompany_order(self) -> None:
         order_id = self._selected_intercompany_order_id()
