@@ -491,6 +491,11 @@ class PayrollSimulator:
         transactions_by_operation = {
             item["operation_id"]: item for item in transactions
         }
+        reversals_by_transaction = {
+            item["reverses_transaction_id"]: item
+            for item in transactions
+            if item["transaction_type"] == "REVERSAL"
+        }
         entries_by_transaction: dict[str, list[dict[str, str]]] = {}
         for entry in entries:
             entries_by_transaction.setdefault(entry["transaction_id"], []).append(entry)
@@ -656,6 +661,9 @@ class PayrollSimulator:
                             f"Payroll net and withholding transactions do not reconcile for {employee_id}/{period}."
                         )
 
+                    reversal = reversals_by_transaction.get(
+                        tax_transaction["transaction_id"],
+                    )
                     receipts.append({
                         "organization_id": organization_id,
                         "employee_id": employee_id,
@@ -666,9 +674,13 @@ class PayrollSimulator:
                         "gross_salary_minor": gross,
                         "net_paid_minor": net,
                         "withheld_minor": withheld,
+                        "net_collected_minor": 0 if reversal else withheld,
+                        "reversed_minor": withheld if reversal else 0,
                         "transaction_id": tax_transaction["transaction_id"],
                         "timestamp": tax_transaction["timestamp"],
-                        "status": "COLLECTED",
+                        "status": "REVERSED" if reversal else "COLLECTED",
+                        "reversal_transaction_id": reversal["transaction_id"] if reversal else None,
+                        "reversed_at": reversal["timestamp"] if reversal else None,
                     })
                     break
 
@@ -683,20 +695,36 @@ class PayrollSimulator:
                 item["employee_id"], item["transaction_id"],
             )
         )
-        by_account: dict[str, int] = {}
+        by_account: dict[str, dict[str, int]] = {}
         for receipt in receipts:
             account_id = receipt["government_account_id"]
-            by_account[account_id] = by_account.get(account_id, 0) + receipt["withheld_minor"]
+            summary = by_account.setdefault(
+                account_id,
+                {"collected_minor": 0, "reversed_minor": 0, "receipt_count": 0, "reversal_count": 0},
+            )
+            summary["collected_minor"] += receipt["withheld_minor"]
+            summary["reversed_minor"] += receipt["reversed_minor"]
+            if receipt["status"] == "REVERSED":
+                summary["reversal_count"] += 1
+            else:
+                summary["receipt_count"] += 1
+
+        total_collected = sum(item["withheld_minor"] for item in receipts)
+        total_reversed = sum(item["reversed_minor"] for item in receipts)
         return {
             "mode": "SANDBOX",
-            "receipt_count": len(receipts),
-            "total_collected_minor": sum(item["withheld_minor"] for item in receipts),
+            "receipt_count": sum(item["status"] == "COLLECTED" for item in receipts),
+            "reversal_count": sum(item["status"] == "REVERSED" for item in receipts),
+            "total_collected_minor": total_collected,
+            "total_reversed_minor": total_reversed,
+            "total_net_collected_minor": total_collected - total_reversed,
             "by_government_account": [
                 {
                     "government_account_id": account_id,
-                    "collected_minor": amount,
+                    **values,
+                    "net_collected_minor": values["collected_minor"] - values["reversed_minor"],
                 }
-                for account_id, amount in sorted(by_account.items())
+                for account_id, values in sorted(by_account.items())
             ],
             "receipts": receipts,
             "official_world_modified": False,
