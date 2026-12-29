@@ -29,6 +29,10 @@
 
 Repozytorium zawiera techniczny, właścicielsko zatwierdzany mechanizm podatku od sprzedaży SRT działający wyłącznie w izolowanym sandboxie. Stawka jest utrwalana jako podpisane zdarzenie, obejmuje wyłącznie przyszłe sprzedaże i nie ustanawia sama w sobie normy prawnej. Nie oznacza to przyjęcia niniejszego projektu ustawy ani uruchomienia podatków w oficjalnym świecie.
 
+### Techniczny model wydatków publicznych w sandboxie
+
+Sandbox umożliwia tworzenie kontraktów wydatków z aktywnego rachunku `GOVERNMENT`, rezerwowanie środków przed realizacją oraz osobną wypłatę po potwierdzeniu odbioru rezultatu przez właściciela. Księgowanie używa typu `PUBLIC_EXPENDITURE` i podwójnego zapisu. Nie jest to uchwalony budżet, nie nadaje kompetencji urzędom i nie oznacza wejścia ustawy w życie.
+
 ## 5. Ochrona i audyt
 1. Każda transakcja musi mieć identyfikator, uzasadnienie i ślad zatwierdzenia.
 2. Zatwierdzonych zapisów nie usuwa się; błędy koryguje się przez jawne wpisy odwracające.
