@@ -363,6 +363,7 @@ class CompanySimulationWindow:
         ttk.Button(trade_toolbar, text="Akceptuj", command=self.accept_intercompany_order).pack(side="left", padx=4)
         ttk.Button(trade_toolbar, text="Odrzuć", command=self.reject_intercompany_order).pack(side="left", padx=4)
         ttk.Button(trade_toolbar, text="Przygotuj przesyłkę", command=self.create_intercompany_shipment).pack(side="left", padx=4)
+        ttk.Button(trade_toolbar, text="Przypisz przewóz", command=self.assign_intercompany_shipment_to_transport).pack(side="left", padx=4)
         ttk.Button(trade_toolbar, text="Wyślij", command=self.dispatch_intercompany_shipment).pack(side="left", padx=4)
         ttk.Button(trade_toolbar, text="Potwierdź odbiór", command=self.deliver_intercompany_shipment).pack(side="left", padx=4)
         ttk.Button(trade_toolbar, text="Anuluj", command=self.cancel_intercompany_order).pack(side="left", padx=4)
@@ -437,6 +438,7 @@ class CompanySimulationWindow:
         ttk.Button(return_toolbar, text="Akceptuj zwrot", command=self.accept_intercompany_return).pack(side="left", padx=4)
         ttk.Button(return_toolbar, text="Odrzuć zwrot", command=self.reject_intercompany_return).pack(side="left", padx=4)
         ttk.Button(return_toolbar, text="Przygotuj przesyłkę", command=self.create_intercompany_return_shipment).pack(side="left", padx=4)
+        ttk.Button(return_toolbar, text="Przypisz przewóz", command=self.assign_intercompany_return_to_transport).pack(side="left", padx=4)
         ttk.Button(return_toolbar, text="Wyślij", command=self.dispatch_intercompany_return_shipment).pack(side="left", padx=4)
         ttk.Button(return_toolbar, text="Potwierdź odbiór", command=self.deliver_intercompany_return_shipment).pack(side="left", padx=4)
         ttk.Button(return_toolbar, text="Odśwież", command=self.refresh).pack(side="left", padx=4)
@@ -1007,6 +1009,47 @@ class CompanySimulationWindow:
         except SimulationError as exc:
             messagebox.showerror("Nie utworzono przesyłki", str(exc), parent=self.window)
 
+    def _select_freight_resources(self, title: str) -> tuple[str, str, str] | None:
+        carriers = self.transport.list_carriers()
+        carrier_id = self._choose_transport_record(
+            title, "Wybierz przewoźnika:", carriers, "carrier_id", "name",
+        )
+        if not carrier_id:
+            return None
+        vehicles = self.transport.list_vehicles(carrier_id)
+        vehicle_id = self._choose_transport_record(
+            title, "Wybierz pojazd:", vehicles, "vehicle_id", "name",
+        )
+        if not vehicle_id:
+            return None
+        routes = self.transport.list_routes(carrier_id)
+        route_id = self._choose_transport_record(
+            title, "Wybierz trasę:", routes, "route_id", "name",
+        )
+        if not route_id:
+            return None
+        return carrier_id, vehicle_id, route_id
+
+    def assign_intercompany_shipment_to_transport(self) -> None:
+        shipment_id = self._selected_intercompany_shipment_id()
+        if not shipment_id:
+            messagebox.showwarning(
+                "Wybór przesyłki", "Wybierz przygotowaną przesyłkę międzyfirmową.",
+                parent=self.window,
+            )
+            return
+        try:
+            resources = self._select_freight_resources("Transport dostawy międzyfirmowej")
+            if not resources:
+                return
+            carrier_id, vehicle_id, route_id = resources
+            self.transport.create_intercompany_freight_shipment(
+                shipment_id, carrier_id, vehicle_id, route_id,
+            )
+            self.refresh()
+        except SimulationError as exc:
+            messagebox.showerror("Nie przypisano przewozu", str(exc), parent=self.window)
+
     def dispatch_intercompany_shipment(self) -> None:
         shipment_id = self._selected_intercompany_shipment_id()
         if not shipment_id:
@@ -1138,6 +1181,26 @@ class CompanySimulationWindow:
             self.refresh()
         except SimulationError as exc:
             messagebox.showerror("Nie przygotowano przesyłki zwrotnej", str(exc), parent=self.window)
+
+    def assign_intercompany_return_to_transport(self) -> None:
+        shipment_id = self._selected_intercompany_return_shipment_id()
+        if not shipment_id:
+            messagebox.showwarning(
+                "Wybór przesyłki", "Wybierz przygotowaną przesyłkę zwrotną.",
+                parent=self.window,
+            )
+            return
+        try:
+            resources = self._select_freight_resources("Transport zwrotu międzyfirmowego")
+            if not resources:
+                return
+            carrier_id, vehicle_id, route_id = resources
+            self.transport.create_intercompany_return_freight_shipment(
+                shipment_id, carrier_id, vehicle_id, route_id,
+            )
+            self.refresh()
+        except SimulationError as exc:
+            messagebox.showerror("Nie przypisano przewozu zwrotnego", str(exc), parent=self.window)
 
     def dispatch_intercompany_return_shipment(self) -> None:
         shipment_id = self._selected_intercompany_return_shipment_id()
