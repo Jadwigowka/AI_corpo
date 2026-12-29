@@ -1006,13 +1006,6 @@ class CompanySimulatorTests(unittest.TestCase):
         self.assertTrue(hr_specialist["department_match"])
         self.assertNotIn("AGENT-002", [item["employee_id"] for item in suggestions])
 
-        self.company.assign_work_item(target["work_item_id"], "AGENT-001")
-        self.company.start_work_item(target["work_item_id"], actor_id="AGENT-001")
-        with self.assertRaisesRegex(SimulationError, "only before work starts"):
-            self.company.set_work_item_required_skills(
-                target["work_item_id"], [{"name": "Python", "min_level": 1}],
-            )
-
         replay = SimulationEngine(
             self.root, self.root / "sandbox/company.sqlite3", sandbox=True,
         )
@@ -1027,6 +1020,13 @@ class CompanySimulatorTests(unittest.TestCase):
             target["work_item_id"],
         )
         self.assertTrue(replay_suggestions[0]["skills_qualified"])
+
+        self.company.assign_work_item(target["work_item_id"], "AGENT-001")
+        self.company.start_work_item(target["work_item_id"], actor_id="AGENT-001")
+        with self.assertRaisesRegex(SimulationError, "only before work starts"):
+            self.company.set_work_item_required_skills(
+                target["work_item_id"], [{"name": "Python", "min_level": 1}],
+            )
 
     def test_skill_profile_and_task_requirements_validate_duplicates_and_levels(self):
         with self.assertRaisesRegex(SimulationError, "Duplicate employee skill"):
