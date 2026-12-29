@@ -44,6 +44,7 @@ TRANSACTION_TYPES = {
     "LOAN_REPAYMENT",
     "BANK_DEPOSIT",
     "BANK_WITHDRAWAL",
+    "BANK_CAPITAL_CONTRIBUTION",
     "DEVELOPMENT_REWARD",
     "OWNER_APPROVED_ISSUANCE",
     "PUBLIC_EXPENDITURE",
@@ -331,6 +332,64 @@ def validate_economy_ledger(files: Mapping[str, str]) -> LedgerReport:
                 )
     for transaction_id, transaction in transactions.items():
         lines = grouped.get(transaction_id, [])
+        if transaction.transaction_type == "BANK_CAPITAL_CONTRIBUTION":
+            if transaction.actor_id != "OWNER" or len(lines) != 4:
+                raise LedgerValidationError(
+                    f"{transaction_id}: bank capital contribution requires four journal entries and actor OWNER."
+                )
+            bank_cash_debits = [
+                entry for entry in lines
+                if entry.side == "DEBIT"
+                and accounts[entry.account_id].owner_type == "BANK"
+                and accounts[entry.account_id].account_type == "ASSET"
+            ]
+            bank_equity_credits = [
+                entry for entry in lines
+                if entry.side == "CREDIT"
+                and accounts[entry.account_id].owner_type == "BANK"
+                and accounts[entry.account_id].account_type == "EQUITY"
+            ]
+            investor_cash_credits = [
+                entry for entry in lines
+                if entry.side == "CREDIT"
+                and accounts[entry.account_id].owner_type in {"AGENT", "ORGANIZATION", "GOVERNMENT"}
+                and accounts[entry.account_id].account_type == "ASSET"
+            ]
+            investor_investment_debits = [
+                entry for entry in lines
+                if entry.side == "DEBIT"
+                and accounts[entry.account_id].owner_type in {"AGENT", "ORGANIZATION", "GOVERNMENT"}
+                and accounts[entry.account_id].account_type == "ASSET"
+            ]
+            if (
+                len(bank_cash_debits) != 1
+                or len(bank_equity_credits) != 1
+                or len(investor_cash_credits) != 1
+                or len(investor_investment_debits) != 1
+            ):
+                raise LedgerValidationError(
+                    f"{transaction_id}: capital contribution must debit bank cash and investor investment, then credit investor cash and bank equity."
+                )
+            bank_id = accounts[bank_cash_debits[0].account_id].owner_id
+            investor = accounts[investor_cash_credits[0].account_id]
+            investment = accounts[investor_investment_debits[0].account_id]
+            if (
+                accounts[bank_equity_credits[0].account_id].owner_id != bank_id
+                or investment.owner_type != investor.owner_type
+                or investment.owner_id != investor.owner_id
+                or bank_cash_debits[0].account_id == bank_equity_credits[0].account_id
+                or investor_cash_credits[0].account_id == investor_investment_debits[0].account_id
+            ):
+                raise LedgerValidationError(
+                    f"{transaction_id}: capital contribution bank and investor account ownership does not match."
+                )
+            if len({entry.account_id for entry in lines}) != 4 or len({
+                entry.amount_minor for entry in lines
+            }) != 1:
+                raise LedgerValidationError(
+                    f"{transaction_id}: capital contribution requires four distinct accounts and one matching amount."
+                )
+
         if transaction.transaction_type in {"BANK_DEPOSIT", "BANK_WITHDRAWAL"}:
             if transaction.actor_id != "OWNER" or len(lines) != 4:
                 raise LedgerValidationError(
