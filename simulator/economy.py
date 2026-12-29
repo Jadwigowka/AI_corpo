@@ -104,6 +104,17 @@ def _loan_payment_operation_id(loan_id: str, payment_number: int) -> str:
     return f"LOANPAY-{digest}"
 
 
+def _bank_deposit_operation_id(
+    deposit_account_id: str,
+    action: str,
+    payment_reference: str,
+) -> str:
+    digest = hashlib.sha256(
+        f"{deposit_account_id}:{action}:{payment_reference}".encode("utf-8")
+    ).hexdigest()[:32]
+    return f"BANKDEP-{digest}"
+
+
 def _parse_utc_timestamp(value: str) -> datetime:
     try:
         parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
@@ -241,6 +252,7 @@ class EconomySimulator:
         sales_tax_collections: dict[str, dict[str, Any]] = {}
         public_expenditure_contracts: dict[str, dict[str, Any]] = {}
         bank_loans: dict[str, dict[str, Any]] = {}
+        bank_deposit_accounts: dict[str, dict[str, Any]] = {}
 
         for event_sequence, event in enumerate(self.engine.state["domain_events"], start=1):
             event_type = event["event_type"]
@@ -613,6 +625,157 @@ class EconomySimulator:
                     "event_id": event["event_id"],
                     "collected_at": event["occurred_at"],
                 }
+
+            elif event_type == "economy.bank_deposit_account_opened":
+                self._verify_owner_payload_signature(event_type, payload)
+                deposit = payload.get("deposit_account")
+                if not isinstance(deposit, dict):
+                    raise EconomyError("Stored bank deposit account is invalid.")
+                deposit_id = _require_identifier(
+                    deposit.get("deposit_account_id"), "deposit_account_id"
+                )
+                if deposit_id in bank_deposit_accounts:
+                    raise EconomyError(f"Duplicate bank deposit account: {deposit_id}")
+                customer_owner_type = str(
+                    deposit.get("customer_owner_type", "")
+                ).strip().upper()
+                if customer_owner_type not in {"AGENT", "ORGANIZATION"}:
+                    raise EconomyError("Bank deposit accounts may belong only to agents or organizations.")
+                if deposit.get("opened_by") != "OWNER":
+                    raise EconomyError("Bank deposit account opening requires owner approval.")
+                bank_deposit_accounts[deposit_id] = {
+                    "deposit_account_id": deposit_id,
+                    "bank_id": _require_identifier(deposit.get("bank_id"), "bank_id"),
+                    "bank_cash_account_id": _require_identifier(
+                        deposit.get("bank_cash_account_id"), "bank_cash_account_id"
+                    ),
+                    "bank_deposit_liability_account_id": _require_identifier(
+                        deposit.get("bank_deposit_liability_account_id"),
+                        "bank_deposit_liability_account_id",
+                    ),
+                    "customer_owner_type": customer_owner_type,
+                    "customer_owner_id": _require_identifier(
+                        deposit.get("customer_owner_id"), "customer_owner_id"
+                    ),
+                    "customer_cash_account_id": _require_identifier(
+                        deposit.get("customer_cash_account_id"), "customer_cash_account_id"
+                    ),
+                    "customer_deposit_asset_account_id": _require_identifier(
+                        deposit.get("customer_deposit_asset_account_id"),
+                        "customer_deposit_asset_account_id",
+                    ),
+                    "approval_reference": _require_text(
+                        deposit.get("approval_reference"), "approval_reference"
+                    ),
+                    "opened_by": "OWNER",
+                    "event_id": event["event_id"],
+                    "opened_at": event["occurred_at"],
+                    "status": "ACTIVE",
+                    "payments": [],
+                }
+
+            elif event_type in {
+                "economy.bank_deposit_posted",
+                "economy.bank_withdrawal_posted",
+            }:
+                self._verify_owner_payload_signature(event_type, payload)
+                deposit_id = _require_identifier(
+                    payload.get("deposit_account_id"), "deposit_account_id"
+                )
+                deposit = bank_deposit_accounts.get(deposit_id)
+                if deposit is None or deposit["status"] != "ACTIVE":
+                    raise EconomyError("Bank deposit operation requires an active deposit account.")
+                if payload.get("processed_by") != "OWNER":
+                    raise EconomyError("Bank deposit operations require owner authorization.")
+                payment_reference = _require_identifier(
+                    payload.get("payment_reference"), "payment_reference"
+                )
+                if any(
+                    item["payment_reference"] == payment_reference
+                    for item in deposit["payments"]
+                ):
+                    raise EconomyError(
+                        f"Duplicate bank deposit payment reference: {payment_reference}"
+                    )
+                amount_minor = _require_amount(payload.get("amount_minor"))
+                transaction = payload.get("transaction")
+                posted_entries = payload.get("entries")
+                if not isinstance(transaction, dict) or not isinstance(posted_entries, list):
+                    raise EconomyError("Bank deposit operation has an invalid journal payload.")
+                if event_type == "economy.bank_deposit_posted":
+                    transaction_type = "BANK_DEPOSIT"
+                    action = "DEPOSIT"
+                    expected_entries = [
+                        (deposit["bank_cash_account_id"], "DEBIT", str(amount_minor)),
+                        (deposit["customer_cash_account_id"], "CREDIT", str(amount_minor)),
+                        (deposit["customer_deposit_asset_account_id"], "DEBIT", str(amount_minor)),
+                        (deposit["bank_deposit_liability_account_id"], "CREDIT", str(amount_minor)),
+                    ]
+                else:
+                    transaction_type = "BANK_WITHDRAWAL"
+                    action = "WITHDRAWAL"
+                    expected_entries = [
+                        (deposit["customer_cash_account_id"], "DEBIT", str(amount_minor)),
+                        (deposit["bank_cash_account_id"], "CREDIT", str(amount_minor)),
+                        (deposit["bank_deposit_liability_account_id"], "DEBIT", str(amount_minor)),
+                        (deposit["customer_deposit_asset_account_id"], "CREDIT", str(amount_minor)),
+                    ]
+                actual_entries = []
+                for entry in posted_entries:
+                    if not isinstance(entry, dict):
+                        raise EconomyError("Bank deposit journal entry is invalid.")
+                    actual_entries.append((
+                        str(entry.get("account_id", "")),
+                        str(entry.get("side", "")),
+                        str(entry.get("amount_minor", "")),
+                    ))
+                mismatches = []
+                if transaction.get("transaction_type") != transaction_type:
+                    mismatches.append("transaction_type")
+                if transaction.get("status") != "POSTED":
+                    mismatches.append("status")
+                if transaction.get("actor_id") != "OWNER":
+                    mismatches.append("actor_id")
+                if transaction.get("operation_id") != _bank_deposit_operation_id(
+                    deposit_id, action, payment_reference
+                ):
+                    mismatches.append("operation_id")
+                if transaction.get("reference") != deposit_id:
+                    mismatches.append("reference")
+                if transaction.get("description") != (
+                    f"Bank {action.lower()} {deposit_id}: {payment_reference}"
+                ):
+                    mismatches.append("description")
+                if transaction.get("timestamp") != event["occurred_at"]:
+                    mismatches.append("timestamp")
+                if transaction.get("reverses_transaction_id"):
+                    mismatches.append("reverses_transaction_id")
+                if len(posted_entries) != 4:
+                    mismatches.append("entry_count")
+                if sorted(actual_entries) != sorted(expected_entries):
+                    mismatches.append("journal_entries")
+                if mismatches:
+                    raise EconomyError(
+                        "Bank deposit/withdrawal does not match the deposit account: "
+                        + ", ".join(mismatches)
+                    )
+                transactions.append({
+                    field: str(transaction.get(field, ""))
+                    for field in TRANSACTION_FIELDS
+                })
+                for entry in posted_entries:
+                    entries.append({
+                        field: str(entry.get(field, ""))
+                        for field in JOURNAL_FIELDS
+                    })
+                deposit["payments"].append({
+                    "payment_reference": payment_reference,
+                    "action": action,
+                    "amount_minor": amount_minor,
+                    "transaction_id": transaction["transaction_id"],
+                    "event_id": event["event_id"],
+                    "occurred_at": event["occurred_at"],
+                })
 
             elif event_type == "economy.bank_loan_contract_approved":
                 self._verify_owner_payload_signature(event_type, payload)
