@@ -119,3 +119,124 @@ class TransportSimulatorTests(unittest.TestCase):
         self.assertEqual(cancelled["status"], "CANCELLED")
         with self.assertRaisesRegex(SimulationError, "requires a delivered shipment"):
             self.transport.create_claim(shipment["shipment_id"], "Invalid claim.")
+
+
+    def test_warehouse_transfer_uses_transport_and_quarantines_damaged_cargo(self):
+        from simulator.companies import CompanySimulator
+        from simulator.logistics import LogisticsSimulator
+        from simulator.store import StoreError
+
+        company = CompanySimulator(self.engine)
+        product = company.create_product(
+            "LOG-001", "Steel parts", "PHYSICAL_PRODUCT",
+            "Physical parts for warehouse freight integration.",
+        )
+        for status in ("PLANNING", "DEVELOPMENT", "PROTOTYPE"):
+            company.change_product_status(product["product_id"], status)
+        material = company.create_resource(
+            "LOG-001", "Steel", "MATERIAL", "pcs", quantity=8,
+        )
+        company.set_product_recipe(product["product_id"], [{
+            "resource_id": material["resource_id"], "quantity_per_unit": 1,
+        }])
+        production = company.create_production_order(product["product_id"], 8)
+        company.start_production_order(production["production_order_id"])
+        company.complete_production_order(production["production_order_id"])
+        company.change_product_status(
+            product["product_id"], "AVAILABLE", release_note="Released for transport integration.",
+        )
+
+        logistics = LogisticsSimulator(self.engine)
+        source = logistics.create_warehouse("LOG-001", "Source warehouse", "Warsaw")
+        destination = logistics.create_warehouse("LOG-001", "Destination warehouse", "Gdansk")
+        logistics.initialize_stock(source["warehouse_id"], product["product_id"], 8)
+        transfer = logistics.create_transfer(
+            source["warehouse_id"], destination["warehouse_id"],
+            product["product_id"], 5, reason="Send stock to regional warehouse.",
+        )
+        shipment = self.transport.create_warehouse_transfer_shipment(
+            transfer["transfer_id"], self.carrier["carrier_id"],
+            self.vehicle["vehicle_id"], self.route["route_id"],
+        )
+
+        count_before_dispatch = self.engine.store.count()
+        original_append = self.engine.store.append
+
+        def fail_append(*args, **kwargs):
+            raise StoreError("simulated freight append interruption")
+
+        self.engine.store.append = fail_append
+        try:
+            with self.assertRaisesRegex(SimulationError, "freight append interruption"):
+                self.transport.dispatch_shipment(shipment["shipment_id"])
+        finally:
+            self.engine.store.append = original_append
+
+        self.assertEqual(self.engine.store.count(), count_before_dispatch)
+        self.assertEqual(logistics._transfer(transfer["transfer_id"])["status"], "PREPARING")
+        self.assertEqual(
+            logistics.warehouse_inventory(source["warehouse_id"])["items"][0]["quantity"], 8,
+        )
+        self.assertEqual(self.transport._shipment(shipment["shipment_id"])["status"], "PREPARING")
+
+        self.transport.dispatch_shipment(shipment["shipment_id"], note="Truck departed.")
+        self.assertEqual(logistics._transfer(transfer["transfer_id"])["status"], "IN_TRANSIT")
+        self.assertEqual(
+            logistics.warehouse_inventory(source["warehouse_id"])["items"][0]["quantity"], 3,
+        )
+        self.assertEqual(logistics.warehouse_inventory(destination["warehouse_id"])["items"], [])
+
+        self.engine.advance_time(hours=2)
+        self.transport.report_incident(
+            shipment["shipment_id"], damaged_quantity=1, lost_quantity=1,
+            note="Two units were affected during transit.",
+        )
+        count_before_arrival = self.engine.store.count()
+        self.engine.store.append = fail_append
+        try:
+            with self.assertRaisesRegex(SimulationError, "freight append interruption"):
+                self.transport.arrive_shipment(shipment["shipment_id"])
+        finally:
+            self.engine.store.append = original_append
+
+        self.assertEqual(self.engine.store.count(), count_before_arrival)
+        self.assertEqual(self.transport._shipment(shipment["shipment_id"])["status"], "IN_TRANSIT")
+        self.assertEqual(logistics._transfer(transfer["transfer_id"])["status"], "IN_TRANSIT")
+        self.assertEqual(logistics.warehouse_inventory(destination["warehouse_id"])["items"], [])
+        self.assertEqual(company._get_product(product["product_id"])["stock_quantity"], 8)
+
+        arrived = self.transport.arrive_shipment(
+            shipment["shipment_id"], note="Received and inspected.",
+        )
+        self.assertEqual(arrived["status"], "DELIVERED_WITH_ISSUE")
+        linked_transfer = logistics._transfer(transfer["transfer_id"])
+        self.assertEqual(linked_transfer["status"], "RECEIVED_WITH_ISSUE")
+        self.assertEqual(linked_transfer["transport_shipment_id"], shipment["shipment_id"])
+        destination_item = logistics.warehouse_inventory(destination["warehouse_id"])["items"][0]
+        self.assertEqual(destination_item["quantity"], 3)
+        self.assertEqual(destination_item["damaged_quantity"], 1)
+        self.assertEqual(destination_item["total_quantity"], 4)
+        self.assertEqual(destination_item["available_quantity"], 3)
+        self.assertEqual(company._get_product(product["product_id"])["stock_quantity"], 6)
+        self.assertEqual(
+            [item["movement_type"] for item in logistics.list_movements(destination["warehouse_id"])],
+            ["TRANSFER_RECEIVED", "TRANSFER_DAMAGED_RECEIVED", "TRANSFER_LOST_IN_TRANSIT"],
+        )
+
+        claim = self.transport.create_claim(
+            shipment["shipment_id"], "Review one damaged and one missing unit.",
+        )
+        self.assertEqual(claim["status"], "OPEN")
+        self.engine.store.verify()
+
+        replay = SimulationEngine(
+            self.root, self.root / "sandbox/transport.sqlite3", sandbox=True,
+        )
+        replay_company = CompanySimulator(replay)
+        replay_logistics = LogisticsSimulator(replay)
+        replay_transport = TransportSimulator(replay)
+        self.assertEqual(replay_company._get_product(product["product_id"])["stock_quantity"], 6)
+        replay_item = replay_logistics.warehouse_inventory(destination["warehouse_id"])["items"][0]
+        self.assertEqual((replay_item["quantity"], replay_item["damaged_quantity"]), (3, 1))
+        self.assertEqual(replay_logistics._transfer(transfer["transfer_id"])["status"], "RECEIVED_WITH_ISSUE")
+        self.assertEqual(replay_transport._shipment(shipment["shipment_id"])["status"], "DELIVERED_WITH_ISSUE")
