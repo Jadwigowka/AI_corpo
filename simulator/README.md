@@ -306,11 +306,16 @@ Dla zadania w statusie `OPEN`, `ASSIGNED`, `FAILED` lub `CHANGES_REQUESTED` moż
 - ze statusem runtime `verified`;
 - w organizacji z `agents_enabled=true`.
 
-Kolejność jest deterministyczna: najpierw zgodność działu, następnie mniejsza liczba aktywnych zadań, mniejsza liczba zaległych zadań, mniejsza liczba wcześniejszych błędów i identyfikator pracownika. Rekomendacja nie zapisuje żadnego zdarzenia i nie zmienia przydziału.
+Profil kompetencji pracownika jest rejestrowany oddzielnie od HR. Każda kompetencja ma nazwę, poziom 1–5, flagę weryfikacji i notatkę dowodową. Kompetencja oznaczona jako zweryfikowana wymaga notatki z dowodem. Wymagania zadania zawierają nazwę kompetencji i minimalny poziom 1–5.
+
+Ranking jest deterministyczny: najpierw pełne spełnienie wymagań kompetencyjnych, następnie wyższy udział spełnionych wymagań, zgodność działu, mniejsza liczba aktywnych i zaległych zadań, mniejsza liczba wcześniejszych błędów i identyfikator pracownika. Kompetencje brakujące, niezweryfikowane i o zbyt niskim poziomie są rozróżniane. Pracownicy bez profilu mogą nadal pojawić się na liście, ale nie zostaną oznaczeni jako spełniający wymagania zadania, które wymaga kompetencji.
 
 CLI:
 ```bash
+python -m simulator --sandbox-set-employee-skill-profile ORG_ID EMPLOYEE_ID '[{"name":"Python","level":4,"verified":true,"evidence":"Reviewed project and tests."}]'
+python -m simulator --sandbox-list-employee-skill-profiles
+python -m simulator --sandbox-set-work-item-required-skills WORK_ITEM_ID '[{"name":"Python","min_level":3}]'
 python -m simulator --sandbox-suggest-work-item-assignees WORK_ITEM_ID
 ```
 
-W GUI zakładka **Zadania firmowe** zawiera przycisk **Podpowiedz pracownika**. Po obejrzeniu rankingu operator może wpisać ID wybranego kandydata, aby jawnie zatwierdzić przydział. Puste pole anuluje operację. Nie jest uruchamiany runtime agenta.
+W GUI zakładka **Zadania firmowe** zawiera przyciski **Profil kompetencji**, **Wymagane kompetencje** i **Podpowiedz pracownika**. Profile są aktualizowane ręcznie; rekomendacja nie zapisuje żadnego zdarzenia i nie zmienia przydziału. Po obejrzeniu rankingu operator może jawnie zatwierdzić przydział. Nie jest uruchamiany runtime agenta, a profil kompetencji nie modyfikuje HR ani danych tożsamości Society.
