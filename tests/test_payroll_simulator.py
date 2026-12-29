@@ -315,7 +315,7 @@ class PayrollSimulatorTests(unittest.TestCase):
             EconomySimulator,
             "_require_active_tax_law",
             return_value={"publication_reference": "GAZETTE-PAYROLL-TAX-001"},
-        ):
+        ) as active_law_check:
             policy = self.payroll.set_withholding_policy(
                 "PAYROLL-TAX-ACME-2026-01",
                 "ACME-001",
@@ -381,7 +381,23 @@ class PayrollSimulatorTests(unittest.TestCase):
                 integrated_report["domains"]["public_budget"]["totals"]["payroll_withholding_collected_minor"],
                 300,
             )
+            tax_transaction = next(
+                item for item in report["transactions"]
+                if item["operation_id"].startswith("PAYROLLTAX-")
+            )
+            tax_event_sequence = next(
+                sequence
+                for sequence, event in enumerate(self.engine.state["domain_events"], start=1)
+                if event["event_type"] == "economy.transaction_posted"
+                and event["payload"]["transaction"]["transaction_id"]
+                == tax_transaction["transaction_id"]
+            )
             budget_report = self.economy.public_budget_report()
+            active_law_check.assert_any_call(
+                "LAW-PAYROLL-TAX-001",
+                tax_transaction["timestamp"],
+                tax_event_sequence,
+            )
             self.assertEqual(budget_report["totals"]["payroll_withholding_collected_minor"], 300)
             self.assertEqual(
                 budget_report["totals"]["payroll_withholding_transaction_count"],
