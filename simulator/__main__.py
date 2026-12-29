@@ -7,6 +7,7 @@ from pathlib import Path
 
 from .bootstrap import seed_registry_snapshot
 from .companies import CompanySimulator
+from .economy import EconomySimulator
 from .engine import SimulationEngine, SimulationError
 from .intercompany import IntercompanySimulator
 from .logistics import LogisticsSimulator
@@ -29,6 +30,9 @@ def main() -> int:
     modes.add_argument("--sandbox-seed-registries", action="store_true", help="Import read-only registry snapshots into the isolated sandbox")
     modes.add_argument("--gui", action="store_true", help="Open the local company simulation window in an isolated sandbox")
     modes.add_argument("--sandbox-company-report", action="store_true", help="Show company, workforce and work-queue reports")
+    modes.add_argument("--sandbox-economy-report", action="store_true", help="Show SRT accounts and balances in the isolated sandbox")
+    modes.add_argument("--sandbox-economy-open-account", nargs=4, metavar=("ACCOUNT_ID", "OWNER_TYPE", "OWNER_ID", "ACTOR_ID"), help="Open a zero-balance SRT account in the isolated sandbox")
+    modes.add_argument("--sandbox-economy-transfer", nargs=5, metavar=("SOURCE_ID", "DESTINATION_ID", "AMOUNT_MINOR", "ACTOR_ID", "OPERATION_ID"), help="Transfer existing SRT funds in the isolated sandbox")
     modes.add_argument("--sandbox-run-days", type=int, metavar="DAYS", help="Run deterministic company-day cycles in the isolated sandbox")
     modes.add_argument("--sandbox-list-work-items", action="store_true", help="List sandbox work items")
     modes.add_argument("--sandbox-suggest-work-item-assignees", metavar="WORK_ITEM_ID", help="Suggest verified employees based on skills, department and workload")
@@ -155,6 +159,7 @@ def main() -> int:
     parser.add_argument("--product-type", choices=("DIGITAL_PRODUCT", "PHYSICAL_PRODUCT", "SERVICE"), default="SERVICE")
     parser.add_argument("--release-note", default="")
     parser.add_argument("--description", default="Task created for the company sandbox.")
+    parser.add_argument("--economy-reference", default="MANUAL-SANDBOX-TRANSFER", help="Approval or audit reference for a sandbox SRT transfer")
     parser.add_argument("--priority", choices=("LOW", "NORMAL", "HIGH", "URGENT"), default="NORMAL")
     parser.add_argument("--due-hours", type=float, help="Optional due interval from current simulation time")
     parser.add_argument("--result", default="Completed in the controlled company sandbox.")
@@ -169,6 +174,9 @@ def main() -> int:
     sandbox_mode = (
         args.sandbox_seed_registries
         or args.sandbox_company_report
+        or args.sandbox_economy_report
+        or args.sandbox_economy_open_account is not None
+        or args.sandbox_economy_transfer is not None
         or args.sandbox_run_days is not None
         or args.sandbox_list_work_items
         or args.sandbox_suggest_work_item_assignees is not None
@@ -298,6 +306,24 @@ def main() -> int:
             result = engine.advance_time(hours=args.sandbox_step_hours)
         elif args.sandbox_step_days is not None:
             result = engine.advance_time(days=args.sandbox_step_days)
+        elif args.sandbox_economy_report:
+            result = EconomySimulator(engine).report()
+        elif args.sandbox_economy_open_account is not None:
+            account_id, owner_type, owner_id, actor_id = args.sandbox_economy_open_account
+            result = EconomySimulator(engine).open_account(
+                account_id, owner_type, owner_id, actor_id,
+            )
+        elif args.sandbox_economy_transfer is not None:
+            source_id, destination_id, amount_text, actor_id, operation_id = args.sandbox_economy_transfer
+            result = EconomySimulator(engine).transfer(
+                source_id,
+                destination_id,
+                int(amount_text),
+                actor_id,
+                operation_id,
+                args.economy_reference,
+                args.description,
+            )
         else:
             company = CompanySimulator(engine)
             trade = IntercompanySimulator(engine)
