@@ -8,6 +8,7 @@ from tkinter import messagebox, simpledialog, ttk
 from .bootstrap import seed_registry_snapshot
 from .companies import CompanySimulator
 from .intercompany import IntercompanySimulator
+from .logistics import LogisticsSimulator
 from .engine import SimulationEngine, SimulationError
 from .store import IntegrityError, utc_iso
 
@@ -30,6 +31,7 @@ class CompanySimulationWindow:
             seed_registry_snapshot(self.engine)
         self.company = CompanySimulator(self.engine)
         self.trade = IntercompanySimulator(self.engine)
+        self.logistics = LogisticsSimulator(self.engine)
 
         self.summary_var = tk.StringVar()
         self.status_var = tk.StringVar(value="SANDBOX — dane lokalne, bez uruchamiania agentów i finansów")
@@ -65,6 +67,7 @@ class CompanySimulationWindow:
         customer_tab = ttk.Frame(tabs, padding=8)
         trade_tab = ttk.Frame(tabs, padding=8)
         returns_tab = ttk.Frame(tabs, padding=8)
+        logistics_tab = ttk.Frame(tabs, padding=8)
         alerts_tab = ttk.Frame(tabs, padding=8)
         tabs.add(company_tab, text="Firmy i zatrudnienie")
         tabs.add(work_tab, text="Zadania firmowe")
@@ -75,6 +78,7 @@ class CompanySimulationWindow:
         tabs.add(customer_tab, text="Zamówienia")
         tabs.add(trade_tab, text="Handel międzyfirmowy")
         tabs.add(returns_tab, text="Zwroty międzyfirmowe")
+        tabs.add(logistics_tab, text="Magazyny i logistyka")
         tabs.add(alerts_tab, text="Alerty")
 
         self.company_tree = ttk.Treeview(
@@ -470,6 +474,69 @@ class CompanySimulationWindow:
         self.trade_return_shipment_tree.pack(side="left", fill="both", expand=True)
         return_shipment_scroll.pack(side="right", fill="y")
 
+        logistics_toolbar = ttk.Frame(logistics_tab)
+        logistics_toolbar.pack(fill="x", pady=(0, 6))
+        ttk.Button(logistics_toolbar, text="Nowy magazyn", command=self.create_warehouse).pack(side="left", padx=(0, 4))
+        ttk.Button(logistics_toolbar, text="Przydziel stan", command=self.initialize_warehouse_stock).pack(side="left", padx=4)
+        ttk.Button(logistics_toolbar, text="Utwórz przesunięcie", command=self.create_warehouse_transfer).pack(side="left", padx=4)
+        ttk.Button(logistics_toolbar, text="Wyślij", command=self.dispatch_warehouse_transfer).pack(side="left", padx=4)
+        ttk.Button(logistics_toolbar, text="Przyjmij", command=self.receive_warehouse_transfer).pack(side="left", padx=4)
+        ttk.Button(logistics_toolbar, text="Anuluj", command=self.cancel_warehouse_transfer).pack(side="left", padx=4)
+
+        logistics_top = ttk.Frame(logistics_tab)
+        logistics_top.pack(fill="both", expand=True, pady=(0, 6))
+        warehouse_frame = ttk.LabelFrame(logistics_top, text="Magazyny — wybierz źródło lub miejsce alokacji", padding=4)
+        warehouse_frame.pack(side="left", fill="both", expand=True, padx=(0, 4))
+        self.warehouse_tree = ttk.Treeview(
+            warehouse_frame, columns=("id", "organization", "name", "location", "status"),
+            show="headings", height=7,
+        )
+        for column, heading, width in (
+            ("id", "ID", 170), ("organization", "Firma", 110),
+            ("name", "Magazyn", 150), ("location", "Lokalizacja", 190), ("status", "Status", 80),
+        ):
+            self.warehouse_tree.heading(column, text=heading)
+            self.warehouse_tree.column(column, width=width, minwidth=55, anchor="w")
+        warehouse_scroll = ttk.Scrollbar(warehouse_frame, orient="vertical", command=self.warehouse_tree.yview)
+        self.warehouse_tree.configure(yscrollcommand=warehouse_scroll.set)
+        self.warehouse_tree.pack(side="left", fill="both", expand=True)
+        warehouse_scroll.pack(side="right", fill="y")
+
+        inventory_frame = ttk.LabelFrame(logistics_top, text="Stan magazynowy", padding=4)
+        inventory_frame.pack(side="left", fill="both", expand=True, padx=(4, 0))
+        self.warehouse_inventory_tree = ttk.Treeview(
+            inventory_frame, columns=("warehouse", "product", "name", "quantity"),
+            show="headings", height=7,
+        )
+        for column, heading, width in (
+            ("warehouse", "Magazyn", 150), ("product", "Produkt ID", 170),
+            ("name", "Produkt", 160), ("quantity", "Ilość", 70),
+        ):
+            self.warehouse_inventory_tree.heading(column, text=heading)
+            self.warehouse_inventory_tree.column(column, width=width, minwidth=55, anchor="w")
+        inventory_scroll = ttk.Scrollbar(inventory_frame, orient="vertical", command=self.warehouse_inventory_tree.yview)
+        self.warehouse_inventory_tree.configure(yscrollcommand=inventory_scroll.set)
+        self.warehouse_inventory_tree.pack(side="left", fill="both", expand=True)
+        inventory_scroll.pack(side="right", fill="y")
+
+        transfer_frame = ttk.LabelFrame(logistics_tab, text="Przesunięcia magazynowe", padding=4)
+        transfer_frame.pack(fill="both", expand=True)
+        self.warehouse_transfer_tree = ttk.Treeview(
+            transfer_frame, columns=("id", "source", "destination", "product", "quantity", "status"),
+            show="headings", height=7,
+        )
+        for column, heading, width in (
+            ("id", "Przesunięcie", 190), ("source", "Z magazynu", 180),
+            ("destination", "Do magazynu", 180), ("product", "Produkt", 180),
+            ("quantity", "Ilość", 65), ("status", "Status", 100),
+        ):
+            self.warehouse_transfer_tree.heading(column, text=heading)
+            self.warehouse_transfer_tree.column(column, width=width, minwidth=55, anchor="w")
+        transfer_scroll = ttk.Scrollbar(transfer_frame, orient="vertical", command=self.warehouse_transfer_tree.yview)
+        self.warehouse_transfer_tree.configure(yscrollcommand=transfer_scroll.set)
+        self.warehouse_transfer_tree.pack(side="left", fill="both", expand=True)
+        transfer_scroll.pack(side="right", fill="y")
+
         alert_frame = ttk.LabelFrame(alerts_tab, text="Bieżące alerty operacyjne", padding=4)
         alert_frame.pack(fill="both", expand=True)
         self.alert_tree = ttk.Treeview(
@@ -668,6 +735,31 @@ class CompanySimulationWindow:
                 self.trade_return_shipment_tree.insert(
                     "", "end", iid=shipment["shipment_id"],
                     values=(shipment["shipment_id"], shipment["return_id"], shipment["status"], shipment["created_at"]),
+                )
+            for item in self.warehouse_tree.get_children():
+                self.warehouse_tree.delete(item)
+            warehouses = self.logistics.list_warehouses()
+            warehouse_names = {item["warehouse_id"]: item["name"] for item in warehouses}
+            for item in warehouses:
+                self.warehouse_tree.insert(
+                    "", "end", iid=item["warehouse_id"],
+                    values=(item["warehouse_id"], item["organization_id"], item["name"], item["location"], item["status"]),
+                )
+            for item in self.warehouse_inventory_tree.get_children():
+                self.warehouse_inventory_tree.delete(item)
+            for item in self.logistics.list_inventory():
+                self.warehouse_inventory_tree.insert(
+                    "", "end", iid=f'{item["warehouse_id"]}:{item["product_id"]}',
+                    values=(item["warehouse_name"], item["product_id"], item["product_name"], item["quantity"]),
+                )
+            for item in self.warehouse_transfer_tree.get_children():
+                self.warehouse_transfer_tree.delete(item)
+            for item in self.logistics.list_transfers():
+                self.warehouse_transfer_tree.insert(
+                    "", "end", iid=item["transfer_id"],
+                    values=(item["transfer_id"], warehouse_names.get(item["source_warehouse_id"], item["source_warehouse_id"]),
+                            warehouse_names.get(item["destination_warehouse_id"], item["destination_warehouse_id"]),
+                            item["product_name"], item["quantity"], item["status"]),
                 )
             for item in self.alert_tree.get_children():
                 self.alert_tree.delete(item)
@@ -977,6 +1069,118 @@ class CompanySimulationWindow:
             self.refresh()
         except SimulationError as exc:
             messagebox.showerror("Nie potwierdzono odbioru zwrotu", str(exc), parent=self.window)
+
+    def _selected_warehouse_id(self) -> str | None:
+        selection = self.warehouse_tree.selection()
+        return selection[0] if selection else None
+
+    def _selected_warehouse_transfer_id(self) -> str | None:
+        selection = self.warehouse_transfer_tree.selection()
+        return selection[0] if selection else None
+
+    def create_warehouse(self) -> None:
+        organizations = [row["organization_id"] for row in self.company.report()["organizations"]]
+        if not organizations:
+            messagebox.showwarning("Brak firm", "Nie znaleziono organizacji w sandboxie.", parent=self.window)
+            return
+        organization_id = simpledialog.askstring("Nowy magazyn", "ID organizacji:\n" + ", ".join(organizations), parent=self.window)
+        if not organization_id:
+            return
+        name = simpledialog.askstring("Nowy magazyn", "Nazwa magazynu:", parent=self.window)
+        if not name:
+            return
+        location = simpledialog.askstring("Nowy magazyn", "Lokalizacja:", parent=self.window)
+        if not location:
+            return
+        try:
+            self.logistics.create_warehouse(organization_id.strip(), name.strip(), location.strip())
+            self.refresh()
+        except SimulationError as exc:
+            messagebox.showerror("Nie utworzono magazynu", str(exc), parent=self.window)
+
+    def initialize_warehouse_stock(self) -> None:
+        warehouse_id = self._selected_warehouse_id()
+        product_id = self._selected_product_id()
+        if not warehouse_id or not product_id:
+            messagebox.showwarning("Wybór", "Wybierz magazyn oraz produkt fizyczny w zakładce Produkty i usługi.", parent=self.window)
+            return
+        quantity = simpledialog.askinteger("Przydzielenie stanu", "Ilość do przydzielenia z nieprzypisanego stanu:", minvalue=1, parent=self.window)
+        if quantity is None:
+            return
+        try:
+            self.logistics.initialize_stock(warehouse_id, product_id, quantity)
+            self.refresh()
+        except SimulationError as exc:
+            messagebox.showerror("Nie przydzielono stanu", str(exc), parent=self.window)
+
+    def create_warehouse_transfer(self) -> None:
+        source_id = self._selected_warehouse_id()
+        if not source_id:
+            messagebox.showwarning("Magazyn źródłowy", "Wybierz magazyn źródłowy.", parent=self.window)
+            return
+        warehouses = [item for item in self.logistics.list_warehouses() if item["warehouse_id"] != source_id]
+        if not warehouses:
+            messagebox.showwarning("Brak magazynu docelowego", "Utwórz drugi magazyn tej samej firmy.", parent=self.window)
+            return
+        destination_id = simpledialog.askstring(
+            "Przesunięcie magazynowe",
+            "ID magazynu docelowego:\n" + "\n".join(f'{item["warehouse_id"]} — {item["name"]}' for item in warehouses),
+            parent=self.window,
+        )
+        if not destination_id:
+            return
+        product_id = simpledialog.askstring("Przesunięcie magazynowe", "ID produktu:", parent=self.window)
+        if not product_id:
+            return
+        quantity = simpledialog.askinteger("Przesunięcie magazynowe", "Ilość:", minvalue=1, parent=self.window)
+        if quantity is None:
+            return
+        reason = simpledialog.askstring("Przesunięcie magazynowe", "Powód:", parent=self.window)
+        if not reason:
+            return
+        try:
+            self.logistics.create_transfer(source_id, destination_id.strip(), product_id.strip(), quantity, reason=reason.strip())
+            self.refresh()
+        except SimulationError as exc:
+            messagebox.showerror("Nie utworzono przesunięcia", str(exc), parent=self.window)
+
+    def dispatch_warehouse_transfer(self) -> None:
+        transfer_id = self._selected_warehouse_transfer_id()
+        if not transfer_id:
+            messagebox.showwarning("Wybór przesunięcia", "Wybierz przesunięcie.", parent=self.window)
+            return
+        try:
+            self.logistics.dispatch_transfer(transfer_id)
+            self.refresh()
+        except SimulationError as exc:
+            messagebox.showerror("Nie wysłano przesunięcia", str(exc), parent=self.window)
+
+    def receive_warehouse_transfer(self) -> None:
+        transfer_id = self._selected_warehouse_transfer_id()
+        if not transfer_id:
+            messagebox.showwarning("Wybór przesunięcia", "Wybierz przesunięcie.", parent=self.window)
+            return
+        if not messagebox.askyesno("Przyjęcie przesunięcia", "Potwierdzić przyjęcie towaru do magazynu docelowego?", parent=self.window):
+            return
+        try:
+            self.logistics.receive_transfer(transfer_id)
+            self.refresh()
+        except SimulationError as exc:
+            messagebox.showerror("Nie przyjęto przesunięcia", str(exc), parent=self.window)
+
+    def cancel_warehouse_transfer(self) -> None:
+        transfer_id = self._selected_warehouse_transfer_id()
+        if not transfer_id:
+            messagebox.showwarning("Wybór przesunięcia", "Wybierz przesunięcie.", parent=self.window)
+            return
+        reason = simpledialog.askstring("Anulowanie przesunięcia", "Powód anulowania:", parent=self.window)
+        if not reason:
+            return
+        try:
+            self.logistics.cancel_transfer(transfer_id, reason.strip())
+            self.refresh()
+        except SimulationError as exc:
+            messagebox.showerror("Nie anulowano przesunięcia", str(exc), parent=self.window)
 
     def _selected_customer_order_id(self) -> str | None:
         selection = self.customer_tree.selection()
