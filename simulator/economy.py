@@ -213,6 +213,7 @@ class EconomySimulator:
             elif event_type in {
                 "company.customer_order_settled",
                 "company.intercompany.shipment_delivered",
+                "company.transport.intercompany_shipment_arrived",
             } and isinstance(payload.get("settlement"), dict):
                 self._verify_owner_payload_signature(event_type, payload)
                 settlement = payload.get("settlement")
@@ -233,7 +234,10 @@ class EconomySimulator:
                 )
                 if any(settlement.get(key) != order.get(key) for key in required_fields):
                     raise EconomyError("Sale settlement does not match the customer's frozen order terms.")
-                if event_type == "company.intercompany.shipment_delivered":
+                if event_type in {
+                    "company.intercompany.shipment_delivered",
+                    "company.transport.intercompany_shipment_arrived",
+                }:
                     buyer_organization_id = _require_identifier(
                         payload.get("organization_id"), "buyer_organization_id"
                     )
@@ -1881,6 +1885,7 @@ class EconomySimulator:
         actor_id: str = "OWNER",
         delivery_note: str = "",
         intercompany_delivery: dict[str, Any] | None = None,
+        intercompany_event_type: str = "company.intercompany.shipment_delivered",
     ) -> dict[str, Any]:
         self._verify_owner_secret(owner_secret)
         order_id = _require_identifier(order_id, "order_id")
@@ -2033,7 +2038,12 @@ class EconomySimulator:
                 raise EconomyError("Inter-company shipment metadata does not match its accepted supplier order.")
             payload.update(intercompany_delivery)
             payload["settlement"] = settlement
-            event_type = "company.intercompany.shipment_delivered"
+            if intercompany_event_type not in {
+                "company.intercompany.shipment_delivered",
+                "company.transport.intercompany_shipment_arrived",
+            }:
+                raise EconomyError("Unsupported inter-company settlement event type.")
+            event_type = intercompany_event_type
         payload["owner_signature"] = self._sign_owner_payload(
             event_type,
             payload,
