@@ -10,7 +10,7 @@ from .bootstrap import seed_registry_snapshot
 from .companies import CompanySimulator
 from .economy import EconomySimulator
 from .government import GovernmentError, GovernmentSimulator
-from .government_execution import GovernmentExecutionSimulator
+from .government_execution import GovernmentExecutionError, GovernmentExecutionSimulator
 from .engine import SimulationEngine, SimulationError
 from .intercompany import IntercompanySimulator
 from .legislation import LegislationError, LegislationSimulator
