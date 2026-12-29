@@ -473,6 +473,19 @@ class PayrollSimulator:
     def withholding_receipts(self) -> dict[str, Any]:
         """Reconcile payroll withholding receipts against signed SRT ledger entries."""
         state = self._load_state()
+        transaction_event_sequences = {
+            event["payload"]["transaction"]["transaction_id"]: sequence
+            for sequence, event in enumerate(
+                self.engine.state["domain_events"], start=1,
+            )
+            if event["event_type"] == "economy.transaction_posted"
+            and isinstance(event.get("payload"), dict)
+            and isinstance(event["payload"].get("transaction"), dict)
+            and isinstance(
+                event["payload"]["transaction"].get("transaction_id"),
+                str,
+            )
+        }
         accounts, transactions, entries, _ = self.economy._load_snapshot()
         account_index = {item["account_id"]: item for item in accounts}
         transactions_by_operation = {
@@ -508,9 +521,17 @@ class PayrollSimulator:
                 if policy is None:
                     continue
                 try:
+                    tax_event_sequence = transaction_event_sequences.get(
+                        tax_transaction["transaction_id"],
+                    )
+                    if tax_event_sequence is None:
+                        raise SimulationError(
+                            f"Payroll tax transaction {tax_transaction['transaction_id']} has no source event."
+                        )
                     legal_basis = self.economy._require_active_tax_law(
                         policy["legal_basis_law_id"],
                         tax_transaction["timestamp"],
+                        tax_event_sequence,
                     )
                 except EconomyError as exc:
                     raise SimulationError(
