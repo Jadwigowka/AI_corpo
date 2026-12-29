@@ -8,6 +8,7 @@ from typing import Any
 
 from .companies import CompanySimulator
 from .engine import SimulationError, SimulationEngine, parse_datetime
+from .logistics import LogisticsSimulator
 from .store import utc_iso
 
 
@@ -46,6 +47,8 @@ class TransportSimulator:
                 "company.transport.shipment_incident",
                 "company.transport.shipment_arrived",
                 "company.transport.shipment_cancelled",
+                "company.transport.warehouse_transfer_dispatched",
+                "company.transport.warehouse_transfer_arrived",
             }:
                 item = shipments.get(payload["shipment_id"])
                 if item:
@@ -201,6 +204,29 @@ class TransportSimulator:
         self.engine.record_domain_event("company.transport.shipment_created", {"shipment": item})
         return deepcopy(self._state()["shipments"][item["shipment_id"]])
 
+    def create_warehouse_transfer_shipment(
+        self, transfer_id: str, carrier_id: str, vehicle_id: str, route_id: str,
+        *, created_by: str = "OWNER",
+    ) -> dict[str, Any]:
+        logistics = LogisticsSimulator(self.engine)
+        transfer = logistics._transfer(transfer_id)
+        if transfer["status"] != "PREPARING":
+            raise SimulationError("Only prepared warehouse transfers can be assigned to transport.")
+        state = self._state()
+        if any(
+            item["reference_type"] == "WAREHOUSE_TRANSFER"
+            and item["reference_id"] == transfer_id
+            and item["status"] != "CANCELLED"
+            for item in state["shipments"].values()
+        ):
+            raise SimulationError("A freight shipment is already assigned to this warehouse transfer.")
+        return self.create_shipment(
+            carrier_id, vehicle_id, route_id,
+            transfer["product_name"], transfer["quantity"],
+            reference_type="WAREHOUSE_TRANSFER", reference_id=transfer_id,
+            created_by=created_by,
+        )
+
     def dispatch_shipment(self, shipment_id: str, *, actor_id: str = "OWNER", note: str = "") -> dict[str, Any]:
         item = self._shipment(shipment_id)
         if item["status"] != "PREPARING":
@@ -212,10 +238,26 @@ class TransportSimulator:
         )
         if busy:
             raise SimulationError("The selected vehicle is already assigned to an in-transit shipment.")
-        self.engine.record_domain_event("company.transport.shipment_dispatched", {
-            "shipment_id": shipment_id, "status": "IN_TRANSIT",
-            "actor_id": actor_id, "note": note.strip(),
-        })
+
+        if item["reference_type"] == "WAREHOUSE_TRANSFER":
+            logistics = LogisticsSimulator(self.engine)
+            transfer = logistics._transfer(item["reference_id"])
+            if transfer["status"] != "PREPARING":
+                raise SimulationError("The linked warehouse transfer is not awaiting dispatch.")
+            if transfer["quantity"] != item["quantity"]:
+                raise SimulationError("Freight quantity must match the linked warehouse transfer.")
+            event_type = "company.transport.warehouse_transfer_dispatched"
+            payload = {
+                "shipment_id": shipment_id, "transfer_id": transfer["transfer_id"],
+                "status": "IN_TRANSIT", "actor_id": actor_id, "note": note.strip(),
+            }
+        else:
+            event_type = "company.transport.shipment_dispatched"
+            payload = {
+                "shipment_id": shipment_id, "status": "IN_TRANSIT",
+                "actor_id": actor_id, "note": note.strip(),
+            }
+        self.engine.record_domain_event(event_type, payload)
         return self._shipment(shipment_id)
 
     def delay_shipment(
@@ -266,10 +308,28 @@ class TransportSimulator:
         if self.engine.simulation_time < parse_datetime(item["estimated_arrival"]):
             raise SimulationError("The estimated arrival time has not been reached.")
         status = "DELIVERED_WITH_ISSUE" if item["damaged_quantity"] or item["lost_quantity"] else "DELIVERED"
-        self.engine.record_domain_event("company.transport.shipment_arrived", {
-            "shipment_id": shipment_id, "status": status,
-            "actor_id": actor_id, "note": note.strip(),
-        })
+        if item["reference_type"] == "WAREHOUSE_TRANSFER":
+            logistics = LogisticsSimulator(self.engine)
+            transfer = logistics._transfer(item["reference_id"])
+            if transfer["status"] != "IN_TRANSIT":
+                raise SimulationError("The linked warehouse transfer is not in transit.")
+            received_quantity = item["quantity"] - item["damaged_quantity"] - item["lost_quantity"]
+            event_type = "company.transport.warehouse_transfer_arrived"
+            payload = {
+                "shipment_id": shipment_id, "transfer_id": transfer["transfer_id"],
+                "status": status, "product_id": transfer["product_id"],
+                "received_quantity": received_quantity,
+                "damaged_quantity": item["damaged_quantity"],
+                "lost_quantity": item["lost_quantity"],
+                "actor_id": actor_id, "note": note.strip(),
+            }
+        else:
+            event_type = "company.transport.shipment_arrived"
+            payload = {
+                "shipment_id": shipment_id, "status": status,
+                "actor_id": actor_id, "note": note.strip(),
+            }
+        self.engine.record_domain_event(event_type, payload)
         return self._shipment(shipment_id)
 
     def cancel_shipment(self, shipment_id: str, reason: str, *, actor_id: str = "OWNER") -> dict[str, Any]:
