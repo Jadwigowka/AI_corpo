@@ -2812,6 +2812,188 @@ class CompanySimulator:
             "read_only": True,
         }
 
+    def get_skill_gap_report(
+        self, organization_id: str | None = None,
+    ) -> dict[str, Any]:
+        """Compare open work requirements with active employees' verified skills."""
+        state = self._project_work_state()
+        active_statuses = {"OPEN", "ASSIGNED", "FAILED", "CHANGES_REQUESTED"}
+        organizations = [
+            entity for entity in self.engine.state["entities"].values()
+            if entity.get("entity_type") == "organization"
+            and (
+                organization_id is None
+                or entity.get("attributes", {}).get("organization_id") == organization_id
+            )
+        ]
+        if organization_id is not None and not organizations:
+            raise SimulationError(f"Unknown organization: {organization_id}")
+
+        department_employees: dict[tuple[str, str], list[dict[str, Any]]] = {}
+        for organization in organizations:
+            org_id = organization.get("attributes", {}).get("organization_id")
+            if not org_id:
+                continue
+            for employment in self.engine.state["entities"].values():
+                if employment.get("entity_type") != "employment":
+                    continue
+                attrs = employment.get("attributes", {})
+                employee_id = attrs.get("employee_id")
+                if (
+                    not employee_id
+                    or not employment["entity_id"].startswith(f"employment-{org_id}-")
+                    or attrs.get("employment_status") != "active_working_assignment"
+                ):
+                    continue
+                person = self.engine.state["entities"].get(f"agent-{employee_id}")
+                if person is None or person.get("entity_type") != "person":
+                    continue
+                department = attrs.get("department") or "Unassigned"
+                profile = state["employee_skill_profiles"].get(
+                    f"{org_id}:{employee_id}", {},
+                )
+                skills = {skill["key"]: skill for skill in profile.get("skills", [])}
+                department_employees.setdefault((org_id, department), []).append({
+                    "employee_id": employee_id,
+                    "display_name": (
+                        person.get("attributes", {}).get("display_name")
+                        or person.get("attributes", {}).get("name") or employee_id
+                    ),
+                    "skills": skills,
+                })
+
+        skill_usage: dict[tuple[str, str, str], dict[str, Any]] = {}
+        department_task_counts: dict[tuple[str, str], dict[str, int]] = {}
+        open_items = [
+            item for item in state["work_items"].values()
+            if item.get("status") in active_statuses
+            and (organization_id is None or item.get("organization_id") == organization_id)
+        ]
+        for item in open_items:
+            org_id = item["organization_id"]
+            department = item.get("department") or "Unassigned"
+            dept_key = (org_id, department)
+            counts = department_task_counts.setdefault(
+                dept_key, {"open_tasks": 0, "tasks_with_requirements": 0, "tasks_without_requirements": 0},
+            )
+            counts["open_tasks"] += 1
+            requirements = item.get("required_skills", [])
+            counts["tasks_with_requirements" if requirements else "tasks_without_requirements"] += 1
+            for requirement in requirements:
+                key = (org_id, department, requirement["key"])
+                skill = skill_usage.setdefault(key, {
+                    "organization_id": org_id,
+                    "department": department,
+                    "skill": requirement["name"],
+                    "required_task_count": 0,
+                    "highest_required_level": 1,
+                })
+                skill["required_task_count"] += 1
+                skill["highest_required_level"] = max(
+                    skill["highest_required_level"], requirement["min_level"],
+                )
+
+        skill_rows = []
+        for key in sorted(skill_usage):
+            row = skill_usage[key]
+            employees = department_employees.get((key[0], key[1]), [])
+            qualified = []
+            missing = []
+            unverified = []
+            insufficient = []
+            for employee in employees:
+                skill = employee["skills"].get(key[2])
+                if skill is not None and skill.get("verified") is True and skill.get("level", 0) >= row["highest_required_level"]:
+                    qualified.append(employee["employee_id"])
+                elif skill is None:
+                    missing.append(employee["employee_id"])
+                elif skill.get("verified") is not True:
+                    unverified.append(employee["employee_id"])
+                else:
+                    insufficient.append({
+                        "employee_id": employee["employee_id"],
+                        "current_level": skill.get("level"),
+                        "required_level": row["highest_required_level"],
+                    })
+            row.update({
+                "active_employee_count": len(employees),
+                "qualified_employee_count": len(qualified),
+                "qualified_employee_ids": sorted(qualified),
+                "missing_employee_ids": sorted(missing),
+                "unverified_employee_ids": sorted(unverified),
+                "insufficient_level_employees": sorted(
+                    insufficient, key=lambda value: value["employee_id"],
+                ),
+                "coverage_pct": round(len(qualified) * 100 / len(employees), 1) if employees else None,
+                "gap": not bool(qualified),
+            })
+            skill_rows.append(row)
+
+        department_rows = []
+        for key in sorted(set(department_task_counts) | set(department_employees)):
+            counts = department_task_counts.get(
+                key, {"open_tasks": 0, "tasks_with_requirements": 0, "tasks_without_requirements": 0},
+            )
+            employees = department_employees.get(key, [])
+            skills = [row for row in skill_rows if (row["organization_id"], row["department"]) == key]
+            department_rows.append({
+                "organization_id": key[0],
+                "department": key[1],
+                **counts,
+                "active_employees": len(employees),
+                "required_skill_count": len(skills),
+                "skills_without_qualified_employee": sum(row["gap"] for row in skills),
+                "skills_with_partial_coverage": sum(
+                    1 for row in skills
+                    if row["qualified_employee_count"] > 0
+                    and row["qualified_employee_count"] < row["active_employee_count"]
+                ),
+            })
+
+        employee_rows = []
+        for key in sorted(department_employees):
+            org_id, department = key
+            employees = department_employees[key]
+            required = [row for row in skill_rows if (row["organization_id"], row["department"]) == key]
+            for employee in employees:
+                gaps = []
+                for skill_row in required:
+                    skill = employee["skills"].get(self._normalize_skill_key(skill_row["skill"]))
+                    if skill is None:
+                        gaps.append({"skill": skill_row["skill"], "status": "MISSING", "required_level": skill_row["highest_required_level"]})
+                    elif skill.get("verified") is not True:
+                        gaps.append({"skill": skill_row["skill"], "status": "UNVERIFIED", "required_level": skill_row["highest_required_level"], "current_level": skill.get("level")})
+                    elif skill.get("level", 0) < skill_row["highest_required_level"]:
+                        gaps.append({"skill": skill_row["skill"], "status": "INSUFFICIENT_LEVEL", "required_level": skill_row["highest_required_level"], "current_level": skill.get("level")})
+                employee_rows.append({
+                    "organization_id": org_id,
+                    "department": department,
+                    "employee_id": employee["employee_id"],
+                    "display_name": employee["display_name"],
+                    "required_skill_count": len(required),
+                    "skill_gaps": gaps,
+                    "gap_count": len(gaps),
+                })
+
+        return {
+            "organization_id": organization_id or "ALL",
+            "open_task_statuses": sorted(active_statuses),
+            "open_task_count": len(open_items),
+            "by_department": department_rows,
+            "by_skill": skill_rows,
+            "by_employee": sorted(
+                employee_rows,
+                key=lambda row: (row["organization_id"], row["department"], row["display_name"], row["employee_id"]),
+            ),
+            "interpretation_note": (
+                "Only active employees and currently open tasks are included. Qualification requires a verified "
+                "skill at or above the highest required level among open tasks in that department. A missing or "
+                "unverified profile entry is not proof that the employee lacks the real-world ability. This report "
+                "does not assign work, change profiles, start training or alter HR/runtime."
+            ),
+            "read_only": True,
+        }
+
     def get_collaboration_report(
         self, period_start: str, period_end: str,
         organization_id: str | None = None,
