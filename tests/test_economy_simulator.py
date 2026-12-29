@@ -796,5 +796,72 @@ class EconomySimulatorTests(unittest.TestCase):
         balances = {item["account_id"]: item["balance_minor"] for item in final_report["accounts"]}
         self.assertEqual(balances["AGENT-001-SRT"], 2000)
 
+
+    def test_reward_contract_blocks_reassignment_and_work_cancellation(self):
+        company, work_item_id, contract = self._prepare_reward_work_item()
+        with self.assertRaisesRegex(SimulationError, "cannot be reassigned"):
+            company.assign_work_item(work_item_id, "AGENT-002")
+        with self.assertRaisesRegex(SimulationError, "Cancel the unpaid development reward contract"):
+            company.cancel_work_item(work_item_id, "Cancel this task.")
+        self.assertEqual(company._get_work_item(work_item_id)["assignee_id"], "AGENT-001")
+
+    def test_cancelling_reward_contract_releases_reserved_funds_and_allows_reassignment(self):
+        company, work_item_id, contract = self._prepare_reward_work_item(
+            reward_amount=2500,
+            budget_amount=3000,
+        )
+        self.engine.create_entity("agent-AGENT-002", "person", {
+            "agent_id": "AGENT-002",
+            "runtime_status": "verified",
+        }, status="REGISTERED")
+        self.engine.create_entity("employment-ACME-001-AGENT-002", "employment", {
+            "employee_id": "AGENT-002",
+            "employment_status": "active_working_assignment",
+            "department": "Technical",
+            "role": "Programmer",
+        }, status="active_working_assignment")
+        cancelled = self.economy.cancel_development_reward_contract(
+            work_item_id,
+            self.owner_secret,
+            "The work item is no longer required.",
+        )
+        self.assertTrue(cancelled["cancelled"])
+        self.assertEqual(cancelled["status"], "CANCELLED")
+        report = self.economy.report()
+        self.assertEqual(report["reserved_funds_by_budget"], [])
+        self.assertEqual(report["development_reward_contracts"][0]["status"], "CANCELLED")
+
+        repeated = self.economy.cancel_development_reward_contract(
+            work_item_id,
+            self.owner_secret,
+            "The work item is no longer required.",
+        )
+        self.assertTrue(repeated["idempotent_replay"])
+        reassigned = company.assign_work_item(work_item_id, "AGENT-002")
+        self.assertEqual(reassigned["assignee_id"], "AGENT-002")
+        cancelled_task = company.cancel_work_item(
+            work_item_id,
+            "The contracted development task was cancelled.",
+        )
+        self.assertEqual(cancelled_task["status"], "CANCELLED")
+        with self.assertRaisesRegex(EconomyError, "cancelled development reward contract cannot be paid"):
+            self.economy.pay_development_reward(work_item_id, self.owner_secret)
+
+    def test_accepted_reward_contract_cannot_be_cancelled(self):
+        company, work_item_id, contract = self._prepare_reward_work_item()
+        self._complete_reward_task(company, work_item_id)
+        company.review_work_item(
+            work_item_id,
+            "ACCEPTED",
+            reviewer_id="OWNER",
+            owner_secret=self.owner_secret,
+        )
+        with self.assertRaisesRegex(EconomyError, "cannot be cancelled"):
+            self.economy.cancel_development_reward_contract(
+                work_item_id,
+                self.owner_secret,
+                "This should not cancel an owed reward.",
+            )
+
 if __name__ == "__main__":
     unittest.main()
