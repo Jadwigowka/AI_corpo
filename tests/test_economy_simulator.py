@@ -6,6 +6,8 @@ import unittest
 from pathlib import Path
 
 from simulator.companies import CompanySimulator
+from simulator.intercompany import IntercompanySimulator
+from simulator.logistics import LogisticsSimulator
 from simulator.economy import EconomyError, EconomySimulator
 from simulator.engine import SimulationEngine, SimulationError
 
@@ -1244,6 +1246,155 @@ class EconomySimulatorTests(unittest.TestCase):
         )
         with self.assertRaisesRegex(EconomyError, "missing or invalid local owner HMAC signature"):
             EconomySimulator(self.engine)
+
+
+    def _prepare_intercompany_market(self, buyer_funding_minor=1000):
+        company, product_id, price = self._prepare_priced_market(0)
+        self.economy.open_account(
+            "BUYER-ORG-SRT", "ORGANIZATION", "BUYER-ORG-001", "OWNER"
+        )
+        if buyer_funding_minor:
+            self.economy.transfer(
+                "RESERVE-001",
+                "BUYER-ORG-SRT",
+                buyer_funding_minor,
+                "OWNER",
+                "OP-FUND-BUYER-ORG-001",
+                "TEST-FUND-BUYER-ORG-001",
+                owner_secret=self.owner_secret,
+            )
+        self.engine.create_entity("org-BUYER-ORG-001", "organization", {
+            "organization_id": "BUYER-ORG-001",
+            "name": "Buyer Corporation",
+            "type": "CORPORATION",
+            "status": "EXISTING",
+            "agents_enabled": "true",
+            "financial_operations_enabled": "false",
+        }, status="EXISTING")
+        warehouse = LogisticsSimulator(self.engine).create_warehouse(
+            "BUYER-ORG-001",
+            "Receiving warehouse",
+            "Buyer logistics hub",
+        )
+        trade = IntercompanySimulator(self.engine)
+        return trade, company, product_id, warehouse
+
+    def test_intercompany_shipment_settles_srt_only_on_signed_delivery(self):
+        trade, company, product_id, warehouse = self._prepare_intercompany_market(1000)
+        order = trade.create_order(
+            "BUYER-ORG-001",
+            "ACME-001",
+            product_id,
+            2,
+            buyer_account_id="BUYER-ORG-SRT",
+        )
+        self.assertEqual(order["status"], "REQUESTED")
+        self.assertEqual(order["unit_price_minor"], 250)
+        self.assertEqual(order["total_price_minor"], 500)
+        self.assertEqual(self.economy.report()["market_sales_count"], 0)
+
+        accepted = trade.accept_order(order["order_id"])
+        self.assertEqual(accepted["status"], "ACCEPTED")
+        self.assertEqual(self.economy.report()["market_sales_count"], 0)
+
+        shipment = trade.create_shipment(order["order_id"])
+        dispatched = trade.dispatch_shipment(shipment["shipment_id"])
+        self.assertEqual(dispatched["status"], "IN_TRANSIT")
+        before_report = self.economy.report()
+        before_balances = {
+            item["account_id"]: item["balance_minor"]
+            for item in before_report["accounts"]
+        }
+
+        delivered = trade.deliver_shipment(
+            shipment["shipment_id"],
+            note="Physical goods arrived at buyer warehouse.",
+            owner_secret=self.owner_secret,
+        )
+        self.assertEqual(delivered["status"], "DELIVERED")
+
+        after_report = self.economy.report()
+        balances = {
+            item["account_id"]: item["balance_minor"]
+            for item in after_report["accounts"]
+        }
+        self.assertEqual(
+            before_balances["BUYER-ORG-SRT"] - balances["BUYER-ORG-SRT"],
+            500,
+        )
+        self.assertEqual(balances["ACME-SELLER"], 500)
+        self.assertEqual(after_report["market_sales_count"], 1)
+        self.assertEqual(after_report["market_sales_total_minor"], 500)
+        self.assertEqual(after_report["market_sales"][0]["sale_channel"], "INTERCOMPANY")
+        self.assertEqual(
+            after_report["market_sales"][0]["buyer_organization_id"],
+            "BUYER-ORG-001",
+        )
+
+        trade_report = trade.report()
+        self.assertEqual(
+            next(item for item in trade_report["orders"] if item["order_id"] == order["order_id"])["status"],
+            "DELIVERED",
+        )
+        replayed = SimulationEngine(self.root, self.database, sandbox=True)
+        replay_trade = IntercompanySimulator(replayed)
+        replay_economy = EconomySimulator(replayed)
+        self.assertEqual(
+            replay_trade._get_shipment(shipment["shipment_id"])["status"],
+            "DELIVERED",
+        )
+        self.assertEqual(replay_economy.report()["market_sales_count"], 1)
+        self.assertTrue(replayed.audit()["ok"])
+
+    def test_intercompany_shipment_without_buyer_funds_stays_in_transit_and_unpaid(self):
+        trade, company, product_id, warehouse = self._prepare_intercompany_market(100)
+        order = trade.create_order(
+            "BUYER-ORG-001",
+            "ACME-001",
+            product_id,
+            1,
+            buyer_account_id="BUYER-ORG-SRT",
+        )
+        trade.accept_order(order["order_id"])
+        shipment = trade.create_shipment(order["order_id"])
+        trade.dispatch_shipment(shipment["shipment_id"])
+
+        before_report = self.economy.report()
+        before_balances = {
+            item["account_id"]: item["balance_minor"]
+            for item in before_report["accounts"]
+        }
+        before_sequence = self.engine.state["sequence"]
+        with self.assertRaisesRegex(SimulationError, "Customer lacks available SRT funds"):
+            trade.deliver_shipment(
+                shipment["shipment_id"],
+                owner_secret=self.owner_secret,
+            )
+
+        self.assertEqual(self.engine.state["sequence"], before_sequence)
+        self.assertEqual(
+            trade._get_shipment(shipment["shipment_id"])["status"],
+            "IN_TRANSIT",
+        )
+        self.assertEqual(
+            trade._get_order(order["order_id"])["status"],
+            "ACCEPTED",
+        )
+        self.assertEqual(
+            company._get_customer_order(order["supplier_order_id"])["status"],
+            "ACCEPTED",
+        )
+        report = self.economy.report()
+        after_balances = {
+            item["account_id"]: item["balance_minor"]
+            for item in report["accounts"]
+        }
+        self.assertEqual(after_balances, before_balances)
+        self.assertEqual(report["market_sales_count"], 0)
+        product = company._get_product(product_id)
+        self.assertEqual(product["stock_quantity"], 4)
+        self.assertEqual(product["stock_reserved"], 1)
+        self.assertTrue(self.engine.audit()["ok"])
 
 if __name__ == "__main__":
     unittest.main()
