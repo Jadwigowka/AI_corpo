@@ -34,6 +34,11 @@ def main() -> int:
     modes.add_argument("--sandbox-suggest-work-item-assignees", metavar="WORK_ITEM_ID", help="Suggest verified employees based on skills, department and workload")
     modes.add_argument("--sandbox-list-employee-skill-profiles", action="store_true", help="List sandbox employee skill profiles")
     modes.add_argument("--sandbox-set-employee-skill-profile", nargs=3, metavar=("ORG_ID", "EMPLOYEE_ID", "SKILLS_JSON"), help="Set employee skills from a JSON array")
+    modes.add_argument("--sandbox-list-employee-trainings", action="store_true", help="List sandbox employee training records")
+    modes.add_argument("--sandbox-create-employee-training", nargs=5, metavar=("ORG_ID", "EMPLOYEE_ID", "SKILL", "TARGET_LEVEL", "TITLE"), help="Create a planned employee training record")
+    modes.add_argument("--sandbox-start-employee-training", metavar="TRAINING_ID", help="Start a planned employee training")
+    modes.add_argument("--sandbox-submit-employee-training", nargs=3, metavar=("TRAINING_ID", "EMPLOYEE_ID", "EVIDENCE"), help="Submit completed training evidence for review")
+    modes.add_argument("--sandbox-review-employee-training", nargs=2, metavar=("TRAINING_ID", "DECISION"), help="Review employee training: ACCEPTED or REJECTED")
     modes.add_argument("--sandbox-set-work-item-required-skills", nargs=2, metavar=("WORK_ITEM_ID", "SKILLS_JSON"), help="Set task skill requirements from a JSON array")
     modes.add_argument("--sandbox-create-work-item", nargs=2, metavar=("ORG_ID", "TITLE"), help="Create a work item for an organization")
     modes.add_argument("--sandbox-assign-work-item", nargs=2, metavar=("WORK_ITEM_ID", "AGENT_ID"), help="Assign a work item to an active employee")
@@ -142,6 +147,11 @@ def main() -> int:
         or args.sandbox_suggest_work_item_assignees is not None
         or args.sandbox_list_employee_skill_profiles
         or args.sandbox_set_employee_skill_profile is not None
+        or args.sandbox_list_employee_trainings
+        or args.sandbox_create_employee_training is not None
+        or args.sandbox_start_employee_training is not None
+        or args.sandbox_submit_employee_training is not None
+        or args.sandbox_review_employee_training is not None
         or args.sandbox_set_work_item_required_skills is not None
         or args.sandbox_create_work_item is not None
         or args.sandbox_assign_work_item is not None
@@ -260,6 +270,23 @@ def main() -> int:
                 organization_id, employee_id, skills_json = args.sandbox_set_employee_skill_profile
                 result = company.set_employee_skill_profile(
                     organization_id, employee_id, json.loads(skills_json),
+                )
+            elif args.sandbox_list_employee_trainings:
+                result = {"employee_trainings": company.list_employee_trainings()}
+            elif args.sandbox_create_employee_training is not None:
+                organization_id, employee_id, skill, target_level, title = args.sandbox_create_employee_training
+                result = company.create_employee_training(
+                    organization_id, employee_id, skill, int(target_level), title,
+                )
+            elif args.sandbox_start_employee_training is not None:
+                result = company.start_employee_training(args.sandbox_start_employee_training)
+            elif args.sandbox_submit_employee_training is not None:
+                training_id, employee_id, evidence = args.sandbox_submit_employee_training
+                result = company.submit_employee_training(training_id, employee_id, evidence)
+            elif args.sandbox_review_employee_training is not None:
+                training_id, decision = args.sandbox_review_employee_training
+                result = company.review_employee_training(
+                    training_id, decision, reviewer_id="OWNER", feedback=args.reason,
                 )
             elif args.sandbox_set_work_item_required_skills is not None:
                 work_item_id, skills_json = args.sandbox_set_work_item_required_skills
