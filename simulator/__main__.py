@@ -11,6 +11,7 @@ from .companies import CompanySimulator
 from .economy import EconomySimulator
 from .engine import SimulationEngine, SimulationError
 from .intercompany import IntercompanySimulator
+from .legislation import LegislationError, LegislationSimulator
 from .logistics import LogisticsSimulator
 from .politics import PoliticsError, PoliticsSimulator
 from .parliament import ParliamentError, ParliamentSimulator
@@ -56,6 +57,10 @@ def main() -> int:
     modes.add_argument("--sandbox-parliament-close-bill-vote", metavar="BILL_ID", help="Close a parliamentary bill vote after its deadline")
     modes.add_argument("--sandbox-parliament-certify-bill-vote", metavar="BILL_ID", help="Certify the recorded parliamentary bill vote")
     modes.add_argument("--sandbox-parliament-bill", metavar="BILL_ID", help="Show a sandbox bill and its vote status")
+    modes.add_argument("--sandbox-laws-report", action="store_true", help="Show promulgated legal acts and their sandbox effective status")
+    modes.add_argument("--sandbox-promulgate-bill", nargs=5, metavar=("BILL_ID", "LAW_ID", "CATEGORY", "PUBLICATION_REFERENCE", "EFFECTIVE_AT"), help="Owner-authorize publication of a certified PASSED parliamentary bill")
+    modes.add_argument("--sandbox-law", metavar="LAW_ID", help="Show a promulgated legal act and its current status")
+    modes.add_argument("--sandbox-repeal-law", nargs=3, metavar=("LAW_ID", "REASON", "REPEAL_REFERENCE"), help="Owner-authorize repeal of a sandbox legal act")
     modes.add_argument("--sandbox-economy-create-loan-contract", nargs=14, metavar=("LOAN_ID", "BANK_ID", "BANK_CASH_ACCOUNT_ID", "BANK_LOAN_ASSET_ACCOUNT_ID", "BANK_INTEREST_REVENUE_ACCOUNT_ID", "BORROWER_OWNER_TYPE", "BORROWER_OWNER_ID", "BORROWER_CASH_ACCOUNT_ID", "BORROWER_LOAN_LIABILITY_ACCOUNT_ID", "BORROWER_INTEREST_EXPENSE_ACCOUNT_ID", "PRINCIPAL_MINOR", "ANNUAL_INTEREST_BPS", "TERM_DAYS", "APPROVAL_REFERENCE"), help="Approve and reserve a bank loan before disbursement")
     modes.add_argument("--sandbox-economy-disburse-loan", metavar="LOAN_ID", help="Disburse an approved SRT bank loan")
     modes.add_argument("--sandbox-economy-repay-loan", nargs=3, metavar=("LOAN_ID", "PAYMENT_MINOR", "PAYMENT_REFERENCE"), help="Record a bank loan repayment with interest and principal split")
@@ -272,6 +277,10 @@ def main() -> int:
         or args.sandbox_parliament_close_bill_vote is not None
         or args.sandbox_parliament_certify_bill_vote is not None
         or args.sandbox_parliament_bill is not None
+        or args.sandbox_laws_report
+        or args.sandbox_promulgate_bill is not None
+        or args.sandbox_law is not None
+        or args.sandbox_repeal_law is not None
         or args.sandbox_run_days is not None
         or args.sandbox_list_work_items
         or args.sandbox_suggest_work_item_assignees is not None
@@ -550,6 +559,30 @@ def main() -> int:
         elif args.sandbox_parliament_bill is not None:
             result = ParliamentSimulator(engine).get_bill(
                 args.sandbox_parliament_bill
+            )
+        elif args.sandbox_laws_report:
+            result = LegislationSimulator(engine).report()
+        elif args.sandbox_promulgate_bill is not None:
+            bill_id, law_id, category, publication_reference, effective_at = args.sandbox_promulgate_bill
+            owner_secret = getpass("Owner authorization secret: ")
+            result = LegislationSimulator(engine).promulgate_bill(
+                bill_id,
+                law_id,
+                category,
+                publication_reference,
+                effective_at,
+                owner_secret,
+            )
+        elif args.sandbox_law is not None:
+            result = LegislationSimulator(engine).get_law(args.sandbox_law)
+        elif args.sandbox_repeal_law is not None:
+            law_id, reason, repeal_reference = args.sandbox_repeal_law
+            owner_secret = getpass("Owner authorization secret: ")
+            result = LegislationSimulator(engine).repeal_law(
+                law_id,
+                reason,
+                repeal_reference,
+                owner_secret,
             )
         elif args.sandbox_economy_create_loan_contract is not None:
             (
@@ -1352,7 +1385,7 @@ def main() -> int:
                 result = company.cancel_work_item(args.sandbox_cancel_work_item, args.reason)
         _json(result)
         return 0
-    except (ParliamentError, PoliticsError, SimulationError, IntegrityError, OSError, ValueError) as exc:
+    except (LegislationError, ParliamentError, PoliticsError, SimulationError, IntegrityError, OSError, ValueError) as exc:
         print(f"SIMULATION ERROR: {exc}")
         return 2
 
