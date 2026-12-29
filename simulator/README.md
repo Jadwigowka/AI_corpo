@@ -100,3 +100,18 @@ Lokalna baza znajduje się w ignorowanym przez Git katalogu agent_manager_data/s
     python -m unittest discover -s tests -v
 
 Testy używają baz tymczasowych i atrapy klienta LLM. Nie wykonują płatnych wywołań API ani nie modyfikują produkcyjnych rejestrów świata.
+
+
+### Zamówienia klientów (sandbox)
+
+Zamówienia dotyczą wyłącznie produktów fizycznych ze statusem `AVAILABLE`. Akceptacja rezerwuje gotowy stan magazynowy, dostawa zmniejsza stan, a anulowanie zwalnia rezerwację. Moduł nie obsługuje cen, płatności, faktur ani przychodów.
+
+```bash
+python -m simulator --sandbox-list-customer-orders
+python -m simulator --sandbox-create-customer-order PRODUCT_ID 3 "Klient testowy"
+python -m simulator --sandbox-accept-customer-order ORDER_ID
+python -m simulator --sandbox-deliver-customer-order ORDER_ID
+python -m simulator --sandbox-cancel-customer-order ORDER_ID --reason "Klient wycofał zamówienie"
+```
+
+W GUI wybierz produkt fizyczny w zakładce **Produkty i usługi**, a następnie przejdź do **Zamówienia** i użyj odpowiednich operacji.
