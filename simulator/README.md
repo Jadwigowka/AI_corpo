@@ -80,6 +80,7 @@ Przykładowe operacje:
     python -m simulator --sandbox-create-production-order PRODUCT_ID 5
     python -m simulator --sandbox-start-production-order ORDER_ID
     python -m simulator --sandbox-complete-production-order ORDER_ID
+    python -m simulator --sandbox-complete-production-order ORDER_ID --warehouse-id WAREHOUSE_ID
 
 ## Granice sandboxa
 
@@ -165,11 +166,13 @@ python -m simulator --sandbox-deliver-intercompany-return-shipment SHIPMENT_ID
 Limit zgłaszanych zwrotów uwzględnia już otwarte i zakończone zwroty, aby nie można było zwrócić większej ilości niż pierwotnie dostarczono. W GUI dostępna jest osobna zakładka **Zwroty międzyfirmowe**. Pozwala zgłaszać zwroty z wybranego dostarczonego zamówienia, akceptować lub odrzucać zgłoszenia oraz obsługiwać przesyłki zwrotne. Operacje działają wyłącznie w izolowanym sandboxie.
 
 
-## Integracja magazynów z zamówieniami klientów
+## Integracja magazynów z produkcją i zamówieniami klientów
 
-Akceptacja zamówienia rezerwuje dostępne ilości w magazynach (FIFO), dostawa zmniejsza stan lokalizacyjny, a anulowanie zwalnia rezerwację. Rezerwacje zamówień klientów i przesunięć wewnętrznych współdzielą limit dostępnego stanu. Jeżeli organizacja nie ma aktywnych magazynów, zachowana jest dotychczasowa obsługa globalnego stanu.
+Ukończenie produkcji zwiększa globalny stan produktu i jednocześnie przyjmuje gotową ilość do pierwszego aktywnego magazynu organizacji albo do magazynu wskazanego przez operatora. Kontrola pojemności odbywa się przed zapisem. Zużycie materiałów, ukończenie zlecenia i przyjęcie magazynowe są odtwarzane z jednego zdarzenia.
 
-Produkcja, dostawy międzyfirmowe i zwroty nadal nie aktualizują automatycznie stanów magazynowych; ich integracja pozostaje otwarta.
+Akceptacja zamówienia rezerwuje dostępne ilości w magazynach (FIFO), dostawa zmniejsza stan lokalizacyjny, a anulowanie zwalnia rezerwację. Rezerwacje zamówień klientów i przesunięć wewnętrznych współdzielą limit dostępnego stanu. Jeżeli organizacja nie ma aktywnych magazynów, produkcja zachowuje dotychczasowy globalny stan bez lokalizacji.
+
+Dostawy międzyfirmowe i zwroty nadal nie aktualizują automatycznie stanów magazynowych; ich integracja pozostaje otwarta.
 
 ## Magazyny i przesunięcia wewnętrzne — sandbox
 
