@@ -7,6 +7,7 @@ from tkinter import messagebox, simpledialog, ttk
 
 from .bootstrap import seed_registry_snapshot
 from .companies import CompanySimulator
+from .intercompany import IntercompanySimulator
 from .engine import SimulationEngine, SimulationError
 from .store import IntegrityError, utc_iso
 
@@ -28,6 +29,7 @@ class CompanySimulationWindow:
         else:
             seed_registry_snapshot(self.engine)
         self.company = CompanySimulator(self.engine)
+        self.trade = IntercompanySimulator(self.engine)
 
         self.summary_var = tk.StringVar()
         self.status_var = tk.StringVar(value="SANDBOX — dane lokalne, bez uruchamiania agentów i finansów")
@@ -61,6 +63,7 @@ class CompanySimulationWindow:
         product_tab = ttk.Frame(tabs, padding=8)
         production_tab = ttk.Frame(tabs, padding=8)
         customer_tab = ttk.Frame(tabs, padding=8)
+        trade_tab = ttk.Frame(tabs, padding=8)
         alerts_tab = ttk.Frame(tabs, padding=8)
         tabs.add(company_tab, text="Firmy i zatrudnienie")
         tabs.add(work_tab, text="Zadania firmowe")
@@ -69,6 +72,7 @@ class CompanySimulationWindow:
         tabs.add(product_tab, text="Produkty i usługi")
         tabs.add(production_tab, text="Produkcja")
         tabs.add(customer_tab, text="Zamówienia")
+        tabs.add(trade_tab, text="Handel międzyfirmowy")
         tabs.add(alerts_tab, text="Alerty")
 
         self.company_tree = ttk.Treeview(
@@ -343,6 +347,78 @@ class CompanySimulationWindow:
         self.customer_tree.pack(side="left", fill="both", expand=True)
         customer_scroll.pack(side="right", fill="y")
 
+        trade_toolbar = ttk.Frame(trade_tab)
+        trade_toolbar.pack(fill="x", pady=(0, 6))
+        ttk.Button(trade_toolbar, text="Nowe zamówienie", command=self.create_intercompany_order).pack(side="left", padx=(0, 4))
+        ttk.Button(trade_toolbar, text="Akceptuj", command=self.accept_intercompany_order).pack(side="left", padx=4)
+        ttk.Button(trade_toolbar, text="Odrzuć", command=self.reject_intercompany_order).pack(side="left", padx=4)
+        ttk.Button(trade_toolbar, text="Przygotuj przesyłkę", command=self.create_intercompany_shipment).pack(side="left", padx=4)
+        ttk.Button(trade_toolbar, text="Wyślij", command=self.dispatch_intercompany_shipment).pack(side="left", padx=4)
+        ttk.Button(trade_toolbar, text="Potwierdź odbiór", command=self.deliver_intercompany_shipment).pack(side="left", padx=4)
+        ttk.Button(trade_toolbar, text="Anuluj", command=self.cancel_intercompany_order).pack(side="left", padx=4)
+
+        trade_orders_frame = ttk.LabelFrame(trade_tab, text="Zamówienia między firmami", padding=4)
+        trade_orders_frame.pack(fill="both", expand=True, pady=(0, 6))
+        self.trade_order_tree = ttk.Treeview(
+            trade_orders_frame,
+            columns=("id", "buyer", "supplier", "product", "quantity", "status", "shipment"),
+            show="headings",
+            height=8,
+        )
+        trade_order_columns = {
+            "id": ("Zamówienie", 180), "buyer": ("Kupujący", 110),
+            "supplier": ("Dostawca", 110), "product": ("Produkt", 190),
+            "quantity": ("Ilość", 65), "status": ("Status", 105),
+            "shipment": ("Przesyłka", 180),
+        }
+        for column, (heading, width) in trade_order_columns.items():
+            self.trade_order_tree.heading(column, text=heading)
+            self.trade_order_tree.column(column, width=width, minwidth=55, anchor="w")
+        trade_order_scroll = ttk.Scrollbar(trade_orders_frame, orient="vertical", command=self.trade_order_tree.yview)
+        self.trade_order_tree.configure(yscrollcommand=trade_order_scroll.set)
+        self.trade_order_tree.pack(side="left", fill="both", expand=True)
+        trade_order_scroll.pack(side="right", fill="y")
+
+        trade_bottom = ttk.Frame(trade_tab)
+        trade_bottom.pack(fill="both", expand=True)
+        shipment_frame = ttk.LabelFrame(trade_bottom, text="Przesyłki i transport", padding=4)
+        shipment_frame.pack(side="left", fill="both", expand=True, padx=(0, 4))
+        self.trade_shipment_tree = ttk.Treeview(
+            shipment_frame,
+            columns=("id", "order", "status", "created"),
+            show="headings",
+            height=6,
+        )
+        for column, heading, width in (
+            ("id", "Przesyłka", 180), ("order", "Zamówienie", 180),
+            ("status", "Status", 110), ("created", "Utworzono UTC", 150),
+        ):
+            self.trade_shipment_tree.heading(column, text=heading)
+            self.trade_shipment_tree.column(column, width=width, minwidth=55, anchor="w")
+        shipment_scroll = ttk.Scrollbar(shipment_frame, orient="vertical", command=self.trade_shipment_tree.yview)
+        self.trade_shipment_tree.configure(yscrollcommand=shipment_scroll.set)
+        self.trade_shipment_tree.pack(side="left", fill="both", expand=True)
+        shipment_scroll.pack(side="right", fill="y")
+
+        incoming_frame = ttk.LabelFrame(trade_bottom, text="Przyjęty towar kupujących", padding=4)
+        incoming_frame.pack(side="left", fill="both", expand=True, padx=(4, 0))
+        self.incoming_inventory_tree = ttk.Treeview(
+            incoming_frame,
+            columns=("organization", "product", "product_name", "quantity"),
+            show="headings",
+            height=6,
+        )
+        for column, heading, width in (
+            ("organization", "Kupujący", 110), ("product", "Produkt ID", 170),
+            ("product_name", "Nazwa", 150), ("quantity", "Przyjęto", 75),
+        ):
+            self.incoming_inventory_tree.heading(column, text=heading)
+            self.incoming_inventory_tree.column(column, width=width, minwidth=55, anchor="w")
+        incoming_scroll = ttk.Scrollbar(incoming_frame, orient="vertical", command=self.incoming_inventory_tree.yview)
+        self.incoming_inventory_tree.configure(yscrollcommand=incoming_scroll.set)
+        self.incoming_inventory_tree.pack(side="left", fill="both", expand=True)
+        incoming_scroll.pack(side="right", fill="y")
+
         alert_frame = ttk.LabelFrame(alerts_tab, text="Bieżące alerty operacyjne", padding=4)
         alert_frame.pack(fill="both", expand=True)
         self.alert_tree = ttk.Treeview(
@@ -496,6 +572,37 @@ class CompanySimulationWindow:
                         order["created_at"],
                     ),
                 )
+            for item in self.trade_order_tree.get_children():
+                self.trade_order_tree.delete(item)
+            for order in self.trade.list_orders():
+                self.trade_order_tree.insert(
+                    "", "end", iid=order["order_id"],
+                    values=(
+                        order["order_id"], order["buyer_organization_id"],
+                        order["supplier_organization_id"], order["product_name"],
+                        order["quantity"], order["status"], order.get("shipment_id") or "—",
+                    ),
+                )
+            for item in self.trade_shipment_tree.get_children():
+                self.trade_shipment_tree.delete(item)
+            for shipment in self.trade.list_shipments():
+                self.trade_shipment_tree.insert(
+                    "", "end", iid=shipment["shipment_id"],
+                    values=(
+                        shipment["shipment_id"], shipment["order_id"],
+                        shipment["status"], shipment["created_at"],
+                    ),
+                )
+            for item in self.incoming_inventory_tree.get_children():
+                self.incoming_inventory_tree.delete(item)
+            for record in self.trade.incoming_inventory():
+                self.incoming_inventory_tree.insert(
+                    "", "end", iid=f'{record["organization_id"]}:{record["product_id"]}',
+                    values=(
+                        record["organization_id"], record["product_id"],
+                        record["product_name"], record["quantity_received"],
+                    ),
+                )
             for item in self.alert_tree.get_children():
                 self.alert_tree.delete(item)
             for index, alert in enumerate(report["alerts"]):
@@ -564,6 +671,128 @@ class CompanySimulationWindow:
             )
         except (SimulationError, IntegrityError, OSError, ValueError) as exc:
             messagebox.showerror("Błąd symulatora", str(exc), parent=self.window)
+
+    def _selected_intercompany_order_id(self) -> str | None:
+        selection = self.trade_order_tree.selection()
+        return selection[0] if selection else None
+
+    def _selected_intercompany_shipment_id(self) -> str | None:
+        selection = self.trade_shipment_tree.selection()
+        return selection[0] if selection else None
+
+    def create_intercompany_order(self) -> None:
+        product_id = self._selected_product_id()
+        if not product_id:
+            messagebox.showwarning("Wybór produktu", "Wybierz produkt dostawcy w zakładce Produkty i usługi.", parent=self.window)
+            return
+        product = self.company._get_product(product_id)
+        if product["product_type"] != "PHYSICAL_PRODUCT" or product["status"] != "AVAILABLE":
+            messagebox.showwarning("Produkt niedostępny", "Zamówienie międzyfirmowe wymaga dostępnego produktu fizycznego.", parent=self.window)
+            return
+        organizations = [
+            row["organization_id"] for row in self.company.report()["organizations"]
+            if row["organization_id"] != product["organization_id"]
+            and row["organization_status"].upper() not in {"INACTIVE", "RETIRED"}
+        ]
+        if not organizations:
+            messagebox.showwarning("Brak kupujących", "Nie ma drugiej aktywnej organizacji w sandboxie.", parent=self.window)
+            return
+        buyer_id = simpledialog.askstring(
+            "Zamówienie międzyfirmowe",
+            "ID firmy kupującej:\n" + ", ".join(organizations),
+            parent=self.window,
+        )
+        if not buyer_id:
+            return
+        quantity = simpledialog.askinteger("Zamówienie międzyfirmowe", "Ilość:", minvalue=1, parent=self.window)
+        if quantity is None:
+            return
+        try:
+            order = self.trade.create_order(
+                buyer_id.strip(), product["organization_id"], product_id, quantity,
+            )
+            self.refresh()
+            messagebox.showinfo("Zamówienie utworzone", f"{order['order_id']} — oczekuje na decyzję dostawcy.", parent=self.window)
+        except SimulationError as exc:
+            messagebox.showerror("Nie utworzono zamówienia", str(exc), parent=self.window)
+
+    def accept_intercompany_order(self) -> None:
+        order_id = self._selected_intercompany_order_id()
+        if not order_id:
+            messagebox.showwarning("Wybór zamówienia", "Wybierz zamówienie międzyfirmowe.", parent=self.window)
+            return
+        try:
+            order = self.trade.accept_order(order_id)
+            self.refresh()
+            messagebox.showinfo("Zamówienie zaakceptowane", f"Zarezerwowano {order['quantity']} sztuk.", parent=self.window)
+        except SimulationError as exc:
+            messagebox.showerror("Nie zaakceptowano zamówienia", str(exc), parent=self.window)
+
+    def reject_intercompany_order(self) -> None:
+        order_id = self._selected_intercompany_order_id()
+        if not order_id:
+            messagebox.showwarning("Wybór zamówienia", "Wybierz zamówienie międzyfirmowe.", parent=self.window)
+            return
+        reason = simpledialog.askstring("Odrzucenie zamówienia", "Powód odrzucenia:", parent=self.window)
+        if not reason:
+            return
+        try:
+            self.trade.reject_order(order_id, reason.strip())
+            self.refresh()
+        except SimulationError as exc:
+            messagebox.showerror("Nie odrzucono zamówienia", str(exc), parent=self.window)
+
+    def create_intercompany_shipment(self) -> None:
+        order_id = self._selected_intercompany_order_id()
+        if not order_id:
+            messagebox.showwarning("Wybór zamówienia", "Wybierz zaakceptowane zamówienie.", parent=self.window)
+            return
+        try:
+            shipment = self.trade.create_shipment(order_id)
+            self.refresh()
+            messagebox.showinfo("Przesyłka przygotowana", shipment["shipment_id"], parent=self.window)
+        except SimulationError as exc:
+            messagebox.showerror("Nie utworzono przesyłki", str(exc), parent=self.window)
+
+    def dispatch_intercompany_shipment(self) -> None:
+        shipment_id = self._selected_intercompany_shipment_id()
+        if not shipment_id:
+            messagebox.showwarning("Wybór przesyłki", "Wybierz przesyłkę do wysłania.", parent=self.window)
+            return
+        note = simpledialog.askstring("Wysyłka", "Notatka transportowa (opcjonalnie):", parent=self.window) or ""
+        try:
+            self.trade.dispatch_shipment(shipment_id, note=note)
+            self.refresh()
+        except SimulationError as exc:
+            messagebox.showerror("Nie wysłano przesyłki", str(exc), parent=self.window)
+
+    def deliver_intercompany_shipment(self) -> None:
+        shipment_id = self._selected_intercompany_shipment_id()
+        if not shipment_id:
+            messagebox.showwarning("Wybór przesyłki", "Wybierz przesyłkę do potwierdzenia odbioru.", parent=self.window)
+            return
+        if not messagebox.askyesno("Potwierdzenie odbioru", "Potwierdzić odbiór? Stan dostawcy zostanie pomniejszony, a towar zapisany u kupującego.", parent=self.window):
+            return
+        note = simpledialog.askstring("Odbiór przesyłki", "Notatka odbioru (opcjonalnie):", parent=self.window) or ""
+        try:
+            self.trade.deliver_shipment(shipment_id, note=note)
+            self.refresh()
+        except SimulationError as exc:
+            messagebox.showerror("Nie potwierdzono odbioru", str(exc), parent=self.window)
+
+    def cancel_intercompany_order(self) -> None:
+        order_id = self._selected_intercompany_order_id()
+        if not order_id:
+            messagebox.showwarning("Wybór zamówienia", "Wybierz zamówienie międzyfirmowe.", parent=self.window)
+            return
+        reason = simpledialog.askstring("Anulowanie zamówienia", "Powód anulowania:", parent=self.window)
+        if not reason:
+            return
+        try:
+            self.trade.cancel_order(order_id, reason.strip())
+            self.refresh()
+        except SimulationError as exc:
+            messagebox.showerror("Nie anulowano zamówienia", str(exc), parent=self.window)
 
     def _selected_customer_order_id(self) -> str | None:
         selection = self.customer_tree.selection()
