@@ -4,14 +4,11 @@ import hashlib
 import re
 from typing import Any
 
-from .economy import EconomyError, EconomySimulator, _format_srt
+from .economy import EconomySimulator, _format_srt
 from .engine import SimulationEngine, SimulationError
 
 
 _MONTH = re.compile(r"^\\d{4}-(0[1-9]|1[0-2])$")
-_PAYROLL_STATUSES = {"PAID"}
-
-
 class PayrollSimulator:
     """Owner-approved payroll for active employees in an isolated sandbox.
 
@@ -87,7 +84,8 @@ class PayrollSimulator:
                 effective_month = payload.get("effective_month")
                 amount = payload.get("monthly_salary_minor")
                 if (
-                    not isinstance(organization_id, str)
+                    payload.get("approved_by") != "OWNER"
+                    or not isinstance(organization_id, str)
                     or not organization_id
                     or not isinstance(employee_id, str)
                     or not employee_id
@@ -117,7 +115,8 @@ class PayrollSimulator:
                 payments = payload.get("payments")
                 total = payload.get("total_paid_minor")
                 if (
-                    not isinstance(organization_id, str)
+                    payload.get("approved_by") != "OWNER"
+                    or not isinstance(organization_id, str)
                     or not organization_id
                     or not isinstance(period, str)
                     or not _MONTH.fullmatch(period)
