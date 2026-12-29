@@ -1767,6 +1767,67 @@ class EconomySimulatorTests(unittest.TestCase):
 
 
 
+
+    def _prepare_bank_deposit_account(self, bank_cash_minor=3000, customer_cash_minor=1000):
+        self._seed_test_capital(10000)
+        self.economy.open_account(
+            "DEPOSIT-BANK-CASH",
+            "BANK",
+            "DEPOSIT-BANK-001",
+            "OWNER",
+        )
+        self.economy.open_account(
+            "DEPOSIT-BANK-LIABILITY",
+            "BANK",
+            "DEPOSIT-BANK-001",
+            "OWNER",
+            account_type="LIABILITY",
+        )
+        self.economy.open_account(
+            "DEPOSIT-CUSTOMER-CASH",
+            "AGENT",
+            "DEPOSIT-CUSTOMER-001",
+            "OWNER",
+        )
+        self.economy.open_account(
+            "DEPOSIT-CUSTOMER-CLAIM",
+            "AGENT",
+            "DEPOSIT-CUSTOMER-001",
+            "OWNER",
+        )
+        if bank_cash_minor:
+            self.economy.transfer(
+                "RESERVE-001",
+                "DEPOSIT-BANK-CASH",
+                bank_cash_minor,
+                "OWNER",
+                "OP-FUND-DEPOSIT-BANK-001",
+                "TEST-FUND-DEPOSIT-BANK",
+                owner_secret=self.owner_secret,
+            )
+        if customer_cash_minor:
+            self.economy.transfer(
+                "RESERVE-001",
+                "DEPOSIT-CUSTOMER-CASH",
+                customer_cash_minor,
+                "OWNER",
+                "OP-FUND-DEPOSIT-CUSTOMER-001",
+                "TEST-FUND-DEPOSIT-CUSTOMER",
+                owner_secret=self.owner_secret,
+            )
+        return self.economy.create_bank_deposit_account(
+            "DEPOSIT-ACCOUNT-001",
+            "DEPOSIT-BANK-001",
+            "DEPOSIT-BANK-CASH",
+            "DEPOSIT-BANK-LIABILITY",
+            "AGENT",
+            "DEPOSIT-CUSTOMER-001",
+            "DEPOSIT-CUSTOMER-CASH",
+            "DEPOSIT-CUSTOMER-CLAIM",
+            "DEPOSIT-OWNER-APPROVAL-001",
+            self.owner_secret,
+        )
+
     def _prepare_bank_loan(self, bank_cash_minor=5000, principal_minor=2000):
         self._seed_test_capital(10000)
         self.economy.open_account("BANK-CASH", "BANK", "BANK-001", "OWNER")
@@ -2406,6 +2467,189 @@ class EconomySimulatorTests(unittest.TestCase):
                 "invalid-bank-owner-secret-value",
             )
         self.assertEqual(self.economy.report()["bank_loans"][0]["status"], "APPROVED")
+
+
+    def test_bank_deposit_and_withdrawal_post_four_balanced_entries_and_replay(self):
+        opened = self._prepare_bank_deposit_account(
+            bank_cash_minor=3000,
+            customer_cash_minor=1000,
+        )
+        self.assertTrue(opened["created"])
+        self.assertEqual(opened["balance_minor"], 0)
+
+        deposited = self.economy.deposit_to_bank(
+            "DEPOSIT-ACCOUNT-001",
+            400,
+            "DEPOSIT-PAYMENT-001",
+            self.owner_secret,
+        )
+        self.assertTrue(deposited["paid"])
+        self.assertEqual(deposited["action"], "DEPOSIT")
+        self.assertEqual(deposited["balance_minor"], 400)
+        report = self.economy.report()
+        balances = {
+            item["account_id"]: item["balance_minor"] for item in report["accounts"]
+        }
+        self.assertEqual(balances["DEPOSIT-BANK-CASH"], 3400)
+        self.assertEqual(balances["DEPOSIT-BANK-LIABILITY"], 400)
+        self.assertEqual(balances["DEPOSIT-CUSTOMER-CASH"], 600)
+        self.assertEqual(balances["DEPOSIT-CUSTOMER-CLAIM"], 400)
+        self.assertEqual(report["bank_deposit_balance_total_minor"], 400)
+        self.assertEqual(report["transactions"][-1]["transaction_type"], "BANK_DEPOSIT")
+
+        repeated_deposit = self.economy.deposit_to_bank(
+            "DEPOSIT-ACCOUNT-001",
+            400,
+            "DEPOSIT-PAYMENT-001",
+            self.owner_secret,
+        )
+        self.assertTrue(repeated_deposit["idempotent_replay"])
+        self.assertEqual(
+            self.economy.report()["bank_deposit_balance_total_minor"],
+            400,
+        )
+
+        withdrawn = self.economy.withdraw_from_bank(
+            "DEPOSIT-ACCOUNT-001",
+            150,
+            "WITHDRAWAL-PAYMENT-001",
+            self.owner_secret,
+        )
+        self.assertTrue(withdrawn["paid"])
+        self.assertEqual(withdrawn["action"], "WITHDRAWAL")
+        self.assertEqual(withdrawn["balance_minor"], 250)
+        report_after = self.economy.report()
+        balances_after = {
+            item["account_id"]: item["balance_minor"]
+            for item in report_after["accounts"]
+        }
+        self.assertEqual(balances_after["DEPOSIT-BANK-CASH"], 3250)
+        self.assertEqual(balances_after["DEPOSIT-BANK-LIABILITY"], 250)
+        self.assertEqual(balances_after["DEPOSIT-CUSTOMER-CASH"], 750)
+        self.assertEqual(balances_after["DEPOSIT-CUSTOMER-CLAIM"], 250)
+        self.assertEqual(report_after["bank_deposit_balance_total_minor"], 250)
+        self.assertEqual(report_after["transactions"][-1]["transaction_type"], "BANK_WITHDRAWAL")
+
+        repeated_withdrawal = self.economy.withdraw_from_bank(
+            "DEPOSIT-ACCOUNT-001",
+            150,
+            "WITHDRAWAL-PAYMENT-001",
+            self.owner_secret,
+        )
+        self.assertTrue(repeated_withdrawal["idempotent_replay"])
+        self.assertEqual(
+            {
+                item["account_id"]: item["balance_minor"]
+                for item in self.economy.report()["accounts"]
+            },
+            balances_after,
+        )
+
+        replayed = SimulationEngine(self.root, self.database, sandbox=True)
+        replay_economy = EconomySimulator(replayed)
+        replay_report = replay_economy.report()
+        self.assertEqual(replay_report["bank_deposit_accounts"][0]["balance_minor"], 250)
+        self.assertEqual(replay_report["bank_deposit_balance_total_minor"], 250)
+        self.assertEqual(
+            {
+                item["account_id"]: item["balance_minor"]
+                for item in replay_report["accounts"]
+            },
+            balances_after,
+        )
+        self.assertTrue(replayed.audit()["ok"])
+
+    def test_bank_deposit_withdrawal_cannot_overdraw_customer_or_bank(self):
+        self._prepare_bank_deposit_account(
+            bank_cash_minor=100,
+            customer_cash_minor=300,
+        )
+        self.economy.deposit_to_bank(
+            "DEPOSIT-ACCOUNT-001",
+            200,
+            "DEPOSIT-OVERDRAW-001",
+            self.owner_secret,
+        )
+        before_sequence = self.engine.state["sequence"]
+        with self.assertRaisesRegex(EconomyError, "exceeds the customer's deposit balance"):
+            self.economy.withdraw_from_bank(
+                "DEPOSIT-ACCOUNT-001",
+                201,
+                "WITHDRAW-OVER-CUSTOMER-001",
+                self.owner_secret,
+            )
+        self.assertEqual(self.engine.state["sequence"], before_sequence)
+
+        with self.assertRaisesRegex(EconomyError, "does not have enough SRT cash"):
+            self.economy.withdraw_from_bank(
+                "DEPOSIT-ACCOUNT-001",
+                150,
+                "WITHDRAW-OVER-BANK-CASH-001",
+                self.owner_secret,
+            )
+        self.assertEqual(self.engine.state["sequence"], before_sequence)
+        report = self.economy.report()
+        self.assertEqual(report["bank_deposit_balance_total_minor"], 200)
+        self.assertEqual(report["transactions"][-1]["transaction_type"], "BANK_DEPOSIT")
+
+    def test_bank_deposit_insufficient_customer_cash_does_not_change_ledger(self):
+        self._prepare_bank_deposit_account(
+            bank_cash_minor=1000,
+            customer_cash_minor=100,
+        )
+        before_sequence = self.engine.state["sequence"]
+        with self.assertRaisesRegex(EconomyError, "Customer does not have enough SRT cash"):
+            self.economy.deposit_to_bank(
+                "DEPOSIT-ACCOUNT-001",
+                101,
+                "DEPOSIT-OVER-CASH-001",
+                self.owner_secret,
+            )
+        self.assertEqual(self.engine.state["sequence"], before_sequence)
+        report = self.economy.report()
+        self.assertEqual(report["bank_deposit_balance_total_minor"], 0)
+        self.assertEqual(
+            next(
+                item for item in report["accounts"]
+                if item["account_id"] == "DEPOSIT-CUSTOMER-CASH"
+            )["balance_minor"],
+            100,
+        )
+
+    def test_bank_deposit_asset_and_liability_cannot_be_changed_by_generic_transfer(self):
+        self._prepare_bank_deposit_account()
+        with self.assertRaisesRegex(EconomyError, "only through bank deposit/withdrawal"):
+            self.economy.transfer(
+                "DEPOSIT-CUSTOMER-CLAIM",
+                "RESERVE-001",
+                1,
+                "OWNER",
+                "OP-BYPASS-DEPOSIT-CLAIM-001",
+                "TRY-TO-BYPASS-DEPOSIT-WITHDRAWAL",
+                owner_secret=self.owner_secret,
+            )
+        with self.assertRaisesRegex(EconomyError, "only through bank deposit/withdrawal"):
+            self.economy.transfer(
+                "RESERVE-001",
+                "DEPOSIT-BANK-LIABILITY",
+                1,
+                "OWNER",
+                "OP-BYPASS-BANK-DEPOSIT-LIABILITY-001",
+                "TRY-TO-CREATE-DEPOSIT-LIABILITY-MANUALLY",
+                owner_secret=self.owner_secret,
+            )
+        self.assertEqual(self.economy.report()["bank_deposit_balance_total_minor"], 0)
+
+    def test_bank_deposit_requires_owner_authentication_for_account_opening_and_withdrawal(self):
+        self._prepare_bank_deposit_account()
+        with self.assertRaisesRegex(EconomyError, "Owner authorization failed"):
+            self.economy.withdraw_from_bank(
+                "DEPOSIT-ACCOUNT-001",
+                1,
+                "UNAUTHORIZED-WITHDRAWAL-001",
+                "incorrect-bank-deposit-owner-secret",
+            )
+        self.assertEqual(self.economy.report()["bank_deposit_balance_total_minor"], 0)
 
 if __name__ == "__main__":
     unittest.main()
