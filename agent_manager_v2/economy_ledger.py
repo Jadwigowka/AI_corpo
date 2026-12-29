@@ -474,12 +474,16 @@ def validate_economy_ledger(files: Mapping[str, str]) -> LedgerReport:
                     raise LedgerValidationError(
                         f"{transaction_id}: interest repayment entries do not match the bank and borrower interest accounts."
                     )
+            if bank_cash_debits[0].amount_minor != borrower_cash_credits[0].amount_minor:
+                raise LedgerValidationError(
+                    f"{transaction_id}: loan repayment cash debit and credit amounts must match."
+                )
             if (
-                bank_cash_debits[0].amount_minor != borrower_cash_credits[0].amount_minor
-                or bank_cash_debits[0].account_id == bank_loan_credits[0].account_id if bank_loan_credits else False
+                bank_loan_credits
+                and bank_cash_debits[0].account_id == bank_loan_credits[0].account_id
             ):
                 raise LedgerValidationError(
-                    f"{transaction_id}: loan repayment cash entries do not balance or reuse the wrong account."
+                    f"{transaction_id}: bank cash and loan portfolio accounts must be different."
                 )
 
         if transaction.transaction_type == "PUBLIC_EXPENDITURE":
