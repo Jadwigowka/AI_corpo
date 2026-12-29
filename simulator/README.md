@@ -698,7 +698,7 @@ python -m simulator --sandbox-economy-pay-public-expenditure PUB-EXP-001 ACCEPTA
 
 Nowy kontrakt wymaga aktywnego aktu `PUBLIC_FINANCE`; po uchyleniu podstawy prawnej kolejne kontrakty są blokowane, ale zatwierdzone wcześniej zobowiązania pozostają należne. Kontrakt rezerwuje środki, ale ich nie wypłaca. Wypłata wymaga lokalnego sekretu właściciela i referencji odbioru. Anulowanie przed wypłatą zwalnia rezerwację przez `--sandbox-economy-cancel-public-expenditure CONTRACT_ID REASON`. Wydatki używają transakcji `PUBLIC_EXPENDITURE`; beneficjentem może być aktywna organizacja lub agent, a źródłem wyłącznie aktywny rachunek SRT `GOVERNMENT`.
 
-Raport budżetu państwa można odczytać poleceniem `python -m simulator --sandbox-public-budget-report`. Oprócz podatków od sprzedaży pokazuje on potrącenia payroll przypisane do konkretnych rachunków rządowych. Wpływy są rekoncyliowane z podpisanymi transakcjami SRT i wpisami księgi, więc uwzględniają również potrącenia z częściowo wykonanego batcha, zanim zostanie on dokończony.
+Raport budżetu państwa można odczytać poleceniem `python -m simulator --sandbox-public-budget-report`. Oprócz podatków od sprzedaży pokazuje on potrącenia payroll przypisane do konkretnych rachunków rządowych. Wpływy są rekoncyliowane z podpisanymi transakcjami SRT i wpisami księgi, więc uwzględniają również potrącenia z częściowo wykonanego batcha, zanim zostanie on dokończony. Raport rozróżnia wpływy brutto, pełne odwrócenia transakcji i wpływy netto; odwrócone potrącenie nie pozostaje wykazywane jako pobrany podatek.
 
 Wszystkie operacje pozostają wyłącznie w `sandbox.sqlite3`; nie tworzą urzędników, nie uruchamiają administracji i nie zmieniają oficjalnego budżetu ani świata.
 
