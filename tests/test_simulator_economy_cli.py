@@ -749,5 +749,16 @@ class EconomyCliTests(unittest.TestCase):
         self.assertEqual(final_report["public_expenditure_committed_minor"], 0)
         self.assertFalse(final_report["official_world_modified"])
 
+        code, budget_output = self.run_cli("--sandbox-public-budget-report")
+        self.assertEqual(code, 0, budget_output)
+        public_budget = json.loads(budget_output)
+        self.assertEqual(public_budget["government_budget_account_count"], 1)
+        ministry = public_budget["government_budget_accounts"][0]
+        self.assertEqual(ministry["account_id"], "MINISTRY-BUDGET")
+        self.assertEqual(ministry["balance_minor"], 1500)
+        self.assertEqual(ministry["available_minor"], 1500)
+        self.assertEqual(ministry["public_expenditure_paid_minor"], 2500)
+        self.assertFalse(public_budget["official_world_modified"])
+
 if __name__ == "__main__":
     unittest.main()
