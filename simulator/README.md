@@ -481,26 +481,20 @@ W GUI zakładka **Zadania firmowe** zawiera przyciski **Profil kompetencji**, **
 
 ## Ekonomia SRT — działający zakres sandboxa
 
-Księga gospodarcza działa obecnie w izolowanym sandboxie. `simulator/economy.py` obsługuje otwieranie rachunków aktywów SRT i przelewy między rachunkami. Każdy nowy rachunek ma saldo zero. Nie ma jeszcze zasilania rachunków, emisji SRT, podatków, kredytów ani wypłat wynagrodzeń.
+Księga gospodarcza działa w izolowanym sandboxie. Obsługuje rachunki aktywów, transfery, propozycje i wykonanie emisji wymagające lokalnego uwierzytelnienia właściciela, a także kontrakty nagród i wypłaty za zaakceptowane zadania. Każdy rachunek startuje z saldem zero. Wypłata nagrody wymaga finansowanego budżetu i kontraktu zatwierdzonego przed rozpoczęciem pracy.
 
-Polecenia:
+Podstawowe komendy:
 
 ```bash
+python -m simulator --sandbox-configure-owner-auth
 python -m simulator --sandbox-economy-report
 python -m simulator --sandbox-economy-open-account AGENT-001-SRT AGENT AGENT-001 OWNER
 python -m simulator --sandbox-economy-transfer SOURCE-001 DEST-001 2500 OWNER OP-TRANSFER-001 --economy-reference APPROVAL-001
 ```
 
-Kwoty są podawane w jednostkach minor (100 jednostek minor = 1 SRT). Przelew może wykonać właściciel rachunku źródłowego albo operator sandboxa. Identyfikator operacji jest idempotentny. Zapis jest pojedynczym zdarzeniem SQLite w łańcuchu hashy. Operacje te nie modyfikują oficjalnej konfiguracji świata ani bazy `world.sqlite3`.
+Kwoty podaje się w jednostkach minor (100 jednostek minor = 1 SRT). Wszystkie operacje są wyłącznie sandboxowe i nie modyfikują WORLD_CONFIG.json ani world.sqlite3.
+
 ### Emisja SRT w sandboxie
-
-Najpierw skonfiguruj lokalny sekret operatora:
-
-```bash
-python -m simulator --sandbox-configure-owner-auth
-```
-
-Następnie:
 
 ```bash
 python -m simulator --sandbox-economy-open-account PUBLIC-TREASURY GOVERNMENT TREASURY OWNER
@@ -510,4 +504,21 @@ python -m simulator --sandbox-economy-approve-issuance REQ-001 'APPROVE SRT ISSU
 python -m simulator --sandbox-economy-execute-issuance REQ-001 'EXECUTE APPROVED SRT ISSUANCE REQ-001'
 ```
 
-Polecenia zatwierdzenia, inicjalizacji rachunku obiegu i wykonania pytają interaktywnie o sekret właściciela. Wniosek i zatwierdzenie nie zmieniają salda; środki pojawiają się dopiero po osobnym wykonaniu. Sekret jest hashowany lokalnie w ignorowanym przez Git katalogu `agent_manager_data/security/`. Oficjalny świat pozostaje wyłączony.
+Wniosek i zatwierdzenie nie zmieniają salda. Emisja następuje dopiero po osobnym wykonaniu. Polecenia zatwierdzenia, inicjalizacji rachunku obiegu i wykonania pytają interaktywnie o sekret właściciela.
+
+### Wynagrodzenia za rozwój
+
+Kontrakt nagrody musi zostać zatwierdzony po przypisaniu agenta, ale przed rozpoczęciem pracy. Kwota jest rezerwowana z konkretnego rachunku budżetu. Agent nie może zmienić przypisania po zatwierdzeniu kontraktu. Akceptacja zadania przez właściciela z lokalnym sekretem automatycznie wywołuje jednorazową wypłatę DEVELOPMENT_REWARD.
+
+```bash
+python -m simulator --sandbox-economy-create-reward-contract WORK_ITEM_ID AGENT_ID AGENT_ACCOUNT_ID BUDGET_ACCOUNT_ID AMOUNT_MINOR 'Acceptance criteria' APPROVAL_REFERENCE
+python -m simulator --sandbox-start-work-item WORK_ITEM_ID
+python -m simulator --sandbox-complete-work-item WORK_ITEM_ID AGENT_ID
+python -m simulator --sandbox-review-work-item WORK_ITEM_ID ACCEPTED
+python -m simulator --sandbox-economy-pay-development-reward WORK_ITEM_ID
+python -m simulator --sandbox-economy-cancel-reward-contract WORK_ITEM_ID 'Reason for cancellation'
+```
+
+Jeżeli budżet jest za mały, nagroda pozostaje ACCEPTED_AWAITING_FUNDS; po uzupełnieniu budżetu można ją ponowić. Kontrakt można anulować tylko przed akceptacją, co zwalnia rezerwację. Po akceptacji nagroda jest należna.
+
+Dziennik zdarzeń sandboxa jest źródłem prawdy. CSV w economy/ledger/ pozostają schematami referencyjnymi. Oficjalny świat pozostaje wyłączony; system nie wykonuje oficjalnych płatności, emisji ani uruchamiania agentów.
