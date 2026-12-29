@@ -1554,5 +1554,42 @@ class EconomySimulatorTests(unittest.TestCase):
         self.assertEqual(replay_economy.report()["market_sales_count"], 0)
         self.assertTrue(replayed.audit()["ok"])
 
+
+    def test_external_carrier_arrival_with_insufficient_funds_is_atomic(self):
+        trade, company, transport, order, trade_shipment, freight = (
+            self._prepare_carrier_intercompany_order(100)
+        )
+        transport.dispatch_shipment(freight["shipment_id"])
+        self.engine.advance_time(hours=2)
+        before_sequence = self.engine.state["sequence"]
+        before_balances = {
+            item["account_id"]: item["balance_minor"]
+            for item in self.economy.report()["accounts"]
+        }
+
+        with self.assertRaisesRegex(SimulationError, "Customer lacks available SRT funds"):
+            transport.arrive_shipment(
+                freight["shipment_id"],
+                owner_secret=self.owner_secret,
+            )
+
+        self.assertEqual(self.engine.state["sequence"], before_sequence)
+        self.assertEqual(
+            transport._shipment(freight["shipment_id"])["status"],
+            "IN_TRANSIT",
+        )
+        self.assertEqual(
+            trade._get_order(order["order_id"])["status"],
+            "ACCEPTED",
+        )
+        after_report = self.economy.report()
+        after_balances = {
+            item["account_id"]: item["balance_minor"]
+            for item in after_report["accounts"]
+        }
+        self.assertEqual(after_balances, before_balances)
+        self.assertEqual(after_report["market_sales_count"], 0)
+        self.assertTrue(self.engine.audit()["ok"])
+
 if __name__ == "__main__":
     unittest.main()
