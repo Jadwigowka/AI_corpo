@@ -51,7 +51,11 @@ class WorldReportSimulatorTests(unittest.TestCase):
         self.assertEqual(report["summary"]["payroll_withheld_minor"], 0)
         self.assertEqual(report["summary"]["public_budget_accounts"], 0)
         self.assertEqual(report["summary"]["public_budget_available_minor"], 0)
+        self.assertEqual(report["summary"]["public_budget_payroll_withholding_gross_minor"], 0)
+        self.assertEqual(report["summary"]["public_budget_payroll_withholding_reversed_minor"], 0)
         self.assertEqual(report["summary"]["public_budget_payroll_withholding_collected_minor"], 0)
+        self.assertEqual(report["domains"]["public_budget"]["totals"]["payroll_withholding_gross_minor"], 0)
+        self.assertEqual(report["domains"]["public_budget"]["totals"]["payroll_withholding_reversed_minor"], 0)
         self.assertEqual(
             report["domains"]["public_budget"]["totals"]["payroll_withholding_collected_minor"],
             0,
