@@ -3819,6 +3819,8 @@ class CompanySimulator:
         created_by: str = "SYSTEM",
         project_id: str | None = None,
         milestone_id: str | None = None,
+        work_item_id: str | None = None,
+        source_reference: dict[str, str] | None = None,
     ) -> dict[str, Any]:
         self._organization(organization_id)
         if not isinstance(title, str) or not 4 <= len(title.strip()) <= 120:
@@ -3832,6 +3834,46 @@ class CompanySimulator:
             raise SimulationError(f"Unsupported priority: {priority}")
         if not isinstance(created_by, str) or not created_by.strip():
             raise SimulationError("created_by must be a non-empty actor ID.")
+        if work_item_id is not None and (
+            not isinstance(work_item_id, str)
+            or not 8 <= len(work_item_id) <= 128
+            or not work_item_id[0].isalnum()
+            or any(not (char.isalnum() or char in "-_.:") for char in work_item_id)
+        ):
+            raise SimulationError("work_item_id must contain 8–128 safe characters.")
+        reference = None
+        if source_reference is not None:
+            if not isinstance(source_reference, dict) or set(source_reference) != {
+                "source_type", "source_id", "source_event_id", "legal_basis_id"
+            }:
+                raise SimulationError("source_reference must contain the canonical source fields.")
+            if source_reference.get("source_type") != "GOVERNMENT_DIRECTIVE":
+                raise SimulationError("Unsupported external work-item source type.")
+            if created_by.strip() != "OWNER":
+                raise SimulationError("Government-linked work items must be created by OWNER.")
+            if any(
+                not isinstance(value, str) or not value.strip() or len(value) > 128
+                for value in source_reference.values()
+            ):
+                raise SimulationError("External work-item source fields must be non-empty text of at most 128 characters.")
+            reference = dict(source_reference)
+
+        existing_state = self._project_work_state()["work_items"]
+        if work_item_id is not None and work_item_id in existing_state:
+            existing = existing_state[work_item_id]
+            if (
+                existing.get("organization_id") == organization_id
+                and existing.get("source_reference") == reference
+                and existing.get("title") == title.strip()
+                and existing.get("department") == department.strip()
+            ):
+                return deepcopy(existing)
+            raise SimulationError(f"Work-item ID already exists: {work_item_id}")
+        if reference is not None and any(
+            item.get("source_reference") == reference
+            for item in existing_state.values()
+        ):
+            raise SimulationError("This external source already has a linked work item.")
 
         due = None
         if due_at is not None:
@@ -3857,7 +3899,7 @@ class CompanySimulator:
                 raise SimulationError("Cannot create work for a completed or cancelled milestone.")
 
         now = utc_iso(self.engine.simulation_time)
-        work_item_id = f"work-{uuid.uuid4().hex[:16]}"
+        work_item_id = work_item_id or f"work-{uuid.uuid4().hex[:16]}"
         item = {
             "work_item_id": work_item_id,
             "organization_id": organization_id,
@@ -3876,6 +3918,8 @@ class CompanySimulator:
             "updated_at": now,
             "history": [{"status": "OPEN", "at": now, "actor_id": created_by.strip()}],
         }
+        if reference is not None:
+            item["source_reference"] = reference
         self.engine.record_domain_event("company.work_item_created", {"work_item": item})
         return deepcopy(self._get_work_item(work_item_id))
 
