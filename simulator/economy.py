@@ -185,6 +185,13 @@ class EconomySimulator:
                         contract["status"] = "SUBMITTED_FOR_ACCEPTANCE"
             elif event_type == "company.work_item_reviewed":
                 work_item_id = payload.get("work_item_id")
+                contract = reward_contracts.get(work_item_id)
+                if (
+                    payload.get("decision") == "ACCEPTED"
+                    and contract is not None
+                    and contract["status"] != "CANCELLED"
+                ):
+                    self._verify_owner_payload_signature(event_type, payload)
                 item = work_items.get(work_item_id)
                 if item is not None:
                     item["status"] = payload.get("decision")
@@ -208,6 +215,7 @@ class EconomySimulator:
                     raise EconomyError("Stored account event has an invalid payload.")
                 accounts.append({field: str(account.get(field, "")) for field in ACCOUNT_FIELDS})
             elif event_type == "economy.transaction_posted":
+                self._verify_owner_payload_signature(event_type, payload)
                 transaction = payload.get("transaction")
                 posted_entries = payload.get("entries")
                 if not isinstance(transaction, dict) or not isinstance(posted_entries, list):
@@ -250,6 +258,7 @@ class EconomySimulator:
                 issuance_requests[request_id] = normalized
 
             elif event_type == "economy.development_reward_contract_approved":
+                self._verify_owner_payload_signature(event_type, payload)
                 contract = payload.get("contract")
                 if not isinstance(contract, dict):
                     raise EconomyError("Stored development reward contract is invalid.")
@@ -302,6 +311,7 @@ class EconomySimulator:
                 contract["status"] = "ACCEPTED_AWAITING_FUNDS"
 
             elif event_type == "economy.development_reward_contract_cancelled":
+                self._verify_owner_payload_signature(event_type, payload)
                 work_item_id = _require_identifier(payload.get("work_item_id"), "work_item_id")
                 contract = reward_contracts.get(work_item_id)
                 if contract is None or work_item_id in reward_paid:
@@ -322,6 +332,7 @@ class EconomySimulator:
                 reward_waiting.discard(work_item_id)
 
             elif event_type == "economy.development_reward_paid":
+                self._verify_owner_payload_signature(event_type, payload)
                 work_item_id = _require_identifier(payload.get("work_item_id"), "work_item_id")
                 contract = reward_contracts.get(work_item_id)
                 accepted_event = accepted_work_events.get(work_item_id)
@@ -383,6 +394,7 @@ class EconomySimulator:
                 contract["paid_at"] = event["occurred_at"]
 
             elif event_type == "economy.issuance_approved":
+                self._verify_owner_payload_signature(event_type, payload)
                 approval = payload.get("approval")
                 if not isinstance(approval, dict):
                     raise EconomyError("Stored issuance approval has an invalid payload.")
@@ -419,6 +431,7 @@ class EconomySimulator:
                 request["status"] = "APPROVED"
 
             elif event_type == "economy.issuance_executed":
+                self._verify_owner_payload_signature(event_type, payload)
                 request_id = _require_identifier(payload.get("request_id"), "request_id")
                 request = issuance_requests.get(request_id)
                 approval = issuance_approvals.get(request_id)
@@ -583,13 +596,12 @@ class EconomySimulator:
             "credential_is_git_ignored": True,
         }
 
-    def _verify_owner_secret(self, secret: str) -> None:
-        if not isinstance(secret, str) or not secret:
-            raise EconomyError("Owner authorization secret is required for this operation.")
+    def _read_owner_credential(self) -> dict[str, Any]:
         try:
             payload = json.loads(self.owner_auth_path.read_text(encoding="utf-8"))
             if (
-                payload.get("version") != 1
+                not isinstance(payload, dict)
+                or payload.get("version") != 1
                 or payload.get("algorithm") != "scrypt"
                 or payload.get("n") != 2**14
                 or payload.get("r") != 8
@@ -597,21 +609,82 @@ class EconomySimulator:
             ):
                 raise ValueError("Unsupported owner-auth configuration.")
             salt = bytes.fromhex(payload["salt"])
-            expected = bytes.fromhex(payload["digest"])
-            actual = hashlib.scrypt(
-                secret.encode("utf-8"),
-                salt=salt,
-                n=payload["n"],
-                r=payload["r"],
-                p=payload["p"],
-                dklen=32,
-            )
+            digest = bytes.fromhex(payload["digest"])
+            if len(salt) != 16 or len(digest) != 32:
+                raise ValueError("Invalid owner-auth credential lengths.")
+            return payload
         except (OSError, ValueError, KeyError, TypeError, json.JSONDecodeError) as exc:
             raise EconomyError(
                 "Owner authorization is not configured or its local credential file is invalid."
             ) from exc
+
+    def _verify_owner_secret(self, secret: str) -> None:
+        if not isinstance(secret, str) or not secret:
+            raise EconomyError("Owner authorization secret is required for this operation.")
+        payload = self._read_owner_credential()
+        salt = bytes.fromhex(payload["salt"])
+        expected = bytes.fromhex(payload["digest"])
+        actual = hashlib.scrypt(
+            secret.encode("utf-8"),
+            salt=salt,
+            n=payload["n"],
+            r=payload["r"],
+            p=payload["p"],
+            dklen=32,
+        )
         if not hmac.compare_digest(actual, expected):
             raise EconomyError("Owner authorization failed.")
+
+    @staticmethod
+    def _owner_signature_message(event_type: str, payload: dict[str, Any]) -> bytes:
+        if not isinstance(event_type, str) or not isinstance(payload, dict):
+            raise EconomyError("Owner signature requires an event type and payload object.")
+        unsigned_payload = {
+            key: value for key, value in payload.items()
+            if key != "owner_signature"
+        }
+        try:
+            envelope = json.dumps(
+                {"event_type": event_type, "payload": unsigned_payload},
+                ensure_ascii=False,
+                sort_keys=True,
+                separators=(",", ":"),
+                allow_nan=False,
+            )
+        except (TypeError, ValueError) as exc:
+            raise EconomyError("Owner-signed event payload must be canonical JSON.") from exc
+        return envelope.encode("utf-8")
+
+    def _sign_owner_payload(
+        self,
+        event_type: str,
+        payload: dict[str, Any],
+        owner_secret: str,
+    ) -> str:
+        self._verify_owner_secret(owner_secret)
+        credential = self._read_owner_credential()
+        key = bytes.fromhex(credential["digest"])
+        message = self._owner_signature_message(event_type, payload)
+        return hmac.new(key, message, hashlib.sha256).hexdigest()
+
+    def _verify_owner_payload_signature(
+        self,
+        event_type: str,
+        payload: dict[str, Any],
+    ) -> None:
+        signature = payload.get("owner_signature") if isinstance(payload, dict) else None
+        if not isinstance(signature, str) or len(signature) != 64:
+            raise EconomyError(
+                f"{event_type}: missing or invalid local owner HMAC signature."
+            )
+        credential = self._read_owner_credential()
+        key = bytes.fromhex(credential["digest"])
+        message = self._owner_signature_message(event_type, payload)
+        expected = hmac.new(key, message, hashlib.sha256).hexdigest()
+        if not hmac.compare_digest(signature, expected):
+            raise EconomyError(
+                f"{event_type}: local owner HMAC signature verification failed."
+            )
 
     def report(self) -> dict[str, Any]:
         accounts, transactions, entries, ledger = self._load_snapshot()
@@ -862,9 +935,15 @@ class EconomySimulator:
         except LedgerValidationError as exc:
             raise EconomyError(str(exc)) from exc
 
+        posting_payload = {"transaction": transaction, "entries": posted_entries}
+        posting_payload["owner_signature"] = self._sign_owner_payload(
+            "economy.transaction_posted",
+            posting_payload,
+            owner_secret or "",
+        )
         self.engine.record_domain_event(
             "economy.transaction_posted",
-            {"transaction": transaction, "entries": posted_entries},
+            posting_payload,
         )
         return {
             "created": True,
@@ -995,9 +1074,15 @@ class EconomySimulator:
             "approval_reference": approval_reference,
             "owner_confirmation": expected,
         }
+        approval_payload = {"approval": approval}
+        approval_payload["owner_signature"] = self._sign_owner_payload(
+            "economy.issuance_approved",
+            approval_payload,
+            owner_secret,
+        )
         event = self.engine.record_domain_event(
             "economy.issuance_approved",
-            {"approval": approval},
+            approval_payload,
         )
         return {
             "approved": True,
@@ -1091,14 +1176,20 @@ class EconomySimulator:
         except LedgerValidationError as exc:
             raise EconomyError(str(exc)) from exc
 
+        execution_payload = {
+            "request_id": request_id,
+            "approval_event_id": approval["event_id"],
+            "transaction": transaction,
+            "entries": posted_entries,
+        }
+        execution_payload["owner_signature"] = self._sign_owner_payload(
+            "economy.issuance_executed",
+            execution_payload,
+            owner_secret,
+        )
         event = self.engine.record_domain_event(
             "economy.issuance_executed",
-            {
-                "request_id": request_id,
-                "approval_event_id": approval["event_id"],
-                "transaction": transaction,
-                "entries": posted_entries,
-            },
+            execution_payload,
         )
         return {
             "executed": True,
@@ -1206,9 +1297,15 @@ class EconomySimulator:
             "approval_reference": approval_reference,
             "approved_by": "OWNER",
         }
+        contract_payload = {"contract": contract}
+        contract_payload["owner_signature"] = self._sign_owner_payload(
+            "economy.development_reward_contract_approved",
+            contract_payload,
+            owner_secret,
+        )
         event = self.engine.record_domain_event(
             "economy.development_reward_contract_approved",
-            {"contract": contract},
+            contract_payload,
         )
         return {
             "created": True,
@@ -1345,17 +1442,23 @@ class EconomySimulator:
         except LedgerValidationError as exc:
             raise EconomyError(str(exc)) from exc
 
+        payout_payload = {
+            "work_item_id": work_item_id,
+            "contract_id": contract["contract_id"],
+            "contract_event_id": contract["event_id"],
+            "acceptance_event_id": acceptance_event["event_id"],
+            "paid_by": "OWNER",
+            "transaction": transaction,
+            "entries": posted_entries,
+        }
+        payout_payload["owner_signature"] = self._sign_owner_payload(
+            "economy.development_reward_paid",
+            payout_payload,
+            owner_secret,
+        )
         event = self.engine.record_domain_event(
             "economy.development_reward_paid",
-            {
-                "work_item_id": work_item_id,
-                "contract_id": contract["contract_id"],
-                "contract_event_id": contract["event_id"],
-                "acceptance_event_id": acceptance_event["event_id"],
-                "paid_by": "OWNER",
-                "transaction": transaction,
-                "entries": posted_entries,
-            },
+            payout_payload,
         )
         return {
             "paid": True,
@@ -1410,15 +1513,21 @@ class EconomySimulator:
             raise EconomyError("The contracted work item no longer exists.")
         if item["status"] == "ACCEPTED":
             raise EconomyError("An owner-accepted reward is owed and cannot be cancelled.")
+        cancellation_payload = {
+            "work_item_id": work_item_id,
+            "contract_id": contract["contract_id"],
+            "contract_event_id": contract["event_id"],
+            "cancelled_by": "OWNER",
+            "reason": reason,
+        }
+        cancellation_payload["owner_signature"] = self._sign_owner_payload(
+            "economy.development_reward_contract_cancelled",
+            cancellation_payload,
+            owner_secret,
+        )
         event = self.engine.record_domain_event(
             "economy.development_reward_contract_cancelled",
-            {
-                "work_item_id": work_item_id,
-                "contract_id": contract["contract_id"],
-                "contract_event_id": contract["event_id"],
-                "cancelled_by": "OWNER",
-                "reason": reason,
-            },
+            cancellation_payload,
         )
         return {
             "cancelled": True,
