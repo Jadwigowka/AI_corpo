@@ -2055,5 +2055,63 @@ class EconomySimulatorTests(unittest.TestCase):
                 "Attempt to cancel already paid public spending.",
             )
 
+
+    def test_public_budget_report_shows_committed_and_available_ministry_funds(self):
+        self._prepare_public_expenditure(5000)
+        self._create_public_expenditure(3000)
+        budget = self.economy.public_budget_report()
+        self.assertEqual(budget["mode"], "SANDBOX")
+        self.assertFalse(budget["official_world_modified"])
+        self.assertEqual(budget["government_budget_account_count"], 1)
+        ministry = budget["government_budget_accounts"][0]
+        self.assertEqual(ministry["account_id"], "MINISTRY-BUDGET")
+        self.assertEqual(ministry["balance_minor"], 5000)
+        self.assertEqual(ministry["total_reserved_minor"], 3000)
+        self.assertEqual(ministry["available_minor"], 2000)
+        self.assertEqual(ministry["public_expenditure_committed_minor"], 3000)
+        self.assertEqual(budget["totals"]["balance_minor"], 5000)
+        self.assertEqual(budget["totals"]["reserved_minor"], 3000)
+        self.assertEqual(budget["totals"]["available_minor"], 2000)
+        self.assertEqual(
+            budget["expenditure_by_category"][0]["category"],
+            "EDUCATION",
+        )
+        self.assertEqual(
+            budget["expenditure_by_category"][0]["committed_minor"],
+            3000,
+        )
+
+        self.economy.pay_public_expenditure_contract(
+            "PUBLIC-EXP-001",
+            self.owner_secret,
+            "ACCEPTANCE-EDUCATION-REPORT-001",
+        )
+        paid_budget = self.economy.public_budget_report()
+        paid_ministry = paid_budget["government_budget_accounts"][0]
+        self.assertEqual(paid_ministry["balance_minor"], 2000)
+        self.assertEqual(paid_ministry["total_reserved_minor"], 0)
+        self.assertEqual(paid_ministry["available_minor"], 2000)
+        self.assertEqual(paid_ministry["public_expenditure_committed_minor"], 0)
+        self.assertEqual(paid_ministry["public_expenditure_paid_minor"], 3000)
+        self.assertEqual(paid_budget["totals"]["public_expenditure_paid_minor"], 3000)
+
+    def test_public_budget_report_includes_sales_tax_receipts(self):
+        self._create_sales_tax_policy(500)
+        company, order, delivered, sale = self._complete_priced_sale(1000)
+        report_before = self.economy.public_budget_report()
+        self.assertEqual(report_before["government_budget_account_count"], 1)
+        tax_account = report_before["government_budget_accounts"][0]
+        self.assertEqual(tax_account["account_id"], "PUBLIC-TAX")
+        self.assertEqual(tax_account["sales_tax_due_minor"], 25)
+        self.assertEqual(tax_account["sales_tax_collected_minor"], 0)
+
+        self.economy.collect_sales_tax(sale["event_id"], self.owner_secret)
+        report_after = self.economy.public_budget_report()
+        tax_account_after = report_after["government_budget_accounts"][0]
+        self.assertEqual(tax_account_after["sales_tax_due_minor"], 0)
+        self.assertEqual(tax_account_after["sales_tax_collected_minor"], 25)
+        self.assertEqual(report_after["totals"]["sales_tax_collected_minor"], 25)
+        self.assertEqual(report_after["totals_srt"]["sales_tax_collected"], "0.25")
+
 if __name__ == "__main__":
     unittest.main()
