@@ -517,6 +517,16 @@ python -m simulator --sandbox-deliver-intercompany-shipment SHIPMENT_ID
 ```
 
 Kupująca organizacja musi mieć aktywny rachunek SRT. Zamówienie przejmuje cenę z cennika dostawcy. Akceptacja i wysyłka nie pobierają środków. Dopiero dostawa, potwierdzona z sekretem właściciela, zapisuje płatność i odbiór towaru w jednym podpisanym zdarzeniu.
+#### Dostawa przez zewnętrznego przewoźnika
+
+```bash
+python -m simulator --sandbox-create-intercompany-freight TRADE_SHIPMENT_ID CARRIER_ID VEHICLE_ID ROUTE_ID
+python -m simulator --sandbox-dispatch-freight-shipment FREIGHT_SHIPMENT_ID
+python -m simulator --sandbox-step-hours 2
+python -m simulator --sandbox-arrive-freight-shipment FREIGHT_SHIPMENT_ID
+```
+
+Po ETA pełna, nieuszkodzona dostawa rozlicza się jednym podpisanym zdarzeniem. CLI żąda sekretu właściciela. Wykryte uszkodzenie lub zaginięcie wstrzymuje pełną płatność i zapisuje `HELD_FREIGHT_ISSUE`; system nie pobiera pełnej ceny za dostawę z brakami.
 ### Handel produktami za SRT
 
 Dla produktu fizycznego ze statusem `AVAILABLE` właściciel może zatwierdzić cenę:
