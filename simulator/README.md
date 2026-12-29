@@ -443,13 +443,16 @@ W GUI dostępna jest zakładka **Szkolenia** z tworzeniem, rozpoczynaniem, zgła
 
 Katalog zawiera wersjonowane w kodzie szablony programów z modułami, materiałem do nauki, ćwiczeniem i sprawdzalnymi kryteriami akceptacji. Aktualne programy obejmują Python, SQL, zapewnienie jakości oraz realizację projektów. Rekomendacje kompetencyjne dołączają dopasowany program, jeśli istnieje dokładny alias kompetencji; brak dopasowania nie blokuje ręcznego utworzenia szkolenia.
 
-Katalog jest odczytowy i nie zapisuje postępu ani nie uruchamia kursów. Obecny cykl szkolenia nadal wymaga osobnego utworzenia planu, jawnego startu przez operatora, zgłoszenia dowodów przez pracownika i niezależnej oceny recenzenta. Następnym etapem będzie powiązanie kopii programu z konkretnym szkoleniem oraz ewidencja ukończenia modułów i ćwiczeń.
+Katalog jest odczytowy i nie zapisuje postępu ani nie uruchamia kursów. Przy tworzeniu szkolenia system dopasowuje program po nazwie kompetencji i zapisuje jego kopię w rekordzie szkolenia. Dzięki temu późniejsza zmiana katalogu nie zmienia rozpoczętego już kursu.
+
+Po jawnym starcie szkolenia pracownik może zaliczać moduły, przekazując dowód wykonania ćwiczenia. Każdy moduł można zaliczyć tylko raz; wymagane są wszystkie moduły programu. Dopiero wtedy można przesłać całe szkolenie do niezależnej recenzji. Zatwierdzenie recenzenta pozostaje jedynym etapem aktualizującym zweryfikowany profil kompetencji. Szkolenia bez dopasowanego programu zachowują dotychczasowy, zgodny wstecz tryb zgłoszenia.
 
 CLI:
 ```bash
 python -m simulator --sandbox-training-program-catalog
 python -m simulator --sandbox-training-program-catalog Python
 python -m simulator --sandbox-skill-training-recommendations
+python -m simulator --sandbox-complete-employee-training-module TRAINING_ID EMPLOYEE_ID MODULE_ID "Opis dowodu wykonania ćwiczenia"
 ```
 
 ## Rekomendacje przydziału zadań — sandbox
