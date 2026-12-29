@@ -314,6 +314,12 @@ class IntercompanySimulator:
         )
         if quantity + already_returned > order["quantity"]:
             raise SimulationError("Return quantity exceeds the delivered quantity not already returned.")
+        from .logistics import LogisticsSimulator
+        logistics = LogisticsSimulator(self.engine)
+        warehouse_allocations = logistics.allocate_customer_order({
+            "organization_id": order["buyer_organization_id"],
+            "product_id": order["product_id"], "quantity": quantity,
+        })
         now = utc_iso(self.engine.simulation_time)
         item = {
             "return_id": f"return-{uuid.uuid4().hex[:16]}",
@@ -322,6 +328,7 @@ class IntercompanySimulator:
             "supplier_organization_id": order["supplier_organization_id"],
             "product_id": order["product_id"], "product_name": order["product_name"],
             "quantity": quantity, "reason": reason.strip(), "status": "REQUESTED",
+            "warehouse_allocations": warehouse_allocations,
             "created_at": now, "updated_at": now,
             "history": [{"status": "REQUESTED", "at": now, "actor_id": requested_by, "reason": reason.strip()}],
         }
@@ -366,8 +373,9 @@ class IntercompanySimulator:
         shipment = self._get_return_shipment(shipment_id)
         if shipment["status"] != "PREPARING":
             raise SimulationError("Only return shipments being prepared can be dispatched.")
+        item = self._get_return(shipment["return_id"])
         self.engine.record_domain_event("company.intercompany.return_shipment_dispatched", {
-            "shipment_id": shipment_id, "status": "IN_TRANSIT",
+            "shipment_id": shipment_id, "return_id": item["return_id"], "status": "IN_TRANSIT",
             "actor_id": actor_id, "note": note.strip(),
         })
         return self._get_return_shipment(shipment_id)
@@ -382,8 +390,27 @@ class IntercompanySimulator:
         ).get("quantity_received", 0)
         if item["status"] != "ACCEPTED" or available < item["quantity"]:
             raise SimulationError("Return is not accepted or buyer inventory is insufficient.")
+        from .logistics import LogisticsSimulator
+        logistics = LogisticsSimulator(self.engine)
+        supplier_warehouses = [
+            warehouse for warehouse in logistics._state()["warehouses"].values()
+            if warehouse["organization_id"] == item["supplier_organization_id"]
+            and warehouse["status"] == "ACTIVE"
+        ]
+        destination_warehouse_id = (
+            supplier_warehouses[0]["warehouse_id"] if supplier_warehouses else None
+        )
+        if destination_warehouse_id:
+            warehouse_state = logistics._state()
+            warehouse = logistics._warehouse(destination_warehouse_id)
+            capacity = warehouse.get("capacity_units")
+            if capacity is not None and logistics._warehouse_occupancy(
+                warehouse_state, destination_warehouse_id
+            ) + item["quantity"] > capacity:
+                raise SimulationError("Supplier warehouse capacity would be exceeded; return receipt was blocked.")
         self.engine.record_domain_event("company.intercompany.return_delivered", {
             "shipment_id": shipment_id, "status": "DELIVERED",
+            "destination_warehouse_id": destination_warehouse_id,
             "return_id": item["return_id"], "order_id": item["supplier_order_id"],
             "buyer_organization_id": item["buyer_organization_id"],
             "supplier_organization_id": item["supplier_organization_id"],
