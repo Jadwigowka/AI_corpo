@@ -3972,6 +3972,7 @@ class CompanySimulator:
         actor_id: str = "SYSTEM",
     ) -> dict[str, Any]:
         item = self._get_work_item(work_item_id)
+        self._validate_government_source(item)
         if item["status"] not in {"OPEN", "ASSIGNED", "FAILED", "CHANGES_REQUESTED"}:
             raise SimulationError("Only open, failed or revision-requested work items can be assigned.")
         if not isinstance(assignee_id, str) or not assignee_id.strip():
