@@ -163,3 +163,33 @@ python -m simulator --sandbox-deliver-intercompany-return-shipment SHIPMENT_ID
 ```
 
 Limit zgłaszanych zwrotów uwzględnia już otwarte i zakończone zwroty, aby nie można było zwrócić większej ilości niż pierwotnie dostarczono. W GUI dostępna jest osobna zakładka **Zwroty międzyfirmowe**. Pozwala zgłaszać zwroty z wybranego dostarczonego zamówienia, akceptować lub odrzucać zgłoszenia oraz obsługiwać przesyłki zwrotne. Operacje działają wyłącznie w izolowanym sandboxie.
+
+
+### Magazyny i przesunięcia wewnętrzne — sandbox
+
+Moduł `simulator.logistics.LogisticsSimulator` udostępnia katalog magazynów firmy, przydzielanie istniejącego stanu produktu do lokalizacji oraz przesunięcia między magazynami tej samej organizacji.
+
+Cykl przesunięcia:
+1. Utwórz magazyny dla organizacji.
+2. Przydziel do magazynu część nieprzypisanego stanu dostępnego produktu fizycznego.
+3. Utwórz przesunięcie między dwoma magazynami tej samej organizacji.
+4. Wyślij przesunięcie — ilość schodzi ze źródła i jest wykazywana jako transportowana.
+5. Potwierdź przyjęcie — ilość trafia do magazynu docelowego.
+6. Przed wysłaniem można anulować przesunięcie.
+
+CLI:
+
+```bash
+python -m simulator --sandbox-list-warehouses
+python -m simulator --sandbox-create-warehouse ORG_ID "Magazyn centralny" "Północna strefa przemysłowa"
+python -m simulator --sandbox-initialize-warehouse-stock WAREHOUSE_ID PRODUCT_ID 20
+python -m simulator --sandbox-list-warehouse-inventory
+python -m simulator --sandbox-create-warehouse-transfer SOURCE_ID DESTINATION_ID PRODUCT_ID 5 --reason "Uzupełnienie magazynu regionalnego"
+python -m simulator --sandbox-list-warehouse-transfers
+python -m simulator --sandbox-dispatch-warehouse-transfer TRANSFER_ID
+python -m simulator --sandbox-receive-warehouse-transfer TRANSFER_ID
+```
+
+W GUI dostępna jest zakładka **Magazyny i logistyka**.
+
+**Ograniczenie pierwszej wersji:** ewidencja magazynowa jest odrębnym, lokalizacyjnym podrejestrem w sandboxie. Przydziela się do niej istniejący stan produktu, ale późniejsza produkcja, sprzedaż, dostawy międzyfirmowe i zwroty nie aktualizują jeszcze automatycznie lokalizacji. Nie należy traktować tego podrejestru jako pełnego, zintegrowanego salda magazynowego do czasu zakończenia kolejnego etapu integracji. Przesunięcia nie generują kosztów ani płatności.
