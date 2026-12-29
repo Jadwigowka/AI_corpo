@@ -1195,6 +1195,35 @@ class EconomySimulator:
             ],
             "market_sales_count": len(self._market_sales),
             "market_sales_total_minor": sum(item["total_price_minor"] for item in self._market_sales),
+            "sales_tax_policies": [
+                {
+                    **policy,
+                    "rate_percent": policy["rate_bps"] / 100,
+                }
+                for policy in self._sales_tax_policies.values()
+            ],
+            "sales_tax_assessments": list(self._sales_tax_assessments),
+            "sales_tax_due_minor": sum(
+                item["amount_minor"]
+                for item in self._sales_tax_assessments
+                if item["status"] == "DUE"
+            ),
+            "sales_tax_collected_minor": sum(
+                item["amount_minor"]
+                for item in self._sales_tax_assessments
+                if item["status"] == "PAID"
+            ),
+            "sales_tax_due_srt": _format_srt(sum(
+                item["amount_minor"]
+                for item in self._sales_tax_assessments
+                if item["status"] == "DUE"
+            )),
+            "sales_tax_collected_srt": _format_srt(sum(
+                item["amount_minor"]
+                for item in self._sales_tax_assessments
+                if item["status"] == "PAID"
+            )),
+            "sales_tax_collection_count": len(self._sales_tax_collections),
             "issuance_requests": [
                 {
                     "request_id": request["request_id"],
@@ -1229,6 +1258,7 @@ class EconomySimulator:
             "owner_approval_required_for_issuance": True,
             "payroll_enabled": False,
             "tax_collection_enabled": False,
+            "sandbox_sales_tax_collection_supported": True,
             "official_world_modified": False,
         }
 
@@ -2275,4 +2305,216 @@ class EconomySimulator:
             "transaction_id": transaction_id,
             "event_id": event.event_id,
             "owner_authorized": True,
+        }
+
+
+    def set_sales_tax_policy(
+        self,
+        policy_id: str,
+        rate_bps: int,
+        government_account_id: str,
+        approval_reference: str,
+        owner_secret: str,
+    ) -> dict[str, Any]:
+        self._verify_owner_secret(owner_secret)
+        policy_id = _require_identifier(policy_id, "policy_id")
+        if type(rate_bps) is not int or not 0 <= rate_bps <= 10000:
+            raise EconomyError("Sales tax rate must be an integer from 0 to 10000 basis points.")
+        government_account_id = _require_identifier(
+            government_account_id, "government_account_id"
+        )
+        approval_reference = _require_text(approval_reference, "approval_reference")
+
+        accounts, _, _, _ = self._load_snapshot()
+        if policy_id in self._sales_tax_policies:
+            raise EconomyError(f"Sales tax policy already exists: {policy_id}")
+        tax_account = next(
+            (item for item in accounts if item["account_id"] == government_account_id),
+            None,
+        )
+        if tax_account is None or (
+            tax_account["owner_type"] != "GOVERNMENT"
+            or tax_account["account_type"] != "ASSET"
+            or tax_account["currency"] != "SRT"
+            or tax_account["status"] != "ACTIVE"
+        ):
+            raise EconomyError(
+                "Sales tax requires an ACTIVE GOVERNMENT SRT asset account."
+            )
+
+        policy = {
+            "policy_id": policy_id,
+            "tax_type": "SALES_TAX",
+            "rate_bps": rate_bps,
+            "government_account_id": government_account_id,
+            "approval_reference": approval_reference,
+            "currency": "SRT",
+            "approved_by": "OWNER",
+        }
+        payload = {"policy": policy}
+        payload["owner_signature"] = self._sign_owner_payload(
+            "economy.sales_tax_policy_set",
+            payload,
+            owner_secret,
+        )
+        event = self.engine.record_domain_event(
+            "economy.sales_tax_policy_set",
+            payload,
+        )
+        return {
+            "created": True,
+            "policy_id": policy_id,
+            "tax_type": "SALES_TAX",
+            "rate_bps": rate_bps,
+            "rate_percent": rate_bps / 100,
+            "government_account_id": government_account_id,
+            "approval_reference": approval_reference,
+            "effective_after_event_id": event.event_id,
+            "event_id": event.event_id,
+            "owner_approved": True,
+            "retroactive": False,
+        }
+
+    def collect_sales_tax(
+        self,
+        sale_event_id: str,
+        owner_secret: str,
+    ) -> dict[str, Any]:
+        self._verify_owner_secret(owner_secret)
+        sale_event_id = _require_identifier(sale_event_id, "sale_event_id")
+        accounts, transactions, entries, ledger = self._load_snapshot()
+        assessment = next(
+            (
+                item for item in self._sales_tax_assessments
+                if item["sale_event_id"] == sale_event_id
+            ),
+            None,
+        )
+        if assessment is None:
+            raise EconomyError(
+                "No positive sales tax assessment exists for this sale under the effective policy."
+            )
+        if assessment["status"] == "PAID":
+            return {
+                "paid": True,
+                "idempotent_replay": True,
+                "status": "PAID",
+                "sale_event_id": sale_event_id,
+                "transaction_id": assessment["transaction_id"],
+                "amount_minor": assessment["amount_minor"],
+                "amount_srt": _format_srt(assessment["amount_minor"]),
+            }
+
+        account_index = {item["account_id"]: item for item in accounts}
+        seller = account_index.get(assessment["seller_account_id"])
+        government = account_index.get(assessment["government_account_id"])
+        if seller is None or (
+            seller["owner_type"] != "ORGANIZATION"
+            or seller["account_type"] != "ASSET"
+            or seller["status"] != "ACTIVE"
+        ):
+            raise EconomyError("Sales tax payer must be an ACTIVE ORGANIZATION SRT asset account.")
+        if government is None or (
+            government["owner_type"] != "GOVERNMENT"
+            or government["account_type"] != "ASSET"
+            or government["status"] != "ACTIVE"
+        ):
+            raise EconomyError("Sales tax destination must be an ACTIVE GOVERNMENT SRT asset account.")
+
+        amount_minor = assessment["amount_minor"]
+        reserved_minor = self._development_reward_reserved.get(
+            assessment["seller_account_id"], 0
+        )
+        seller_balance = ledger.balances_minor.get(assessment["seller_account_id"], 0)
+        available_minor = seller_balance - reserved_minor
+        if amount_minor > available_minor:
+            raise EconomyError(
+                f"Insufficient unreserved SRT funds for sales tax: required {amount_minor}, available {max(available_minor, 0)}."
+            )
+
+        timestamp = _next_transaction_timestamp(self.engine.simulation_time, transactions)
+        transaction_id = f"TXN-{len(transactions) + 1:08d}"
+        entry_number = len(entries) + 1
+        transaction = {
+            "transaction_id": transaction_id,
+            "operation_id": _tax_operation_id(
+                assessment["policy_id"],
+                sale_event_id,
+            ),
+            "actor_id": "OWNER",
+            "timestamp": timestamp,
+            "transaction_type": "TAX",
+            "status": "POSTED",
+            "reference": sale_event_id,
+            "description": (
+                f"Sales tax {assessment['policy_id']} for sale {sale_event_id}"
+            ),
+            "reverses_transaction_id": "",
+        }
+        posted_entries = [
+            {
+                "entry_id": f"ENT-{entry_number:08d}",
+                "transaction_id": transaction_id,
+                "account_id": assessment["seller_account_id"],
+                "side": "CREDIT",
+                "amount_minor": str(amount_minor),
+            },
+            {
+                "entry_id": f"ENT-{entry_number + 1:08d}",
+                "transaction_id": transaction_id,
+                "account_id": assessment["government_account_id"],
+                "side": "DEBIT",
+                "amount_minor": str(amount_minor),
+            },
+        ]
+        prospective_files = {
+            ACCOUNTS_PATH: _csv_content(ACCOUNT_FIELDS, accounts),
+            TRANSACTIONS_PATH: _csv_content(
+                TRANSACTION_FIELDS, transactions + [transaction],
+            ),
+            JOURNAL_PATH: _csv_content(
+                JOURNAL_FIELDS, entries + posted_entries,
+            ),
+        }
+        try:
+            validate_economy_ledger(prospective_files)
+        except LedgerValidationError as exc:
+            raise EconomyError(str(exc)) from exc
+
+        tax_payload = {
+            "sale_event_id": sale_event_id,
+            "policy_id": assessment["policy_id"],
+            "tax_base_minor": assessment["tax_base_minor"],
+            "rate_bps": assessment["rate_bps"],
+            "amount_minor": amount_minor,
+            "seller_account_id": assessment["seller_account_id"],
+            "government_account_id": assessment["government_account_id"],
+            "collected_by": "OWNER",
+            "transaction": transaction,
+            "entries": posted_entries,
+        }
+        tax_payload["owner_signature"] = self._sign_owner_payload(
+            "economy.sales_tax_collected",
+            tax_payload,
+            owner_secret,
+        )
+        event = self.engine.record_domain_event(
+            "economy.sales_tax_collected",
+            tax_payload,
+            occurred_at=timestamp,
+        )
+        return {
+            "paid": True,
+            "idempotent_replay": False,
+            "status": "PAID",
+            "sale_event_id": sale_event_id,
+            "policy_id": assessment["policy_id"],
+            "tax_base_minor": assessment["tax_base_minor"],
+            "rate_bps": assessment["rate_bps"],
+            "amount_minor": amount_minor,
+            "amount_srt": _format_srt(amount_minor),
+            "seller_account_id": assessment["seller_account_id"],
+            "government_account_id": assessment["government_account_id"],
+            "transaction_id": transaction_id,
+            "event_id": event.event_id,
         }
