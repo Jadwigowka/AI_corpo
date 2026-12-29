@@ -307,6 +307,48 @@ class PayrollSimulatorTests(unittest.TestCase):
             self.economy._load_snapshot()
 
 
+    def test_payroll_withholding_ledger_rejects_non_government_destination(self):
+        self.economy.open_account(
+            "BAD-WITHHOLDING-DEST", "AGENT", "AGENT-001", "OWNER",
+        )
+        timestamp = utc_iso(self.engine.simulation_time)
+        transaction = {
+            "transaction_id": "TXN-BAD-WITHHOLDING-001",
+            "operation_id": "PAYROLL-WITHHOLDING-BAD-OPERATION-001",
+            "actor_id": "OWNER",
+            "timestamp": timestamp,
+            "transaction_type": "PAYROLL_WITHHOLDING",
+            "status": "POSTED",
+            "reference": "PAYROLL-TAX-ACME-001-2026-01",
+            "description": "Malformed payroll withholding.",
+            "reverses_transaction_id": "",
+        }
+        entries = [
+            {
+                "entry_id": "ENT-BAD-WITHHOLDING-001",
+                "transaction_id": transaction["transaction_id"],
+                "account_id": "ACME-PAYROLL",
+                "side": "CREDIT",
+                "amount_minor": "100",
+            },
+            {
+                "entry_id": "ENT-BAD-WITHHOLDING-002",
+                "transaction_id": transaction["transaction_id"],
+                "account_id": "BAD-WITHHOLDING-DEST",
+                "side": "DEBIT",
+                "amount_minor": "100",
+            },
+        ]
+        payload = {"transaction": transaction, "entries": entries}
+        payload["owner_signature"] = self.economy._sign_owner_payload(
+            "economy.transaction_posted", payload, self.owner_secret,
+        )
+        self.engine.record_domain_event(
+            "economy.transaction_posted", payload, occurred_at=timestamp,
+        )
+        with self.assertRaisesRegex(EconomyError, "debit one government asset account"):
+            self.economy._load_snapshot()
+
     def test_owner_approved_withholding_splits_gross_salary_and_replays(self):
         self.economy.open_account(
             "PUBLIC-PAYROLL-TAX", "GOVERNMENT", "GOVERNMENT", "OWNER",
@@ -346,6 +388,13 @@ class PayrollSimulatorTests(unittest.TestCase):
             self.assertEqual(result["total_net_paid_minor"], 2700)
             self.assertEqual(result["total_withheld_minor"], 300)
             self.assertTrue(all(item["tax_transaction_id"] for item in result["payments"]))
+            transactions = self.economy._load_snapshot()[1]
+            withholding_transactions = [
+                item for item in transactions
+                if item["transaction_type"] == "PAYROLL_WITHHOLDING"
+            ]
+            self.assertEqual(len(withholding_transactions), 2)
+            self.assertTrue(all(item["actor_id"] == "OWNER" for item in withholding_transactions))
 
             report = self.economy.report()
             balances = {
