@@ -265,6 +265,7 @@ class CompanySimulationWindow:
         training_toolbar.pack(fill="x", pady=(0, 6))
         ttk.Button(training_toolbar, text="Nowe szkolenie", command=self.create_employee_training).pack(side="left", padx=(0, 4))
         ttk.Button(training_toolbar, text="Rozpocznij", command=self.start_employee_training).pack(side="left", padx=4)
+        ttk.Button(training_toolbar, text="Zaliczyć moduł", command=self.complete_employee_training_module).pack(side="left", padx=4)
         ttk.Button(training_toolbar, text="Zgłoś ukończenie", command=self.submit_employee_training).pack(side="left", padx=4)
         ttk.Button(training_toolbar, text="Oceń wynik", command=self.review_employee_training).pack(side="left", padx=4)
         self.training_tree = ttk.Treeview(
@@ -3763,7 +3764,11 @@ class CompanySimulationWindow:
             messagebox.showinfo(
                 "Szkolenie utworzone",
                 f'Szkolenie {training["training_id"]} zapisano jako PLANNED. '
-                "Nie uruchomiono agenta ani kursu.",
+                + (
+                    f'Przypisany program: {training["program_id"]}. '
+                    if training.get("program_id") else "Brak dopasowanego programu modułowego. "
+                )
+                + "Nie uruchomiono agenta ani kursu.",
                 parent=self.window,
             )
         except SimulationError as exc:
@@ -3779,6 +3784,70 @@ class CompanySimulationWindow:
             self.refresh()
         except SimulationError as exc:
             messagebox.showerror("Nie rozpoczęto szkolenia", str(exc), parent=self.window)
+
+    def complete_employee_training_module(self) -> None:
+        training_id = self._selected_employee_training_id()
+        if not training_id:
+            messagebox.showwarning("Wybór szkolenia", "Najpierw wybierz szkolenie.", parent=self.window)
+            return
+        training = self.company._get_employee_training(training_id)
+        program = training.get("program_snapshot")
+        if not program:
+            messagebox.showinfo(
+                "Brak programu", "To szkolenie nie ma przypisanego programu modułowego.",
+                parent=self.window,
+            )
+            return
+        completed = training.get("completed_modules", {})
+        pending = [
+            module for module in program.get("modules", [])
+            if module["module_id"] not in completed
+        ]
+        if not pending:
+            messagebox.showinfo("Program ukończony", "Wszystkie moduły są już zaliczone.", parent=self.window)
+            return
+        choices = [
+            f'{module["module_id"]} — {module["title"]}'
+            for module in pending
+        ]
+        choice = simpledialog.askstring(
+            "Zaliczenie modułu",
+            "Wybierz ID modułu:\n" + "\n".join(choices),
+            initialvalue=pending[0]["module_id"],
+            parent=self.window,
+        )
+        if not choice:
+            return
+        module = next(
+            (item for item in pending if item["module_id"] == choice.strip()),
+            None,
+        )
+        if module is None:
+            messagebox.showerror("Nieznany moduł", "Wybierz dokładne ID z listy.", parent=self.window)
+            return
+        criteria = "\n".join(f"• {item}" for item in module.get("acceptance_criteria", []))
+        messagebox.showinfo(
+            module["title"],
+            f'Materiał:\n{module["learning_material"]}\n\n'
+            f'Ćwiczenie:\n{module["exercise"]}\n\n'
+            f'Kryteria zaliczenia:\n{criteria}',
+            parent=self.window,
+        )
+        evidence = simpledialog.askstring(
+            "Dowód wykonania modułu",
+            "Opisz wykonanie ćwiczenia i dołącz dowód (8–1000 znaków):",
+            parent=self.window,
+        )
+        if evidence is None:
+            return
+        try:
+            self.company.complete_employee_training_module(
+                training_id, training["employee_id"], module["module_id"], evidence,
+            )
+            self.refresh()
+            messagebox.showinfo("Moduł zaliczony", f'Moduł {module["module_id"]} zapisano.', parent=self.window)
+        except SimulationError as exc:
+            messagebox.showerror("Nie zaliczono modułu", str(exc), parent=self.window)
 
     def submit_employee_training(self) -> None:
         training_id = self._selected_employee_training_id()
