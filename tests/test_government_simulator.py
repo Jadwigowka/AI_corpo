@@ -910,7 +910,7 @@ class GovernmentSimulatorTests(unittest.TestCase):
         self.assertEqual(retried["work_item_id"], work_item_id)
         self.assertEqual(len(execution._linked_items(directive["directive_id"])), 1)
 
-        with self.assertRaisesRegex(SimulationError, "Owner authorization failed"):
+        with self.assertRaisesRegex(SimulationError, "Owner authorization secret is required"):
             execution.companies.assign_work_item(
                 work_item_id,
                 "EXEC-AGENT-001",
