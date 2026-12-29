@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import json
+from getpass import getpass
 from datetime import timedelta
 from pathlib import Path
 
@@ -30,6 +31,7 @@ def main() -> int:
     modes.add_argument("--sandbox-seed-registries", action="store_true", help="Import read-only registry snapshots into the isolated sandbox")
     modes.add_argument("--gui", action="store_true", help="Open the local company simulation window in an isolated sandbox")
     modes.add_argument("--sandbox-company-report", action="store_true", help="Show company, workforce and work-queue reports")
+    modes.add_argument("--sandbox-configure-owner-auth", action="store_true", help="Configure the local owner secret for treasury and issuance approvals")
     modes.add_argument("--sandbox-economy-report", action="store_true", help="Show SRT accounts and balances in the isolated sandbox")
     modes.add_argument("--sandbox-economy-open-account", nargs=4, metavar=("ACCOUNT_ID", "OWNER_TYPE", "OWNER_ID", "ACTOR_ID"), help="Open a zero-balance SRT account in the isolated sandbox")
     modes.add_argument("--sandbox-economy-transfer", nargs=5, metavar=("SOURCE_ID", "DESTINATION_ID", "AMOUNT_MINOR", "ACTOR_ID", "OPERATION_ID"), help="Transfer existing SRT funds in the isolated sandbox")
@@ -178,6 +180,7 @@ def main() -> int:
     sandbox_mode = (
         args.sandbox_seed_registries
         or args.sandbox_company_report
+        or args.sandbox_configure_owner_auth
         or args.sandbox_economy_report
         or args.sandbox_economy_open_account is not None
         or args.sandbox_economy_transfer is not None
@@ -314,6 +317,13 @@ def main() -> int:
             result = engine.advance_time(hours=args.sandbox_step_hours)
         elif args.sandbox_step_days is not None:
             result = engine.advance_time(days=args.sandbox_step_days)
+        elif args.sandbox_configure_owner_auth:
+            owner_secret = getpass("Set local owner authorization secret: ")
+            owner_secret_confirm = getpass("Confirm local owner authorization secret: ")
+            result = EconomySimulator(engine).configure_owner_auth(
+                owner_secret,
+                owner_secret_confirm,
+            )
         elif args.sandbox_economy_report:
             result = EconomySimulator(engine).report()
         elif args.sandbox_economy_open_account is not None:
@@ -323,6 +333,7 @@ def main() -> int:
             )
         elif args.sandbox_economy_transfer is not None:
             source_id, destination_id, amount_text, actor_id, operation_id = args.sandbox_economy_transfer
+            owner_secret = getpass("Owner authorization secret: ") if actor_id == "OWNER" else None
             result = EconomySimulator(engine).transfer(
                 source_id,
                 destination_id,
@@ -331,9 +342,11 @@ def main() -> int:
                 operation_id,
                 args.economy_reference,
                 args.description,
+                owner_secret=owner_secret,
             )
         elif args.sandbox_economy_init_circulation_account:
-            result = EconomySimulator(engine).open_circulation_account("OWNER")
+            owner_secret = getpass("Owner authorization secret: ")
+            result = EconomySimulator(engine).open_circulation_account("OWNER", owner_secret)
         elif args.sandbox_economy_request_issuance is not None:
             request_id, requester_id, beneficiary_id, amount_text, purpose, justification, reference = args.sandbox_economy_request_issuance
             result = EconomySimulator(engine).request_issuance(
@@ -347,17 +360,19 @@ def main() -> int:
             )
         elif args.sandbox_economy_approve_issuance is not None:
             request_id, confirmation, approval_reference = args.sandbox_economy_approve_issuance
+            owner_secret = getpass("Owner authorization secret: ")
             result = EconomySimulator(engine).approve_issuance(
                 request_id,
-                "OWNER",
+                owner_secret,
                 confirmation,
                 approval_reference,
             )
         elif args.sandbox_economy_execute_issuance is not None:
             request_id, confirmation = args.sandbox_economy_execute_issuance
+            owner_secret = getpass("Owner authorization secret: ")
             result = EconomySimulator(engine).execute_issuance(
                 request_id,
-                "OWNER",
+                owner_secret,
                 confirmation,
             )
         else:
