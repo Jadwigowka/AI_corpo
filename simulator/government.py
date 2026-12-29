@@ -21,6 +21,9 @@ _OWNER_EVENTS = {
     "government.confidence_vote_opened",
     "government.confidence_vote_closed",
     "government.confidence_vote_certified",
+    "government.no_confidence_vote_opened",
+    "government.no_confidence_vote_closed",
+    "government.no_confidence_vote_certified",
 }
 
 
@@ -225,6 +228,8 @@ class GovernmentSimulator:
                     "term_end": parliament["term_end"],
                     "status": "PROPOSED",
                     "confidence_vote": None,
+                    "no_confidence_votes": [],
+                    "current_no_confidence_vote": None,
                 }
 
             elif kind == "government.confidence_vote_opened":
@@ -289,6 +294,107 @@ class GovernmentSimulator:
                     raise GovernmentError("Confidence vote cannot close before its configured closing time.")
                 self._active_term(parliaments[government["parliament_id"]], event["occurred_at"])
                 vote["status"] = "CLOSED"
+
+            elif kind == "government.no_confidence_vote_opened":
+                government = state["governments"].get(payload.get("government_id"))
+                if government is None or government["status"] != "ACTIVE":
+                    raise GovernmentError("A no-confidence motion can target only an ACTIVE government.")
+                if government["current_no_confidence_vote"] is not None:
+                    raise GovernmentError("A no-confidence motion is already pending for this government.")
+                parliament = parliaments[government["parliament_id"]]
+                motion_id = _identifier(payload.get("motion_id"), "motion_id")
+                if any(item["motion_id"] == motion_id for item in government["no_confidence_votes"]):
+                    raise GovernmentError(f"No-confidence motion already exists: {motion_id}.")
+                opens = utc_iso(parse_datetime(payload.get("opens_at")))
+                closes = utc_iso(parse_datetime(payload.get("closes_at")))
+                if parse_datetime(closes) <= parse_datetime(opens):
+                    raise GovernmentError("No-confidence vote closing time must be after opening time.")
+                if parse_datetime(opens) < parse_datetime(parliament["term_start"]) or parse_datetime(closes) > parse_datetime(parliament["term_end"]):
+                    raise GovernmentError("No-confidence vote must fit entirely inside the parliamentary term.")
+                if parse_datetime(event["occurred_at"]) > parse_datetime(opens):
+                    raise GovernmentError("No-confidence vote was opened after its configured opening time.")
+                quorum, passage = payload.get("quorum_bps"), payload.get("passage_bps")
+                if type(quorum) is not int or not 1 <= quorum <= 10000:
+                    raise GovernmentError("No-confidence quorum must be between 1 and 10000 basis points.")
+                if type(passage) is not int or not 5000 <= passage <= 10000:
+                    raise GovernmentError("No-confidence threshold must be between 5000 and 10000 basis points.")
+                member_ids = payload.get("member_ids")
+                if member_ids != list(parliament["members"]):
+                    raise GovernmentError("No-confidence electorate does not match the formed parliament.")
+                government["current_no_confidence_vote"] = {
+                    "motion_id": motion_id,
+                    "government_id": government["government_id"],
+                    "opens_at": opens,
+                    "closes_at": closes,
+                    "quorum_bps": quorum,
+                    "passage_bps": passage,
+                    "member_snapshot": list(member_ids),
+                    "votes": {},
+                    "status": "OPEN",
+                    "result": None,
+                }
+
+            elif kind == "government.no_confidence_ballot_cast":
+                government = state["governments"].get(payload.get("government_id"))
+                vote = government.get("current_no_confidence_vote") if government else None
+                if government is None or government["status"] != "ACTIVE" or vote is None or vote["status"] != "OPEN":
+                    raise GovernmentError("No-confidence ballots can be cast only during an OPEN motion against an ACTIVE government.")
+                if payload.get("motion_id") != vote["motion_id"]:
+                    raise GovernmentError("No-confidence ballot references the wrong motion.")
+                parliament = parliaments[government["parliament_id"]]
+                token_hash = payload.get("member_token_hash")
+                member_id = issued_tokens.get(government["parliament_id"], {}).get(token_hash)
+                if member_id is None or member_id != payload.get("member_id") or member_id not in vote["member_snapshot"]:
+                    raise GovernmentError("No-confidence ballot does not contain a valid elected-member credential.")
+                if member_id in vote["votes"]:
+                    raise GovernmentError("This member has already voted on this no-confidence motion.")
+                if payload.get("choice") not in {"FOR", "AGAINST", "ABSTAIN"}:
+                    raise GovernmentError("No-confidence choice must be FOR, AGAINST or ABSTAIN.")
+                if parse_datetime(event["occurred_at"]) < parse_datetime(vote["opens_at"]) or parse_datetime(event["occurred_at"]) >= parse_datetime(vote["closes_at"]):
+                    raise GovernmentError("No-confidence ballot was cast outside the configured voting period.")
+                self._active_term(parliament, event["occurred_at"])
+                vote["votes"][member_id] = payload["choice"]
+
+            elif kind == "government.no_confidence_vote_closed":
+                government = state["governments"].get(payload.get("government_id"))
+                vote = government.get("current_no_confidence_vote") if government else None
+                if government is None or government["status"] != "ACTIVE" or vote is None or vote["status"] != "OPEN":
+                    raise GovernmentError("Only an OPEN no-confidence motion can be closed.")
+                if payload.get("motion_id") != vote["motion_id"]:
+                    raise GovernmentError("No-confidence close references the wrong motion.")
+                if parse_datetime(event["occurred_at"]) < parse_datetime(vote["closes_at"]):
+                    raise GovernmentError("No-confidence vote cannot close before its configured closing time.")
+                self._active_term(parliaments[government["parliament_id"]], event["occurred_at"])
+                vote["status"] = "CLOSED"
+
+            elif kind == "government.no_confidence_vote_certified":
+                government = state["governments"].get(payload.get("government_id"))
+                vote = government.get("current_no_confidence_vote") if government else None
+                if government is None or government["status"] != "ACTIVE" or vote is None or vote["status"] != "CLOSED":
+                    raise GovernmentError("Only a closed no-confidence motion can be certified.")
+                if payload.get("motion_id") != vote["motion_id"]:
+                    raise GovernmentError("No-confidence certification references the wrong motion.")
+                base = self._confidence_result(
+                    parliaments[government["parliament_id"]],
+                    vote,
+                    event["occurred_at"],
+                )
+                expected = {
+                    **base,
+                    "motion_id": vote["motion_id"],
+                    "motion_type": "NO_CONFIDENCE",
+                    "government_status": "DISMISSED" if base["vote_status"] == "PASSED" else "ACTIVE",
+                }
+                result = payload.get("result")
+                if not isinstance(result, dict) or _canonical(result) != _canonical(expected):
+                    raise GovernmentError("Certified no-confidence result does not match recorded ballots.")
+                certified_vote = {**vote, "status": "CERTIFIED", "result": expected}
+                government["no_confidence_votes"].append(certified_vote)
+                government["current_no_confidence_vote"] = None
+                government["last_no_confidence_result"] = expected
+                if expected["government_status"] == "DISMISSED":
+                    government["status"] = "DISMISSED"
+                    government["dismissed_at"] = event["occurred_at"]
 
             elif kind == "government.confidence_vote_certified":
                 government = state["governments"].get(payload.get("government_id"))
@@ -512,4 +618,192 @@ class GovernmentSimulator:
             "governments": governments,
             "member_tokens_stored_in_plaintext": False,
             "owner_secrets_stored_in_events": False,
+        }
+
+
+    def open_no_confidence_vote(
+        self,
+        government_id: str,
+        motion_id: str,
+        opens_at: str,
+        closes_at: str,
+        quorum_bps: int,
+        passage_bps: int,
+        owner_secret: str,
+    ) -> dict[str, Any]:
+        self._verify_owner(owner_secret)
+        government_id = _identifier(government_id, "government_id")
+        motion_id = _identifier(motion_id, "motion_id")
+        government = self._load_state()["governments"].get(government_id)
+        if government is None or government["status"] != "ACTIVE":
+            raise GovernmentError("A no-confidence motion can target only an ACTIVE government.")
+        if government["current_no_confidence_vote"] is not None:
+            raise GovernmentError("A no-confidence motion is already pending for this government.")
+        if any(item["motion_id"] == motion_id for item in government["no_confidence_votes"]):
+            raise GovernmentError(f"No-confidence motion already exists: {motion_id}.")
+        parliament = self.parliament._load_state()["parliaments"][government["parliament_id"]]
+        opening, closing = parse_datetime(opens_at), parse_datetime(closes_at)
+        if opening < self.engine.simulation_time or closing <= opening:
+            raise GovernmentError("No-confidence vote must open now or later and close after opening.")
+        if opening < parse_datetime(parliament["term_start"]) or closing > parse_datetime(parliament["term_end"]):
+            raise GovernmentError("No-confidence vote must fit inside the parliamentary term.")
+        if type(quorum_bps) is not int or not 1 <= quorum_bps <= 10000:
+            raise GovernmentError("No-confidence quorum must be between 1 and 10000 basis points.")
+        if type(passage_bps) is not int or not 5000 <= passage_bps <= 10000:
+            raise GovernmentError("No-confidence threshold must be between 5000 and 10000 basis points.")
+        payload = self._sign(
+            "government.no_confidence_vote_opened",
+            {
+                "government_id": government_id,
+                "motion_id": motion_id,
+                "opens_at": utc_iso(opening),
+                "closes_at": utc_iso(closing),
+                "quorum_bps": quorum_bps,
+                "passage_bps": passage_bps,
+                "member_ids": list(parliament["members"]),
+            },
+            owner_secret,
+        )
+        event = self.engine.record_domain_event(
+            "government.no_confidence_vote_opened",
+            payload,
+        )
+        return {
+            "opened": True,
+            "government_id": government_id,
+            "motion_id": motion_id,
+            "status": "OPEN",
+            "opens_at": utc_iso(opening),
+            "closes_at": utc_iso(closing),
+            "event_id": event.event_id,
+        }
+
+    def cast_no_confidence_vote(
+        self,
+        government_id: str,
+        motion_id: str,
+        member_token: str,
+        choice: str,
+    ) -> dict[str, Any]:
+        government_id = _identifier(government_id, "government_id")
+        motion_id = _identifier(motion_id, "motion_id")
+        choice = str(choice).strip().upper()
+        if choice not in {"FOR", "AGAINST", "ABSTAIN"}:
+            raise GovernmentError("No-confidence choice must be FOR, AGAINST or ABSTAIN.")
+        government = self._load_state()["governments"].get(government_id)
+        vote = government.get("current_no_confidence_vote") if government else None
+        if government is None or government["status"] != "ACTIVE" or vote is None or vote["status"] != "OPEN":
+            raise GovernmentError("No-confidence ballots can be cast only during an OPEN motion against an ACTIVE government.")
+        if vote["motion_id"] != motion_id:
+            raise GovernmentError("No-confidence ballot references the wrong motion.")
+        now = utc_iso(self.engine.simulation_time)
+        if now < vote["opens_at"] or now >= vote["closes_at"]:
+            raise GovernmentError("No-confidence voting is outside its configured period.")
+        parliament = self.parliament._load_state()["parliaments"][government["parliament_id"]]
+        try:
+            token_hash = self.parliament._member_token_hash(government["parliament_id"], member_token)
+        except ParliamentError as exc:
+            raise GovernmentError(str(exc)) from exc
+        member_id = parliament["member_token_hashes"].get(token_hash)
+        if member_id is None or member_id not in vote["member_snapshot"]:
+            raise GovernmentError("Member token is invalid or not registered in this no-confidence vote.")
+        if member_id in vote["votes"]:
+            raise GovernmentError("This member has already voted on this no-confidence motion.")
+        event = self.engine.record_domain_event(
+            "government.no_confidence_ballot_cast",
+            {
+                "government_id": government_id,
+                "motion_id": motion_id,
+                "member_id": member_id,
+                "member_token_hash": token_hash,
+                "choice": choice,
+            },
+        )
+        return {
+            "accepted": True,
+            "government_id": government_id,
+            "motion_id": motion_id,
+            "member_id": member_id,
+            "choice": choice,
+            "event_id": event.event_id,
+            "member_token_stored_in_plaintext": False,
+        }
+
+    def close_no_confidence_vote(
+        self,
+        government_id: str,
+        motion_id: str,
+        owner_secret: str,
+    ) -> dict[str, Any]:
+        self._verify_owner(owner_secret)
+        government_id = _identifier(government_id, "government_id")
+        motion_id = _identifier(motion_id, "motion_id")
+        government = self._load_state()["governments"].get(government_id)
+        vote = government.get("current_no_confidence_vote") if government else None
+        if government is None or government["status"] != "ACTIVE" or vote is None or vote["status"] != "OPEN":
+            raise GovernmentError("Only an OPEN no-confidence motion can be closed.")
+        if vote["motion_id"] != motion_id:
+            raise GovernmentError("No-confidence close references the wrong motion.")
+        if self.engine.simulation_time < parse_datetime(vote["closes_at"]):
+            raise GovernmentError("No-confidence vote cannot close before its configured closing time.")
+        payload = self._sign(
+            "government.no_confidence_vote_closed",
+            {"government_id": government_id, "motion_id": motion_id},
+            owner_secret,
+        )
+        event = self.engine.record_domain_event(
+            "government.no_confidence_vote_closed",
+            payload,
+        )
+        return {
+            "closed": True,
+            "government_id": government_id,
+            "motion_id": motion_id,
+            "closed_at": event.occurred_at,
+        }
+
+    def certify_no_confidence_vote(
+        self,
+        government_id: str,
+        motion_id: str,
+        owner_secret: str,
+    ) -> dict[str, Any]:
+        self._verify_owner(owner_secret)
+        government_id = _identifier(government_id, "government_id")
+        motion_id = _identifier(motion_id, "motion_id")
+        government = self._load_state()["governments"].get(government_id)
+        vote = government.get("current_no_confidence_vote") if government else None
+        if government is None or government["status"] != "ACTIVE" or vote is None or vote["status"] != "CLOSED":
+            raise GovernmentError("Only a closed no-confidence motion can be certified.")
+        if vote["motion_id"] != motion_id:
+            raise GovernmentError("No-confidence certification references the wrong motion.")
+        parliament = self.parliament._load_state()["parliaments"][government["parliament_id"]]
+        base = self._confidence_result(
+            parliament,
+            vote,
+            utc_iso(self.engine.simulation_time),
+        )
+        result = {
+            **base,
+            "motion_id": motion_id,
+            "motion_type": "NO_CONFIDENCE",
+            "government_status": "DISMISSED" if base["vote_status"] == "PASSED" else "ACTIVE",
+        }
+        payload = self._sign(
+            "government.no_confidence_vote_certified",
+            {"government_id": government_id, "motion_id": motion_id, "result": result},
+            owner_secret,
+        )
+        event = self.engine.record_domain_event(
+            "government.no_confidence_vote_certified",
+            payload,
+        )
+        return {
+            "certified": True,
+            "government_id": government_id,
+            "motion_id": motion_id,
+            "status": result["government_status"],
+            "result": result,
+            "event_id": event.event_id,
+            "official_world_modified": False,
         }
