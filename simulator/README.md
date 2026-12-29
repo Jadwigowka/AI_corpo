@@ -439,6 +439,17 @@ python -m simulator --sandbox-review-employee-training TRAINING_ID REJECTED
 
 W GUI dostępna jest zakładka **Szkolenia** z tworzeniem, rozpoczynaniem, zgłaszaniem ukończenia i oceną wyników. Rejestr jest wyłącznie sandboxowy: nie uruchamia kursów ani agentów, nie zmienia HR, wynagrodzeń, zatrudnienia ani statusów runtime.
 
+### Katalog programów szkoleniowych
+
+Katalog zawiera wersjonowane w kodzie szablony programów z modułami, materiałem do nauki, ćwiczeniem i sprawdzalnymi kryteriami akceptacji. Aktualne programy obejmują Python, SQL, zapewnienie jakości oraz realizację projektów. Rekomendacje kompetencyjne dołączają dopasowany program, jeśli istnieje dokładny alias kompetencji; brak dopasowania nie blokuje ręcznego utworzenia szkolenia.
+
+Katalog jest odczytowy i nie zapisuje postępu ani nie uruchamia kursów. Obecny cykl szkolenia nadal wymaga osobnego utworzenia planu, jawnego startu przez operatora, zgłoszenia dowodów przez pracownika i niezależnej oceny recenzenta. Następnym etapem będzie powiązanie kopii programu z konkretnym szkoleniem oraz ewidencja ukończenia modułów i ćwiczeń.
+
+CLI:
+```bash
+python -m simulator --sandbox-skill-training-recommendations
+```
+
 ## Rekomendacje przydziału zadań — sandbox
 
 Dla zadania w statusie `OPEN`, `ASSIGNED`, `FAILED` lub `CHANGES_REQUESTED` można wyświetlić rekomendowanych pracowników. Lista obejmuje wyłącznie osoby:
