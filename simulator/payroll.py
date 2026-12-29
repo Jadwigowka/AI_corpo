@@ -306,7 +306,7 @@ class PayrollSimulator:
                     or prior.get("reference") != f"PAYROLL-{organization_id}-{period}"
                     or prior.get("description")
                     != f"Monthly salary for {employee_id}, period {period}."
-                    or prior.get("transaction_type") != "INTERNAL_TRANSFER"
+                    or prior.get("transaction_type") != "PAYROLL"
                     or prior_entries != expected_entries
                 ):
                     raise SimulationError(
@@ -419,6 +419,7 @@ class PayrollSimulator:
                 f"PAYROLL-{organization_id}-{period}",
                 f"Monthly salary for {employee_id}, period {period}.",
                 owner_secret=owner_secret,
+                transaction_type="PAYROLL",
             )
             results.append({
                 "employee_id": employee_id,
