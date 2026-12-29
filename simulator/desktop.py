@@ -1428,10 +1428,10 @@ class CompanySimulationWindow:
         ]
         warehouse_id = None
         if warehouses:
-            choices = "\\n".join(f"{item['name']} — {item['warehouse_id']}" for item in warehouses)
+            choices = "\n".join(f"{item['name']} — {item['warehouse_id']}" for item in warehouses)
             warehouse_id = simpledialog.askstring(
                 "Magazyn docelowy",
-                "Wpisz ID magazynu. Puste pole wybierze pierwszy utworzony magazyn.\\n\\n" + choices,
+                "Wpisz ID magazynu. Puste pole wybierze pierwszy utworzony magazyn.\n\n" + choices,
                 parent=self.window,
             )
             if warehouse_id is None:
