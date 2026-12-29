@@ -105,6 +105,10 @@ class CompanySimulationWindow:
         ttk.Button(performance_review_toolbar, text="Pokaż dane", command=self.show_performance_review_details).pack(side="left", padx=4)
         ttk.Button(performance_review_toolbar, text="Wprowadź ocenę", command=self.submit_performance_review).pack(side="left", padx=4)
         ttk.Button(performance_review_toolbar, text="Zatwierdź / odrzuć", command=self.finalize_performance_review).pack(side="left", padx=4)
+        collaboration_report_toolbar = ttk.Frame(performance_tab)
+        collaboration_report_toolbar.pack(fill="x", pady=(0, 5))
+        ttk.Button(collaboration_report_toolbar, text="Raport współpracy", command=self.show_collaboration_report).pack(side="left", padx=(0, 4))
+        ttk.Button(collaboration_report_toolbar, text="Porównaj okresy", command=self.compare_collaboration_periods).pack(side="left", padx=4)
         self.performance_review_tree = ttk.Treeview(
             performance_tab,
             columns=("id", "employee", "period", "score", "status", "evaluator"),
@@ -2986,6 +2990,124 @@ class CompanySimulationWindow:
             "\n\n".join(lines),
             parent=self.window,
         )
+
+    def _ask_collaboration_period(self, title: str) -> tuple[str, str] | None:
+        period_start = simpledialog.askstring(
+            title, "Data początkowa (YYYY-MM-DD):", parent=self.window,
+        )
+        if not period_start:
+            return None
+        period_end = simpledialog.askstring(
+            title, "Data końcowa (YYYY-MM-DD):", parent=self.window,
+        )
+        if not period_end:
+            return None
+        return period_start.strip(), period_end.strip()
+
+    def _show_collaboration_rows(self, title: str, summary: str, rows: list[dict[str, Any]]) -> None:
+        dialog = tk.Toplevel(self.window)
+        dialog.title(title)
+        dialog.geometry("1050x560")
+        dialog.minsize(760, 380)
+        frame = ttk.Frame(dialog, padding=10)
+        frame.pack(fill="both", expand=True)
+        ttk.Label(frame, text=summary, wraplength=1000, justify="left").pack(anchor="w", pady=(0, 8))
+        columns = ("scope", "name", "events", "metrics")
+        tree = ttk.Treeview(frame, columns=columns, show="headings")
+        for column, heading, width in (
+            ("scope", "Poziom", 100), ("name", "Dział / pracownik", 220),
+            ("events", "Zdarzenia / zmiana", 130), ("metrics", "Liczniki / zmiany", 540),
+        ):
+            tree.heading(column, text=heading)
+            tree.column(column, width=width, minwidth=80, anchor="w")
+        scrollbar = ttk.Scrollbar(frame, orient="vertical", command=tree.yview)
+        tree.configure(yscrollcommand=scrollbar.set)
+        tree.pack(side="left", fill="both", expand=True)
+        scrollbar.pack(side="right", fill="y")
+        for row in rows:
+            metrics = row.get("metric_changes", row.get("metrics", {}))
+            tree.insert("", "end", values=(
+                row.get("scope", ""), row.get("name", ""),
+                row.get("events", 0), json.dumps(metrics, ensure_ascii=False, sort_keys=True),
+            ))
+        ttk.Label(
+            dialog, text="Raport opisuje wyłącznie zarejestrowane zdarzenia; nie ocenia jakości współpracy.",
+        ).pack(anchor="w", padx=10, pady=(0, 8))
+
+    def show_collaboration_report(self) -> None:
+        organization_id = simpledialog.askstring(
+            "Raport współpracy", "ID organizacji (ALL = cała korporacja):",
+            initialvalue="ALL", parent=self.window,
+        )
+        if not organization_id:
+            return
+        period = self._ask_collaboration_period("Raport współpracy")
+        if not period:
+            return
+        try:
+            report = self.company.get_collaboration_report(
+                period[0], period[1],
+                organization_id=None if organization_id.strip().upper() == "ALL" else organization_id.strip(),
+            )
+            rows = []
+            for department in report["by_department"]:
+                rows.append({
+                    "scope": "Dział", "name": department["department"],
+                    "events": department["events_in_period"], "metrics": department["metrics"],
+                })
+            for employee in report["by_employee"]:
+                rows.append({
+                    "scope": "Pracownik",
+                    "name": f'{employee["display_name"]} ({employee["employee_id"]}) — {employee["department"]}',
+                    "events": employee["events_in_period"], "metrics": employee["metrics"],
+                })
+            summary = (
+                f'Okres: {report["period_start"]} – {report["period_end"]}; organizacja: {report["organization_id"]}; '
+                f'aktywni pracownicy: {report["active_employees"]}; z udokumentowaną aktywnością: '
+                f'{report["employees_with_events"]}; zdarzenia łącznie: {report["events_in_period"]}.'
+            )
+            self._show_collaboration_rows("Raport współpracy", summary, rows)
+        except SimulationError as exc:
+            messagebox.showerror("Nie wygenerowano raportu", str(exc), parent=self.window)
+
+    def compare_collaboration_periods(self) -> None:
+        organization_id = simpledialog.askstring(
+            "Porównanie współpracy", "ID organizacji (ALL = cała korporacja):",
+            initialvalue="ALL", parent=self.window,
+        )
+        if not organization_id:
+            return
+        first = self._ask_collaboration_period("Pierwszy okres")
+        if not first:
+            return
+        second = self._ask_collaboration_period("Drugi okres")
+        if not second:
+            return
+        try:
+            result = self.company.compare_collaboration_periods(
+                first[0], first[1], second[0], second[1],
+                organization_id=None if organization_id.strip().upper() == "ALL" else organization_id.strip(),
+            )
+            rows = []
+            for department in result["by_department"]:
+                rows.append({
+                    "scope": "Dział", "name": department["department"],
+                    "events": department["events_change"], "metric_changes": department["metric_changes"],
+                })
+            for employee in result["by_employee"]:
+                rows.append({
+                    "scope": "Pracownik",
+                    "name": f'{employee["display_name"]} ({employee["employee_id"]}) — {employee["department"]}',
+                    "events": employee["events_change"], "metric_changes": employee["metric_changes"],
+                })
+            summary = (
+                f'Okres 1: {first[0]} – {first[1]}; okres 2: {second[0]} – {second[1]}; '
+                f'zmiana liczby zdarzeń: {result["events_change"]:+d}; zmiana liczby osób aktywnych: '
+                f'{result["employees_with_events_change"]:+d}.'
+            )
+            self._show_collaboration_rows("Porównanie okresów współpracy", summary, rows)
+        except SimulationError as exc:
+            messagebox.showerror("Nie porównano okresów", str(exc), parent=self.window)
 
     def _selected_performance_review_id(self) -> str | None:
         selection = self.performance_review_tree.selection()
