@@ -893,6 +893,12 @@ class GovernmentSimulatorTests(unittest.TestCase):
         self.assertEqual(retried["work_item_id"], work_item_id)
         self.assertEqual(len(execution._linked_items(directive["directive_id"])), 1)
 
+        with self.assertRaisesRegex(Exception, "Owner authorization failed"):
+            execution.companies.assign_work_item(
+                work_item_id,
+                "EXEC-AGENT-001",
+                actor_id="OWNER",
+            )
         assigned = execution.assign_directive(
             directive["directive_id"],
             "EXEC-AGENT-001",
@@ -900,6 +906,7 @@ class GovernmentSimulatorTests(unittest.TestCase):
         )
         self.assertEqual(assigned["execution_status"], "ASSIGNED")
         self.assertEqual(assigned["assignee_id"], "EXEC-AGENT-001")
+        self.assertTrue(assigned["agent_assignment_created"])
         with self.assertRaisesRegex(GovernmentExecutionError, "not registered as an employee"):
             execution.assign_directive(
                 directive["directive_id"],
