@@ -39,7 +39,7 @@ class IntegratedWorldReportCliTests(unittest.TestCase):
         self.assertEqual(report["mode"], "SANDBOX")
         self.assertEqual(
             set(report["domains"]),
-            {"companies", "economy", "politics", "parliament", "government", "legislation"},
+            {"companies", "economy", "politics", "parliament", "government", "legislation", "payroll"},
         )
         self.assertFalse(report["official_world_modified"])
         self.assertTrue(
