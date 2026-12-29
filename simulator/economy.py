@@ -4154,8 +4154,20 @@ class EconomySimulator:
             tax_collected = sum(
                 item["amount_minor"] for item in tax if item["status"] == "PAID"
             )
-            payroll_withholding_collected = sum(
+            payroll_withholding_gross = sum(
                 item["withheld_minor"] for item in payroll_tax
+            )
+            payroll_withholding_reversed = sum(
+                item["reversed_minor"] for item in payroll_tax
+            )
+            payroll_withholding_collected = sum(
+                item["net_collected_minor"] for item in payroll_tax
+            )
+            payroll_withholding_count = sum(
+                item["status"] == "COLLECTED" for item in payroll_tax
+            )
+            payroll_withholding_reversal_count = sum(
+                item["status"] == "REVERSED" for item in payroll_tax
             )
             expenditure_committed = sum(
                 item["amount_minor"] for item in contracts if item["status"] == "APPROVED"
@@ -4184,9 +4196,12 @@ class EconomySimulator:
                 "sales_tax_due_srt": _format_srt(tax_due),
                 "sales_tax_collected_minor": tax_collected,
                 "sales_tax_collected_srt": _format_srt(tax_collected),
+                "payroll_withholding_gross_minor": payroll_withholding_gross,
+                "payroll_withholding_reversed_minor": payroll_withholding_reversed,
                 "payroll_withholding_collected_minor": payroll_withholding_collected,
                 "payroll_withholding_collected_srt": _format_srt(payroll_withholding_collected),
-                "payroll_withholding_transaction_count": len(payroll_tax),
+                "payroll_withholding_transaction_count": payroll_withholding_count,
+                "payroll_withholding_reversal_count": payroll_withholding_reversal_count,
                 "public_expenditure_committed_minor": expenditure_committed,
                 "public_expenditure_paid_minor": expenditure_paid,
                 "public_expenditure_contract_count": len(contracts),
@@ -4216,11 +4231,20 @@ class EconomySimulator:
                 "available_minor": sum(item["available_minor"] for item in budget_rows),
                 "sales_tax_due_minor": sum(item["sales_tax_due_minor"] for item in budget_rows),
                 "sales_tax_collected_minor": sum(item["sales_tax_collected_minor"] for item in budget_rows),
+                "payroll_withholding_gross_minor": sum(
+                    item["payroll_withholding_gross_minor"] for item in budget_rows
+                ),
+                "payroll_withholding_reversed_minor": sum(
+                    item["payroll_withholding_reversed_minor"] for item in budget_rows
+                ),
                 "payroll_withholding_collected_minor": sum(
                     item["payroll_withholding_collected_minor"] for item in budget_rows
                 ),
                 "payroll_withholding_transaction_count": sum(
                     item["payroll_withholding_transaction_count"] for item in budget_rows
+                ),
+                "payroll_withholding_reversal_count": sum(
+                    item["payroll_withholding_reversal_count"] for item in budget_rows
                 ),
                 "public_expenditure_committed_minor": sum(
                     item["public_expenditure_committed_minor"] for item in budget_rows
@@ -4235,6 +4259,12 @@ class EconomySimulator:
                 "available": _format_srt(sum(item["available_minor"] for item in budget_rows)),
                 "sales_tax_due": _format_srt(sum(item["sales_tax_due_minor"] for item in budget_rows)),
                 "sales_tax_collected": _format_srt(sum(item["sales_tax_collected_minor"] for item in budget_rows)),
+                "payroll_withholding_gross": _format_srt(sum(
+                    item["payroll_withholding_gross_minor"] for item in budget_rows
+                )),
+                "payroll_withholding_reversed": _format_srt(sum(
+                    item["payroll_withholding_reversed_minor"] for item in budget_rows
+                )),
                 "payroll_withholding_collected": _format_srt(sum(
                     item["payroll_withholding_collected_minor"] for item in budget_rows
                 )),
