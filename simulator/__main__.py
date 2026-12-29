@@ -832,7 +832,24 @@ def main() -> int:
                     lost_quantity=int(lost_text), note=args.description,
                 )
             elif args.sandbox_arrive_freight_shipment is not None:
-                result = transport.arrive_shipment(args.sandbox_arrive_freight_shipment, note=args.result)
+                freight = transport._shipment(args.sandbox_arrive_freight_shipment)
+                owner_secret = None
+                if freight["reference_type"] == "INTERCOMPANY_SHIPMENT":
+                    linked = IntercompanySimulator(engine)._get_shipment(freight["reference_id"])
+                    trade_order = IntercompanySimulator(engine)._get_order(linked["order_id"])
+                    if (
+                        trade_order.get("buyer_account_id")
+                        and not freight["damaged_quantity"]
+                        and not freight["lost_quantity"]
+                    ):
+                        owner_secret = getpass(
+                            "Owner authorization secret to settle inter-company freight delivery: "
+                        )
+                result = transport.arrive_shipment(
+                    args.sandbox_arrive_freight_shipment,
+                    note=args.result,
+                    owner_secret=owner_secret,
+                )
             elif args.sandbox_list_transport_claims:
                 result = {"transport_claims": transport.list_claims()}
             elif args.sandbox_create_transport_claim is not None:
