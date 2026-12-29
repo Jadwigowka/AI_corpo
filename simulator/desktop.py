@@ -3061,7 +3061,8 @@ class CompanySimulationWindow:
         summary = (
             f'Organizacja: {report["organization_id"]}; propozycje szkoleń: '
             f'{report["training_proposals"]}; propozycje weryfikacji: '
-            f'{report["verification_proposals"]}. '
+            f'{report["verification_proposals"]}; już aktywne szkolenia: '
+            f'{report["already_training"]}. '
             "Zaznacz propozycję szkolenia, aby utworzyć wpis PLANNED. "
             "Weryfikacja istniejącej kompetencji wymaga osobnego sprawdzenia dowodów."
         )
