@@ -1380,7 +1380,7 @@ class EconomySimulator:
                         transaction.get("actor_id") != "OWNER"
                         or transaction.get("timestamp") != event["occurred_at"]
                     ):
-                        raise EconomyError("PAYROLL transactions require OWNER authorization and a matching posting timestamp.")
+                        raise EconomyError(f"{transaction[\"transaction_type\"]} transactions require OWNER authorization and a matching posting timestamp.")
                     if len(posted_entries) != 2:
                         raise EconomyError("Payroll and payroll-withholding transfers must contain exactly two journal entries.")
                     payroll_rows = []
