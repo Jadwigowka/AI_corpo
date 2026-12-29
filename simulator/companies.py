@@ -2676,6 +2676,142 @@ class CompanySimulator:
             organization_id, employee_id, start_at, end_exclusive,
         )
 
+    def get_department_efficiency_report(
+        self, period_start: str, period_end: str,
+        organization_id: str | None = None,
+    ) -> dict[str, Any]:
+        """Return read-only workload, delivery and verified-skill coverage by department."""
+        start_day, end_day, start_at, end_exclusive = self._parse_performance_period(
+            period_start, period_end,
+        )
+        organizations = [
+            entity for entity in self.engine.state["entities"].values()
+            if entity.get("entity_type") == "organization"
+            and (
+                organization_id is None
+                or entity.get("attributes", {}).get("organization_id") == organization_id
+            )
+        ]
+        if organization_id is not None and not organizations:
+            raise SimulationError(f"Unknown organization: {organization_id}")
+
+        work_state = self._project_work_state()
+        profiles = work_state["employee_skill_profiles"]
+        departments: dict[tuple[str, str], dict[str, Any]] = {}
+        employee_rows = []
+        active_employee_ids: set[tuple[str, str]] = set()
+        for organization in sorted(organizations, key=lambda item: item["entity_id"]):
+            org_id = organization.get("attributes", {}).get("organization_id")
+            if not org_id:
+                continue
+            employments = [
+                entity for entity in self.engine.state["entities"].values()
+                if entity.get("entity_type") == "employment"
+                and entity["entity_id"].startswith(f"employment-{org_id}-")
+                and entity.get("attributes", {}).get("employment_status") == "active_working_assignment"
+            ]
+            for employment in sorted(employments, key=lambda item: item["entity_id"]):
+                attrs = employment["attributes"]
+                employee_id = attrs.get("employee_id")
+                person = self.engine.state["entities"].get(f"agent-{employee_id}") if employee_id else None
+                if person is None:
+                    continue
+                department = attrs.get("department") or "Unassigned"
+                evidence = self._employee_performance_evidence(
+                    org_id, employee_id, start_at, end_exclusive,
+                )
+                profile = profiles.get(f"{org_id}:{employee_id}", {})
+                verified_skills = sorted({
+                    skill.get("name", skill.get("key", ""))
+                    for skill in profile.get("skills", [])
+                    if skill.get("verified") is True and skill.get("name", skill.get("key"))
+                })
+                metrics = {
+                    "tasks_assigned": evidence["tasks_assigned_in_period"],
+                    "tasks_submitted": evidence["tasks_submitted_in_period"],
+                    "tasks_accepted": evidence["tasks_accepted_in_period"],
+                    "rework_requests": evidence["rework_requests_in_period"],
+                    "failed_attempts": evidence["failed_attempts_in_period"],
+                    "accepted_on_time": evidence["accepted_on_time"],
+                    "accepted_late": evidence["accepted_late"],
+                    "accepted_with_deadline": evidence["accepted_with_deadline"],
+                }
+                row = {
+                    "organization_id": org_id,
+                    "employee_id": employee_id,
+                    "display_name": person.get("attributes", {}).get("display_name")
+                    or person.get("attributes", {}).get("name") or employee_id,
+                    "department": department,
+                    **metrics,
+                    "on_time_rate_pct": evidence["on_time_rate_pct"],
+                    "verified_skill_count": len(verified_skills),
+                    "verified_skills": verified_skills,
+                }
+                employee_rows.append(row)
+                active_employee_ids.add((org_id, employee_id))
+                key = (org_id, department)
+                dept = departments.setdefault(key, {
+                    "organization_id": org_id,
+                    "department": department,
+                    "active_employees": 0,
+                    "employees_with_verified_skills": 0,
+                    "verified_skill_records": 0,
+                    **{name: 0 for name in metrics},
+                })
+                dept["active_employees"] += 1
+                dept["employees_with_verified_skills"] += int(bool(verified_skills))
+                dept["verified_skill_records"] += len(verified_skills)
+                for name, value in metrics.items():
+                    dept[name] += value
+
+        for item in work_state["work_items"].values():
+            key = (item.get("organization_id"), item.get("department") or "Unassigned")
+            dept = departments.get(key)
+            if dept is None:
+                continue
+            if item.get("status") in {"OPEN", "ASSIGNED", "IN_PROGRESS", "SUBMITTED_FOR_REVIEW", "FAILED", "CHANGES_REQUESTED"}:
+                dept.setdefault("current_backlog", 0)
+                dept["current_backlog"] += 1
+                due_at = item.get("due_at")
+                if due_at and parse_datetime(due_at) < self.engine.simulation_time:
+                    dept.setdefault("current_overdue_backlog", 0)
+                    dept["current_overdue_backlog"] += 1
+
+        department_rows = []
+        for key in sorted(departments):
+            row = departments[key]
+            row.setdefault("current_backlog", 0)
+            row.setdefault("current_overdue_backlog", 0)
+            row["on_time_rate_pct"] = (
+                round(row["accepted_on_time"] * 100 / row["accepted_with_deadline"], 1)
+                if row["accepted_with_deadline"] else None
+            )
+            row["skill_coverage_pct"] = (
+                round(row["employees_with_verified_skills"] * 100 / row["active_employees"], 1)
+                if row["active_employees"] else None
+            )
+            department_rows.append(row)
+
+        return {
+            "period_start": start_day.isoformat(),
+            "period_end": end_day.isoformat(),
+            "organization_id": organization_id or "ALL",
+            "active_employees": len(employee_rows),
+            "by_department": department_rows,
+            "by_employee": sorted(
+                employee_rows, key=lambda row: (
+                    row["organization_id"], row["department"], row["display_name"], row["employee_id"],
+                ),
+            ),
+            "interpretation_note": (
+                "This is a descriptive report, not a productivity score. Task counts depend on "
+                "assignment volume and task difficulty. Skill coverage counts only verified skills "
+                "in the current profile; it does not prove that a skill was used during this period. "
+                "Backlog values are a current snapshot, while task metrics refer to the selected period."
+            ),
+            "read_only": True,
+        }
+
     def get_collaboration_report(
         self, period_start: str, period_end: str,
         organization_id: str | None = None,
