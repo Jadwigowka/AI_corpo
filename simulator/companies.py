@@ -2635,6 +2635,9 @@ class CompanySimulator:
             raise SimulationError("An evaluator ID is required.")
         if evaluator_id.strip() == review["employee_id"]:
             raise SimulationError("Employees cannot evaluate their own performance review.")
+        self._performance_review_employee(
+            review["organization_id"], evaluator_id.strip(),
+        )
         if not isinstance(ratings, dict) or set(ratings) != set(self.PERFORMANCE_REVIEW_DIMENSIONS):
             raise SimulationError(
                 "Ratings must contain exactly quality, timeliness, collaboration and competency_development."
