@@ -32,7 +32,7 @@ Dostępne funkcje:
 - zlecenia produkcyjne rezerwujące wszystkie składniki atomowo;
 - rozpoczęcie, ukończenie i anulowanie produkcji; ukończenie zużywa materiały i zwiększa stan produktu;
 - raporty ilości dostępnych i zarezerwowanych zasobów, poziomów uzupełnienia oraz wielkości produkcji;
-- zamówienia klientów dla dostępnych produktów fizycznych, rezerwacja gotowego stanu, dostawa i anulowanie bez obsługi płatności;
+- zamówienia klientów dla dostępnych produktów fizycznych, rezerwacja gotowego stanu, dostawa i anulowanie bez obsługi płatności;\n- backend zamówień międzyfirmowych: akceptacja lub odrzucenie przez dostawcę, rezerwacja towaru, przygotowanie i wysyłka, potwierdzenie odbioru oraz ewidencja ilości przyjętej przez kupującego;
 - dzienne cykle firmowe i raporty operacyjne.
 
 ## Połączenie z Agent Managerem
@@ -115,3 +115,10 @@ python -m simulator --sandbox-cancel-customer-order ORDER_ID --reason "Klient wy
 ```
 
 W GUI wybierz produkt fizyczny w zakładce **Produkty i usługi**, a następnie przejdź do **Zamówienia** i użyj odpowiednich operacji.
+
+
+### Zamówienia międzyfirmowe — backend sandbox
+
+Moduł `simulator.intercompany.IntercompanySimulator` obsługuje niepłatne zamówienia pomiędzy dwiema różnymi organizacjami. Dostawca może zaakceptować albo odrzucić zamówienie. Akceptacja rezerwuje produkt dostawcy. Następnie można utworzyć przesyłkę, oznaczyć ją jako wysłaną i potwierdzić odbiór. Po odbiorze stan dostawcy jest pomniejszany, a ilość przyjęta jest zapisywana w ewidencji przychodzącego magazynu kupującego.
+
+Obecnie jest to API backendowe; integracja z GUI i CLI pozostaje do wykonania. Anulowanie po wysłaniu przesyłki jest blokowane — wymaga osobnego procesu zwrotu lub obsługi wyjątku. Moduł nie obsługuje cen, faktur, płatności ani SRT.
