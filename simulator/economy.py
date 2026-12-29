@@ -67,6 +67,11 @@ def _reward_operation_id(contract_id: str) -> str:
     return f"REWARD-{digest}"
 
 
+def _sale_operation_id(order_id: str) -> str:
+    digest = hashlib.sha256(order_id.encode("utf-8")).hexdigest()[:32]
+    return f"SALE-{digest}"
+
+
 class EconomyError(SimulationError):
     """Raised when a sandbox economy operation violates ledger rules."""
 
@@ -144,12 +149,141 @@ class EconomySimulator:
         reward_paid: set[str] = set()
         work_items: dict[str, dict[str, Any]] = {}
         accepted_work_events: dict[str, dict[str, Any]] = {}
+        product_prices: dict[str, dict[str, Any]] = {}
+        customer_orders: dict[str, dict[str, Any]] = {}
+        settled_customer_orders: set[str] = set()
+        market_sales: list[dict[str, Any]] = []
 
         for event in self.engine.state["domain_events"]:
             event_type = event["event_type"]
             payload = event["payload"]
 
-            if event_type == "company.work_item_created":
+            if event_type == "company.customer_order_created":
+                order = payload.get("order")
+                if not isinstance(order, dict):
+                    raise EconomyError("Stored customer order has an invalid payload.")
+                order_id = _require_identifier(order.get("order_id"), "order_id")
+                if order_id in customer_orders:
+                    raise EconomyError(f"Duplicate customer order: {order_id}")
+                customer_orders[order_id] = {
+                    "order_id": order_id,
+                    "product_id": _require_identifier(order.get("product_id"), "product_id"),
+                    "organization_id": _require_identifier(order.get("organization_id"), "organization_id"),
+                    "quantity": order.get("quantity"),
+                    "buyer": str(order.get("buyer", "")),
+                    "buyer_account_id": order.get("buyer_account_id"),
+                    "seller_account_id": order.get("seller_account_id"),
+                    "unit_price_minor": order.get("unit_price_minor"),
+                    "total_price_minor": order.get("total_price_minor"),
+                    "currency": order.get("currency"),
+                    "status": "REQUESTED",
+                }
+                if "buyer_account_id" in order:
+                    price = product_prices.get(order["product_id"])
+                    if price is None:
+                        raise EconomyError("A priced customer order requires an active SRT product price.")
+                    expected_total = price["unit_price_minor"] * order["quantity"]
+                    if (
+                        order.get("seller_account_id") != price["seller_account_id"]
+                        or order.get("unit_price_minor") != price["unit_price_minor"]
+                        or order.get("total_price_minor") != expected_total
+                        or order.get("currency") != "SRT"
+                    ):
+                        raise EconomyError("Customer order price snapshot does not match the active product price.")
+            elif event_type == "company.customer_order_accepted":
+                order = customer_orders.get(payload.get("order_id"))
+                if order is not None:
+                    if order["status"] != "REQUESTED":
+                        raise EconomyError("Only a REQUESTED customer order can be accepted.")
+                    order["status"] = "ACCEPTED"
+            elif event_type == "company.customer_order_cancelled":
+                order = customer_orders.get(payload.get("order_id"))
+                if order is not None:
+                    if order["status"] not in {"REQUESTED", "ACCEPTED"}:
+                        raise EconomyError("Only a requested or accepted customer order can be cancelled.")
+                    order["status"] = "CANCELLED"
+            elif event_type == "company.customer_order_delivered":
+                order = customer_orders.get(payload.get("order_id"))
+                if order is not None:
+                    if order["buyer_account_id"]:
+                        raise EconomyError("A priced customer order must settle SRT at delivery.")
+                    order["status"] = "DELIVERED"
+            elif event_type == "company.customer_order_settled":
+                self._verify_owner_payload_signature(event_type, payload)
+                settlement = payload.get("settlement")
+                transaction = payload.get("transaction")
+                posted_entries = payload.get("entries")
+                if not isinstance(settlement, dict) or not isinstance(transaction, dict) or not isinstance(posted_entries, list):
+                    raise EconomyError("Customer sale settlement has an invalid payload.")
+                order_id = _require_identifier(settlement.get("order_id"), "order_id")
+                order = customer_orders.get(order_id)
+                if order is None or order["status"] != "ACCEPTED":
+                    raise EconomyError("Only an accepted customer order can be settled.")
+                if order_id in settled_customer_orders:
+                    raise EconomyError(f"Customer order was settled more than once: {order_id}")
+                required_fields = (
+                    "product_id", "organization_id", "buyer_account_id",
+                    "seller_account_id", "quantity", "unit_price_minor",
+                    "total_price_minor", "currency",
+                )
+                if any(settlement.get(key) != order.get(key) for key in required_fields):
+                    raise EconomyError("Sale settlement does not match the customer's frozen order terms.")
+                if settlement.get("currency") != "SRT":
+                    raise EconomyError("Only SRT customer sale settlements are supported.")
+                amount = _require_amount(settlement.get("total_price_minor"))
+                if (
+                    type(settlement.get("quantity")) is not int
+                    or settlement["quantity"] < 1
+                    or type(settlement.get("unit_price_minor")) is not int
+                    or settlement["unit_price_minor"] < 1
+                    or settlement["unit_price_minor"] * settlement["quantity"] != amount
+                ):
+                    raise EconomyError("Customer sale total does not equal quantity multiplied by unit price.")
+                expected_entries = sorted([
+                    (settlement["buyer_account_id"], "CREDIT", str(amount)),
+                    (settlement["seller_account_id"], "DEBIT", str(amount)),
+                ])
+                actual_entries = []
+                for entry in posted_entries:
+                    if not isinstance(entry, dict):
+                        raise EconomyError("Customer sale journal entry is invalid.")
+                    actual_entries.append((
+                        str(entry.get("account_id", "")),
+                        str(entry.get("side", "")),
+                        str(entry.get("amount_minor", "")),
+                    ))
+                if len(posted_entries) != 2 or sorted(actual_entries) != expected_entries:
+                    raise EconomyError("Customer sale must debit the buyer and credit the seller for the exact order total.")
+                if (
+                    transaction.get("transaction_type") != "INTERNAL_TRANSFER"
+                    or transaction.get("status") != "POSTED"
+                    or transaction.get("actor_id") != "OWNER"
+                    or transaction.get("operation_id") != _sale_operation_id(order_id)
+                    or transaction.get("reference") != order_id
+                    or transaction.get("description") != f"Customer sale settlement for {order_id}"
+                    or transaction.get("timestamp") != event["occurred_at"]
+                    or transaction.get("reverses_transaction_id")
+                ):
+                    raise EconomyError("Customer sale transaction does not match its signed settlement event.")
+                transactions.append({
+                    field: str(transaction.get(field, ""))
+                    for field in TRANSACTION_FIELDS
+                })
+                for entry in posted_entries:
+                    entries.append({
+                        field: str(entry.get(field, ""))
+                        for field in JOURNAL_FIELDS
+                    })
+                settled_customer_orders.add(order_id)
+                order["status"] = "DELIVERED"
+                order["settlement"] = dict(settlement)
+                market_sales.append({
+                    **settlement,
+                    "transaction_id": transaction["transaction_id"],
+                    "event_id": event["event_id"],
+                    "settled_at": event["occurred_at"],
+                })
+            elif event_type == "company.work_item_created":
                 item = payload.get("work_item")
                 if isinstance(item, dict):
                     work_items[item["work_item_id"]] = {
@@ -214,6 +348,26 @@ class EconomySimulator:
                 if not isinstance(account, dict):
                     raise EconomyError("Stored account event has an invalid payload.")
                 accounts.append({field: str(account.get(field, "")) for field in ACCOUNT_FIELDS})
+            elif event_type == "economy.product_price_set":
+                self._verify_owner_payload_signature(event_type, payload)
+                price = payload.get("price")
+                if not isinstance(price, dict):
+                    raise EconomyError("Stored SRT product price has an invalid payload.")
+                product_id = _require_identifier(price.get("product_id"), "product_id")
+                product_prices[product_id] = {
+                    "product_id": product_id,
+                    "organization_id": _require_identifier(price.get("organization_id"), "organization_id"),
+                    "product_name": _require_text(price.get("product_name"), "product_name"),
+                    "seller_account_id": _require_identifier(price.get("seller_account_id"), "seller_account_id"),
+                    "unit_price_minor": _require_amount(price.get("unit_price_minor")),
+                    "currency": price.get("currency"),
+                    "approval_reference": _require_text(price.get("approval_reference"), "approval_reference"),
+                    "set_by": price.get("set_by"),
+                    "set_at": event["occurred_at"],
+                    "event_id": event["event_id"],
+                }
+                if price.get("currency") != "SRT" or price.get("set_by") != "OWNER":
+                    raise EconomyError("Product prices require SRT currency and owner approval.")
             elif event_type == "economy.transaction_posted":
                 self._verify_owner_payload_signature(event_type, payload)
                 transaction = payload.get("transaction")
@@ -524,6 +678,31 @@ class EconomySimulator:
                 or circulation["normal_side"] != "CREDIT"
             ):
                 raise EconomyError("Executed issuance requires the canonical circulation liability account.")
+        for product_id, price in product_prices.items():
+            seller = account_index.get(price["seller_account_id"])
+            if seller is None or (
+                seller["owner_type"] != "ORGANIZATION"
+                or seller["owner_id"] != price["organization_id"]
+                or seller["account_type"] != "ASSET"
+                or seller["status"] != "ACTIVE"
+            ):
+                raise EconomyError(
+                    f"Product price {product_id} requires an ACTIVE SRT asset account owned by its organization."
+                )
+        for order_id, order in customer_orders.items():
+            if order["buyer_account_id"] is None:
+                continue
+            buyer = account_index.get(order["buyer_account_id"])
+            seller = account_index.get(order["seller_account_id"])
+            if buyer is None or buyer["status"] != "ACTIVE" or buyer["account_type"] != "ASSET":
+                raise EconomyError(f"Customer order {order_id} has no active SRT buyer asset account.")
+            if seller is None or (
+                seller["owner_type"] != "ORGANIZATION"
+                or seller["owner_id"] != order["organization_id"]
+                or seller["status"] != "ACTIVE"
+                or seller["account_type"] != "ASSET"
+            ):
+                raise EconomyError(f"Customer order {order_id} has no active seller SRT account.")
         for work_item_id, contract in reward_contracts.items():
             task = work_items.get(work_item_id)
             recipient = account_index.get(contract["agent_account_id"])
@@ -560,6 +739,10 @@ class EconomySimulator:
                     reserved_by_budget.get(budget_id, 0) + contract["amount_minor"]
                 )
         self._development_reward_reserved = reserved_by_budget
+        self._product_prices = product_prices
+        self._customer_orders = customer_orders
+        self._settled_customer_orders = settled_customer_orders
+        self._market_sales = market_sales
         return accounts, transactions, entries, report
 
     @property
@@ -752,6 +935,23 @@ class EconomySimulator:
                 }
                 for contract in self._development_reward_contracts.values()
             ],
+            "product_prices": [
+                {
+                    **price,
+                    "unit_price_srt": _format_srt(price["unit_price_minor"]),
+                }
+                for price in self._product_prices.values()
+            ],
+            "market_sales": [
+                {
+                    **sale,
+                    "unit_price_srt": _format_srt(sale["unit_price_minor"]),
+                    "total_price_srt": _format_srt(sale["total_price_minor"]),
+                }
+                for sale in self._market_sales
+            ],
+            "market_sales_count": len(self._market_sales),
+            "market_sales_total_minor": sum(item["total_price_minor"] for item in self._market_sales),
             "issuance_requests": [
                 {
                     "request_id": request["request_id"],
