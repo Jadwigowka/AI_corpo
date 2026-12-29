@@ -92,3 +92,23 @@ class IntercompanySimulatorTests(unittest.TestCase):
         self.trade.dispatch_shipment(shipment["shipment_id"])
         with self.assertRaisesRegex(SimulationError, "dispatched shipment"):
             self.trade.cancel_order(order["order_id"], "Cannot cancel after dispatch.")
+
+    def test_cancelling_prepared_shipment_releases_reserved_stock(self):
+        order = self.trade.create_order("ACME-001", "BETA-001", self.product_id, 3)
+        self.trade.accept_order(order["order_id"])
+        self.trade.create_shipment(order["order_id"])
+        cancelled = self.trade.cancel_order(order["order_id"], "Buyer withdrew before dispatch.")
+        self.assertEqual(cancelled["status"], "CANCELLED")
+        self.assertEqual(self.trade.list_shipments()[0]["status"], "CANCELLED")
+        stock = self.company._get_product(self.product_id)
+        self.assertEqual((stock["stock_quantity"], stock["stock_reserved"]), (8, 0))
+
+    def test_shipment_cannot_be_delivered_twice(self):
+        order = self.trade.create_order("ACME-001", "BETA-001", self.product_id, 2)
+        self.trade.accept_order(order["order_id"])
+        shipment = self.trade.create_shipment(order["order_id"])
+        self.trade.dispatch_shipment(shipment["shipment_id"])
+        self.trade.deliver_shipment(shipment["shipment_id"])
+        with self.assertRaisesRegex(SimulationError, "in-transit"):
+            self.trade.deliver_shipment(shipment["shipment_id"])
+        self.assertEqual(self.trade.incoming_inventory("ACME-001")[0]["quantity_received"], 2)
