@@ -240,6 +240,7 @@ class RuntimeGatewayTests(unittest.TestCase):
             context = gateway.build_context("AGENT-001")
             self.assertEqual(context.agent_id, "AGENT-001")
             self.assertIn("osobowosc.md", context.memory)
+            self.assertIn("WORLD_MEMORY.md", context.shared_memory)
             self.assertEqual(len(context.inbox), 1)
 
 
