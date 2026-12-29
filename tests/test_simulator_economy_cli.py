@@ -760,5 +760,33 @@ class EconomyCliTests(unittest.TestCase):
         self.assertEqual(ministry["public_expenditure_paid_minor"], 2500)
         self.assertFalse(public_budget["official_world_modified"])
 
+
+    def test_cli_can_open_typed_liability_and_revenue_accounts(self):
+        code, liability_output = self.run_cli(
+            "--sandbox-economy-open-account-typed",
+            "BANK-DEPOSITS-CLI",
+            "BANK",
+            "BANK-CLI",
+            "LIABILITY",
+            "OWNER",
+        )
+        self.assertEqual(code, 0, liability_output)
+        liability = json.loads(liability_output)
+        self.assertEqual(liability["account"]["account_type"], "LIABILITY")
+        self.assertEqual(liability["account"]["normal_side"], "CREDIT")
+
+        code, revenue_output = self.run_cli(
+            "--sandbox-economy-open-account-typed",
+            "BANK-INTEREST-CLI",
+            "BANK",
+            "BANK-CLI",
+            "REVENUE",
+            "OWNER",
+        )
+        self.assertEqual(code, 0, revenue_output)
+        revenue = json.loads(revenue_output)
+        self.assertEqual(revenue["account"]["account_type"], "REVENUE")
+        self.assertEqual(revenue["account"]["normal_side"], "CREDIT")
+
 if __name__ == "__main__":
     unittest.main()
