@@ -2994,6 +2994,68 @@ class CompanySimulator:
             "read_only": True,
         }
 
+    def get_skill_training_recommendations(
+        self, organization_id: str | None = None,
+    ) -> dict[str, Any]:
+        """Suggest training or evidence verification; never creates training records."""
+        report = self.get_skill_gap_report(organization_id)
+        recommendations = []
+        for employee in report["by_employee"]:
+            for gap in employee["skill_gaps"]:
+                status = gap["status"]
+                if status == "UNVERIFIED":
+                    action = "VERIFY_EXISTING_SKILL"
+                    target_level = gap.get("current_level")
+                    title = f'Weryfikacja kompetencji: {gap["skill"]}'
+                    rationale = (
+                        "Profil zawiera kompetencję, ale nie jest zweryfikowany. "
+                        "Najpierw sprawdź dowody; samo szkolenie nie zastępuje weryfikacji."
+                    )
+                else:
+                    action = "PROPOSE_TRAINING"
+                    target_level = gap["required_level"]
+                    title = f'Szkolenie: {gap["skill"]} — poziom {target_level}'
+                    rationale = (
+                        "Wymaganie otwartych zadań nie jest spełnione przez zweryfikowany profil. "
+                        "Proponowany poziom docelowy odpowiada najwyższemu wymaganiu w dziale."
+                    )
+                recommendations.append({
+                    "organization_id": employee["organization_id"],
+                    "department": employee["department"],
+                    "employee_id": employee["employee_id"],
+                    "display_name": employee["display_name"],
+                    "skill": gap["skill"],
+                    "gap_status": status,
+                    "action": action,
+                    "current_level": gap.get("current_level", 0),
+                    "required_level": gap["required_level"],
+                    "suggested_target_level": target_level,
+                    "suggested_title": title,
+                    "rationale": rationale,
+                    "requires_operator_approval": True,
+                })
+        recommendations.sort(key=lambda row: (
+            row["organization_id"], row["department"], row["employee_id"],
+            row["skill"].casefold(), row["action"],
+        ))
+        return {
+            "organization_id": report["organization_id"],
+            "recommendations": recommendations,
+            "recommendation_count": len(recommendations),
+            "training_proposals": sum(
+                row["action"] == "PROPOSE_TRAINING" for row in recommendations
+            ),
+            "verification_proposals": sum(
+                row["action"] == "VERIFY_EXISTING_SKILL" for row in recommendations
+            ),
+            "interpretation_note": (
+                "Suggestions are read-only. No training record is created and no employee profile, "
+                "assignment, HR record or runtime state is changed. An operator must review each "
+                "suggestion before using create_employee_training or the existing skill verification workflow."
+            ),
+            "read_only": True,
+        }
+
     def get_collaboration_report(
         self, period_start: str, period_end: str,
         organization_id: str | None = None,
