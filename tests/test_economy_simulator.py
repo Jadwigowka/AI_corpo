@@ -2113,5 +2113,45 @@ class EconomySimulatorTests(unittest.TestCase):
         self.assertEqual(report_after["totals"]["sales_tax_collected_minor"], 25)
         self.assertEqual(report_after["totals_srt"]["sales_tax_collected"], "0.25")
 
+
+    def test_typed_account_creation_sets_normal_debit_or_credit_side(self):
+        liability = self.economy.open_account(
+            "BANK-CUSTOMER-DEPOSITS",
+            "BANK",
+            "BANK-001",
+            "OWNER",
+            account_type="LIABILITY",
+        )
+        revenue = self.economy.open_account(
+            "BANK-INTEREST-REVENUE",
+            "BANK",
+            "BANK-001",
+            "OWNER",
+            account_type="REVENUE",
+        )
+        expense = self.economy.open_account(
+            "BORROWER-INTEREST-EXPENSE",
+            "AGENT",
+            "AGENT-001",
+            "OWNER",
+            account_type="EXPENSE",
+        )
+        accounts = {
+            item["account_id"]: item for item in self.economy.report()["accounts"]
+        }
+        self.assertEqual(liability["account"]["normal_side"], "CREDIT")
+        self.assertEqual(accounts["BANK-CUSTOMER-DEPOSITS"]["account_type"], "LIABILITY")
+        self.assertEqual(accounts["BANK-CUSTOMER-DEPOSITS"]["balance_minor"], 0)
+        self.assertEqual(revenue["account"]["normal_side"], "CREDIT")
+        self.assertEqual(expense["account"]["normal_side"], "DEBIT")
+        with self.assertRaisesRegex(EconomyError, "Unsupported account_type"):
+            self.economy.open_account(
+                "BANK-INVALID-ACCOUNT",
+                "BANK",
+                "BANK-001",
+                "OWNER",
+                account_type="UNSUPPORTED",
+            )
+
 if __name__ == "__main__":
     unittest.main()
