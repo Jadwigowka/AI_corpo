@@ -53,6 +53,9 @@ def main() -> int:
     modes.add_argument("--sandbox-product-status", nargs=2, metavar=("PRODUCT_ID", "STATUS"), help="Change product lifecycle status")
     modes.add_argument("--sandbox-set-product-recipe", nargs=2, metavar=("PRODUCT_ID", "COMPONENTS_JSON"), help="Set product recipe from a JSON array")
     modes.add_argument("--sandbox-list-production-orders", action="store_true", help="List sandbox production orders")
+    modes.add_argument("--sandbox-set-product-reorder-policy", nargs=3, metavar=("PRODUCT_ID", "REORDER_POINT", "TARGET_STOCK"), help="Set finished-stock reorder point and target")
+    modes.add_argument("--sandbox-list-production-recommendations", action="store_true", help="Show material-aware finished-stock production recommendations")
+    modes.add_argument("--sandbox-create-recommended-production-order", metavar="PRODUCT_ID", help="Create a production order from an actionable recommendation")
     modes.add_argument("--sandbox-create-production-order", nargs=2, metavar=("PRODUCT_ID", "QUANTITY"), help="Create a material-reserved production order")
     modes.add_argument("--sandbox-start-production-order", metavar="ORDER_ID", help="Start a reserved production order")
     modes.add_argument("--sandbox-complete-production-order", metavar="ORDER_ID", help="Complete production and consume reserved materials")
@@ -154,6 +157,9 @@ def main() -> int:
         or args.sandbox_product_status is not None
         or args.sandbox_set_product_recipe is not None
         or args.sandbox_list_production_orders
+        or args.sandbox_set_product_reorder_policy is not None
+        or args.sandbox_list_production_recommendations
+        or args.sandbox_create_recommended_production_order is not None
         or args.sandbox_create_production_order is not None
         or args.sandbox_start_production_order is not None
         or args.sandbox_complete_production_order is not None
@@ -295,6 +301,17 @@ def main() -> int:
                 result = company.set_product_recipe(product_id, components)
             elif args.sandbox_list_production_orders:
                 result = {"production_orders": company.list_production_orders()}
+            elif args.sandbox_set_product_reorder_policy is not None:
+                product_id, reorder_text, target_text = args.sandbox_set_product_reorder_policy
+                result = company.set_product_reorder_policy(
+                    product_id, int(reorder_text), int(target_text),
+                )
+            elif args.sandbox_list_production_recommendations:
+                result = {"production_recommendations": company.production_recommendations()}
+            elif args.sandbox_create_recommended_production_order is not None:
+                result = company.create_recommended_production_order(
+                    args.sandbox_create_recommended_production_order,
+                )
             elif args.sandbox_create_production_order is not None:
                 product_id, quantity_text = args.sandbox_create_production_order
                 result = company.create_production_order(
