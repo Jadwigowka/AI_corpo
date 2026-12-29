@@ -158,6 +158,21 @@ class LogisticsSimulatorTests(unittest.TestCase):
         self.assertEqual(replay_inventory["quantity"], 2)
         self.assertEqual(replay_inventory["reserved_quantity"], 0)
 
+    def test_customer_order_allocates_fifo_across_multiple_warehouses(self):
+        self.logistics.initialize_stock(self.destination["warehouse_id"], self.product_id, 2)
+        order = self.company.create_customer_order(
+            "ACME-001", self.product_id, 9, "Multi-warehouse customer",
+        )
+        self.company.accept_customer_order(order["order_id"])
+        reservation = self.logistics._state()["customer_reservations"][order["order_id"]]
+        self.assertEqual(
+            reservation["allocations"],
+            [
+                {"warehouse_id": self.source["warehouse_id"], "product_id": self.product_id, "quantity": 8},
+                {"warehouse_id": self.destination["warehouse_id"], "product_id": self.product_id, "quantity": 1},
+            ],
+        )
+
     def test_customer_order_cancellation_releases_warehouse_reservation(self):
         order = self.company.create_customer_order(
             "ACME-001", self.product_id, 5, "Customer cancelling",
