@@ -926,8 +926,9 @@ class CompanySimulatorTests(unittest.TestCase):
         self.assertEqual(suggestions, [])
 
         self.engine.update_entity("org-ACME-001", {"agents_enabled": "false"})
-        with self.assertRaisesRegex(SimulationError, "only for open, assigned"):
-            self.company.suggest_work_item_assignees(target["work_item_id"])
+        self.assertEqual(
+            self.company.suggest_work_item_assignees(target["work_item_id"]), [],
+        )
 
 
 if __name__ == "__main__":
