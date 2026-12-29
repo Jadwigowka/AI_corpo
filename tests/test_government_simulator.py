@@ -36,7 +36,7 @@ class GovernmentSimulatorTests(unittest.TestCase):
     def tearDown(self):
         self.temp.cleanup()
 
-    def _create_elected_parliament(self):
+    def _create_elected_parliament(self, *, issue_tokens=True):
         for party_id, name, platform in (
             (
                 "PARTY-A",
@@ -112,13 +112,14 @@ class GovernmentSimulatorTests(unittest.TestCase):
             self.owner_secret,
         )
         tokens = {}
-        for member in formed["members"]:
-            issued = self.parliament.register_member_token(
-                "PARLIAMENT-GOV",
-                member["member_id"],
-                self.owner_secret,
-            )
-            tokens[member["member_id"]] = issued["member_token"]
+        if issue_tokens:
+            for member in formed["members"]:
+                issued = self.parliament.register_member_token(
+                    "PARLIAMENT-GOV",
+                    member["member_id"],
+                    self.owner_secret,
+                )
+                tokens[member["member_id"]] = issued["member_token"]
         return formed, tokens
 
     def _propose_government(self, government_id="GOV-001"):
@@ -299,6 +300,48 @@ class GovernmentSimulatorTests(unittest.TestCase):
             )
         self.assertEqual(self.government.report()["government_count"], 0)
 
+
+
+    def test_confidence_ballot_cannot_precede_its_member_token_issuance(self):
+        self._create_elected_parliament(issue_tokens=False)
+        self._propose_government("GOV-TOKEN-ORDER")
+        self.government.open_confidence_vote(
+            "GOV-TOKEN-ORDER",
+            "2026-01-02T00:00:00Z",
+            "2026-01-03T00:00:00Z",
+            5000,
+            5001,
+            self.owner_secret,
+        )
+        fake_token = "a-late-issued-parliament-token-with-at-least-32-characters"
+        token_hash = self.parliament._member_token_hash(
+            "PARLIAMENT-GOV",
+            fake_token,
+        )
+        self.engine.record_domain_event(
+            "government.confidence_ballot_cast",
+            {
+                "government_id": "GOV-TOKEN-ORDER",
+                "member_id": "C-A1",
+                "member_token_hash": token_hash,
+                "choice": "FOR",
+            },
+        )
+        token_payload = self.parliament._sign(
+            "politics.parliament_member_token_issued",
+            {
+                "parliament_id": "PARLIAMENT-GOV",
+                "member_id": "C-A1",
+                "member_token_hash": token_hash,
+            },
+            self.owner_secret,
+        )
+        self.engine.record_domain_event(
+            "politics.parliament_member_token_issued",
+            token_payload,
+        )
+        with self.assertRaisesRegex(GovernmentError, "valid elected-member credential"):
+            self.government.report()
 
 if __name__ == "__main__":
     unittest.main()
