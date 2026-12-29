@@ -16,6 +16,10 @@ class CandidateRuntimeContextTests(unittest.TestCase):
     def test_unemployed_candidate_can_receive_isolated_context_without_verified_runtime(self):
         with TemporaryDirectory() as temporary:
             root = Path(temporary)
+            shared = root / "shared_memory"
+            shared.mkdir(parents=True)
+            (shared / "WORLD_MEMORY.md").write_text("# Public world memory\n", encoding="utf-8")
+            (shared / "EVENT_LOG.md").write_text("# Public event log\n", encoding="utf-8")
             memory = root / "personal_memory" / "CAND-001"
             memory.mkdir(parents=True)
             for filename in ("index.md", "pamiec.md", "osobowosc.md"):
