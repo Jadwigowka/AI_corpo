@@ -210,7 +210,7 @@ class PoliticsSimulatorTests(unittest.TestCase):
             "ELECTION-001", "SECOND-VOTER-REF", self.owner_secret
         )
         self.elections.open_election("ELECTION-001", self.owner_secret)
-        with self.assertRaisesRegex(PoliticsError, "only before an election opens"):
+        with self.assertRaisesRegex(PoliticsError, "DRAFT election"):
             self.elections.register_candidate(
                 "ELECTION-001",
                 "CAND-A2",
