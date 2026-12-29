@@ -244,5 +244,181 @@ class EconomySimulatorTests(unittest.TestCase):
         self.assertEqual(len(events[0].payload["entries"]), 2)
 
 
+
+    def _prepare_issuance(self, amount_minor=12345):
+        self.economy.open_account(
+            "BENEFICIARY-001", "GOVERNMENT", "TREASURY", "OWNER"
+        )
+        self.economy.open_circulation_account("OWNER")
+        return self.economy.request_issuance(
+            "ISSUANCE-REQ-001",
+            "FINANCE-AGENT-001",
+            "BENEFICIARY-001",
+            amount_minor,
+            "Fund public infrastructure",
+            "A controlled sandbox test of the monetary issuance process.",
+            "POLICY-PROPOSAL-001",
+        )
+
+    def test_issuance_request_does_not_change_any_balance(self):
+        proposal = self._prepare_issuance()
+        report = self.economy.report()
+        balances = {item["account_id"]: item["balance_minor"] for item in report["accounts"]}
+        self.assertEqual(proposal["status"], "PROPOSED")
+        self.assertTrue(proposal["approval_changes_no_balance"])
+        self.assertTrue(proposal["execution_is_separate"])
+        self.assertEqual(balances["BENEFICIARY-001"], 0)
+        self.assertEqual(balances["SRT-CIRCULATION"], 0)
+        self.assertEqual(report["transaction_count"], 0)
+        self.assertEqual(report["issuance_requests"][0]["status"], "PROPOSED")
+
+    def test_issuance_cannot_be_approved_by_an_agent(self):
+        proposal = self._prepare_issuance()
+        with self.assertRaisesRegex(EconomyError, "Only OWNER"):
+            self.economy.approve_issuance(
+                "ISSUANCE-REQ-001",
+                "FINANCE-AGENT-001",
+                proposal["owner_approval_phrase"],
+                "OWNER-APPROVAL-001",
+            )
+        report = self.economy.report()
+        self.assertEqual(report["issuance_requests"][0]["status"], "PROPOSED")
+        self.assertEqual(report["transaction_count"], 0)
+
+    def test_issuance_approval_requires_exact_request_confirmation(self):
+        proposal = self._prepare_issuance()
+        with self.assertRaisesRegex(EconomyError, "exactly match"):
+            self.economy.approve_issuance(
+                "ISSUANCE-REQ-001",
+                "OWNER",
+                proposal["owner_approval_phrase"] + " 1",
+                "OWNER-APPROVAL-001",
+            )
+        self.assertEqual(self.economy.report()["issuance_requests"][0]["status"], "PROPOSED")
+
+    def test_owner_approval_does_not_execute_or_create_money(self):
+        proposal = self._prepare_issuance()
+        approved = self.economy.approve_issuance(
+            "ISSUANCE-REQ-001",
+            "OWNER",
+            proposal["owner_approval_phrase"],
+            "OWNER-APPROVAL-001",
+        )
+        report = self.economy.report()
+        balances = {item["account_id"]: item["balance_minor"] for item in report["accounts"]}
+        self.assertTrue(approved["approved"])
+        self.assertFalse(approved["balance_changed"])
+        self.assertEqual(report["issuance_requests"][0]["status"], "APPROVED")
+        self.assertEqual(balances["BENEFICIARY-001"], 0)
+        self.assertEqual(balances["SRT-CIRCULATION"], 0)
+        self.assertEqual(report["transaction_count"], 0)
+
+    def test_issuance_execution_requires_approval_and_separate_confirmation(self):
+        proposal = self._prepare_issuance()
+        with self.assertRaisesRegex(EconomyError, "APPROVED request"):
+            self.economy.execute_issuance(
+                "ISSUANCE-REQ-001",
+                "OWNER",
+                "EXECUTE APPROVED SRT ISSUANCE ISSUANCE-REQ-001",
+            )
+        self.economy.approve_issuance(
+            "ISSUANCE-REQ-001",
+            "OWNER",
+            proposal["owner_approval_phrase"],
+            "OWNER-APPROVAL-001",
+        )
+        with self.assertRaisesRegex(EconomyError, "exactly match"):
+            self.economy.execute_issuance(
+                "ISSUANCE-REQ-001",
+                "OWNER",
+                "EXECUTE APPROVED SRT ISSUANCE ISSUANCE-REQ-OTHER",
+            )
+        self.assertEqual(self.economy.report()["transaction_count"], 0)
+
+    def test_owner_approved_issuance_updates_beneficiary_and_circulation_liability(self):
+        amount = 12345
+        proposal = self._prepare_issuance(amount)
+        self.economy.approve_issuance(
+            "ISSUANCE-REQ-001",
+            "OWNER",
+            proposal["owner_approval_phrase"],
+            "OWNER-APPROVAL-001",
+        )
+        executed = self.economy.execute_issuance(
+            "ISSUANCE-REQ-001",
+            "OWNER",
+            "EXECUTE APPROVED SRT ISSUANCE ISSUANCE-REQ-001",
+        )
+        report = self.economy.report()
+        balances = {item["account_id"]: item["balance_minor"] for item in report["accounts"]}
+        self.assertTrue(executed["executed"])
+        self.assertEqual(executed["amount_srt"], "123.45")
+        self.assertEqual(balances["BENEFICIARY-001"], amount)
+        self.assertEqual(balances["SRT-CIRCULATION"], amount)
+        self.assertEqual(report["circulation_liability_minor"], amount)
+        self.assertEqual(report["transaction_count"], 1)
+        self.assertEqual(report["transactions"][0]["transaction_type"], "OWNER_APPROVED_ISSUANCE")
+        self.assertEqual(report["issuance_requests"][0]["status"], "EXECUTED")
+
+    def test_issuance_execution_is_not_repeatable(self):
+        proposal = self._prepare_issuance(500)
+        self.economy.approve_issuance(
+            "ISSUANCE-REQ-001",
+            "OWNER",
+            proposal["owner_approval_phrase"],
+            "OWNER-APPROVAL-001",
+        )
+        confirmation = "EXECUTE APPROVED SRT ISSUANCE ISSUANCE-REQ-001"
+        self.economy.execute_issuance("ISSUANCE-REQ-001", "OWNER", confirmation)
+        before = self.engine.store.count()
+        with self.assertRaisesRegex(EconomyError, "already executed"):
+            self.economy.execute_issuance("ISSUANCE-REQ-001", "OWNER", confirmation)
+        self.assertEqual(self.engine.store.count(), before)
+
+    def test_issuance_requires_central_bank_circulation_account(self):
+        self.economy.open_account("BENEFICIARY-001", "GOVERNMENT", "TREASURY", "OWNER")
+        proposal = self.economy.request_issuance(
+            "ISSUANCE-REQ-001",
+            "FINANCE-AGENT-001",
+            "BENEFICIARY-001",
+            100,
+            "Test",
+            "Test issuance account prerequisites.",
+            "POLICY-001",
+        )
+        self.economy.approve_issuance(
+            "ISSUANCE-REQ-001",
+            "OWNER",
+            proposal["owner_approval_phrase"],
+            "OWNER-APPROVAL-001",
+        )
+        with self.assertRaisesRegex(EconomyError, "Initialize the canonical"):
+            self.economy.execute_issuance(
+                "ISSUANCE-REQ-001",
+                "OWNER",
+                "EXECUTE APPROVED SRT ISSUANCE ISSUANCE-REQ-001",
+            )
+
+    def test_issuance_state_and_balances_replay_from_event_log(self):
+        proposal = self._prepare_issuance(777)
+        self.economy.approve_issuance(
+            "ISSUANCE-REQ-001",
+            "OWNER",
+            proposal["owner_approval_phrase"],
+            "OWNER-APPROVAL-001",
+        )
+        self.economy.execute_issuance(
+            "ISSUANCE-REQ-001",
+            "OWNER",
+            "EXECUTE APPROVED SRT ISSUANCE ISSUANCE-REQ-001",
+        )
+        replayed = SimulationEngine(self.root, self.database, sandbox=True)
+        report = EconomySimulator(replayed).report()
+        balances = {item["account_id"]: item["balance_minor"] for item in report["accounts"]}
+        self.assertEqual(balances["BENEFICIARY-001"], 777)
+        self.assertEqual(balances["SRT-CIRCULATION"], 777)
+        self.assertEqual(report["issuance_requests"][0]["status"], "EXECUTED")
+        self.assertTrue(replayed.audit()["ok"])
+
 if __name__ == "__main__":
     unittest.main()
