@@ -2,12 +2,14 @@ from __future__ import annotations
 
 import json
 import tempfile
+from datetime import timedelta
 import unittest
 from pathlib import Path
 
 from simulator.economy import EconomySimulator
 from simulator.engine import SimulationEngine
 from simulator.government import GovernmentError, GovernmentSimulator
+from simulator.legislation import LegislationSimulator
 from simulator.parliament import ParliamentSimulator
 from simulator.politics import PoliticsSimulator
 
@@ -158,6 +160,95 @@ class GovernmentSimulatorTests(unittest.TestCase):
         return self.government.certify_confidence_vote(
             government_id, self.owner_secret
         )
+
+
+    def _create_active_public_administration_law(self, tokens, law_id="LAW-MINISTRY-ADMIN"):
+        self.parliament.introduce_bill(
+            "PARLIAMENT-GOV",
+            f"BILL-{law_id}",
+            "Public administration mandate act",
+            "This act establishes lawful responsibilities for ministerial administration, "
+            "transparent directives, documented service targets, public reporting and review.",
+            "PUBLIC_ADMINISTRATION",
+            tokens["C-A1"],
+        )
+        opening = self.engine.simulation_time
+        closing = opening + timedelta(hours=1)
+        self.parliament.open_bill_vote(
+            f"BILL-{law_id}",
+            opening.isoformat(),
+            closing.isoformat(),
+            10000,
+            5000,
+            self.owner_secret,
+        )
+        for member_id in tokens:
+            self.parliament.cast_bill_vote(
+                f"BILL-{law_id}",
+                tokens[member_id],
+                "FOR",
+            )
+        self.engine.advance_time(hours=2)
+        self.parliament.close_bill_vote(
+            f"BILL-{law_id}",
+            self.owner_secret,
+        )
+        result = self.parliament.certify_bill_vote(
+            f"BILL-{law_id}",
+            self.owner_secret,
+        )
+        self.assertEqual(result["status"], "PASSED")
+        law = LegislationSimulator(self.engine).promulgate_bill(
+            f"BILL-{law_id}",
+            law_id,
+            "PUBLIC_ADMINISTRATION",
+            f"GAZETTE-{law_id}",
+            self.engine.simulation_time.isoformat(),
+            self.owner_secret,
+        )
+        self.assertEqual(law["status"], "ACTIVE")
+        return law
+
+    def _activate_government_at_current_time(self, tokens, government_id="GOV-MINISTRY-001"):
+        proposal = self.government.propose_government(
+            government_id,
+            "PARLIAMENT-GOV",
+            "C-A1",
+            [
+                {"portfolio": "FINANCE", "member_id": "C-A2"},
+                {"portfolio": "JUSTICE", "member_id": "C-B1"},
+            ],
+            f"{government_id}-APPROVAL",
+            self.owner_secret,
+        )
+        opening = self.engine.simulation_time
+        closing = opening + timedelta(days=1)
+        self.government.open_confidence_vote(
+            government_id,
+            opening.isoformat(),
+            closing.isoformat(),
+            5000,
+            5001,
+            self.owner_secret,
+        )
+        for member_id, choice in (
+            ("C-A1", "FOR"),
+            ("C-A2", "FOR"),
+            ("C-B1", "AGAINST"),
+            ("C-B2", "ABSTAIN"),
+        ):
+            self.government.cast_confidence_vote(
+                government_id,
+                tokens[member_id],
+                choice,
+            )
+        self.engine.advance_time(days=1)
+        self.government.close_confidence_vote(government_id, self.owner_secret)
+        certified = self.government.certify_confidence_vote(
+            government_id, self.owner_secret
+        )
+        self.assertEqual(certified["status"], "ACTIVE")
+        return proposal
 
     def test_elected_cross_party_cabinet_takes_office_after_certified_confidence_vote(self):
         formed, tokens = self._create_elected_parliament()
@@ -495,6 +586,136 @@ class GovernmentSimulatorTests(unittest.TestCase):
                 tokens["C-A1"],
                 "FOR",
             )
+
+
+    def test_ministry_registry_is_derived_from_active_elected_cabinet(self):
+        formed, tokens = self._create_elected_parliament()
+        self._activate_government_at_current_time(tokens)
+        result = self.government.get_ministries("GOV-MINISTRY-001")
+        self.assertEqual(result["ministry_count"], 3)
+        by_portfolio = {
+            item["portfolio"]: item for item in result["ministries"]
+        }
+        self.assertEqual(by_portfolio["PRIME_MINISTER"]["minister_id"], "C-A1")
+        self.assertEqual(by_portfolio["FINANCE"]["minister_id"], "C-A2")
+        self.assertEqual(by_portfolio["JUSTICE"]["minister_id"], "C-B1")
+        self.assertIn("no independent payment authority", by_portfolio["FINANCE"]["mandate"])
+        self.assertFalse(result["official_world_modified"])
+
+    def test_ministerial_directive_requires_assigned_minister_and_active_law(self):
+        _formed, tokens = self._create_elected_parliament()
+        self._create_active_public_administration_law(tokens)
+        self._activate_government_at_current_time(tokens)
+
+        with self.assertRaisesRegex(GovernmentError, "assigned to this portfolio"):
+            self.government.propose_ministry_directive(
+                "GOV-MINISTRY-001",
+                "FINANCE",
+                "DIRECTIVE-WRONG-MINISTER",
+                "Quarterly public budget review",
+                "Prepare a quarterly report of approved budgets and explain variances against the enacted legal and budget framework.",
+                "Government treasury",
+                "LAW-MINISTRY-ADMIN",
+                "FINANCE-REQUEST-001",
+                tokens["C-B1"],
+            )
+
+        with self.assertRaisesRegex(GovernmentError, "ACTIVE promulgated legal basis"):
+            self.government.propose_ministry_directive(
+                "GOV-MINISTRY-001",
+                "FINANCE",
+                "DIRECTIVE-NO-LAW",
+                "Quarterly public budget review",
+                "Prepare a quarterly report of approved budgets and explain variances against the enacted legal and budget framework.",
+                "Government treasury",
+                "LAW-NOT-ACTIVE",
+                "FINANCE-REQUEST-002",
+                tokens["C-A2"],
+            )
+
+        directive = self.government.propose_ministry_directive(
+            "GOV-MINISTRY-001",
+            "FINANCE",
+            "DIRECTIVE-FINANCE-001",
+            "Quarterly public budget review",
+            "Prepare a quarterly report of approved budgets and explain variances against the enacted legal and budget framework.",
+            "Government treasury",
+            "LAW-MINISTRY-ADMIN",
+            "FINANCE-REQUEST-003",
+            tokens["C-A2"],
+        )
+        self.assertEqual(directive["status"], "PROPOSED")
+        self.assertTrue(directive["owner_approval_required"])
+        self.assertFalse(directive["agent_assignment_created"])
+        self.assertFalse(directive["financial_operation_created"])
+
+    def test_owner_approval_is_required_and_only_approved_directive_enters_assignment_queue(self):
+        _formed, tokens = self._create_elected_parliament()
+        self._create_active_public_administration_law(tokens)
+        self._activate_government_at_current_time(tokens)
+        directive = self.government.propose_ministry_directive(
+            "GOV-MINISTRY-001",
+            "FINANCE",
+            "DIRECTIVE-FINANCE-APPROVAL",
+            "Quarterly public budget review",
+            "Prepare a quarterly report of approved budgets and explain variances against the enacted legal and budget framework.",
+            "Government treasury",
+            "LAW-MINISTRY-ADMIN",
+            "FINANCE-REQUEST-004",
+            tokens["C-A2"],
+        )
+        with self.assertRaisesRegex(GovernmentError, "Owner authorization failed"):
+            self.government.approve_ministry_directive(
+                directive["directive_id"],
+                "OWNER-MINISTRY-APPROVAL",
+                "wrong-owner-secret-with-enough-characters",
+            )
+        approved = self.government.approve_ministry_directive(
+            directive["directive_id"],
+            "OWNER-MINISTRY-APPROVAL",
+            self.owner_secret,
+        )
+        self.assertEqual(approved["status"], "APPROVED_AWAITING_AGENT_ASSIGNMENT")
+        self.assertFalse(approved["agent_assignment_created"])
+        read_back = self.government.get_ministry_directive(directive["directive_id"])
+        self.assertEqual(read_back["status"], "APPROVED_AWAITING_AGENT_ASSIGNMENT")
+        report = self.government.report()
+        self.assertEqual(report["ministry_directive_count"], 1)
+        self.assertEqual(report["pending_ministry_directive_count"], 1)
+        self.assertNotIn(self.owner_secret, json.dumps(report))
+        replayed = SimulationEngine(self.root, self.database, sandbox=True)
+        replay_government = GovernmentSimulator(replayed)
+        self.assertEqual(
+            replay_government.get_ministry_directive(directive["directive_id"]),
+            read_back,
+        )
+        self.assertTrue(replayed.audit()["ok"])
+
+    def test_rejected_ministry_directive_is_not_assignable(self):
+        _formed, tokens = self._create_elected_parliament()
+        self._create_active_public_administration_law(tokens)
+        self._activate_government_at_current_time(tokens)
+        directive = self.government.propose_ministry_directive(
+            "GOV-MINISTRY-001",
+            "JUSTICE",
+            "DIRECTIVE-JUSTICE-REJECTED",
+            "Court service performance review",
+            "Prepare a documented review of service access, court backlog statistics and compliance with the active public administration act.",
+            "Justice administration",
+            "LAW-MINISTRY-ADMIN",
+            "JUSTICE-REQUEST-001",
+            tokens["C-B1"],
+        )
+        rejected = self.government.reject_ministry_directive(
+            directive["directive_id"],
+            "The proposal duplicates an existing approved reporting activity.",
+            self.owner_secret,
+        )
+        self.assertEqual(rejected["status"], "REJECTED")
+        self.assertEqual(
+            self.government.get_ministry_directive(directive["directive_id"])["status"],
+            "REJECTED",
+        )
 
 if __name__ == "__main__":
     unittest.main()
