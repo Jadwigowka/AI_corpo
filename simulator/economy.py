@@ -1707,6 +1707,41 @@ class EconomySimulator:
             }) != 6:
                 raise EconomyError(f"Bank loan {loan_id} must use six distinct ledger accounts.")
 
+        linked_investment_asset_accounts: set[str] = set()
+        linked_bank_equity_accounts: set[str] = set()
+        for capital_id, capital in bank_capital_accounts.items():
+            expected_accounts = (
+                ("bank_cash_account_id", "BANK", capital["bank_id"], "ASSET", "bank cash"),
+                ("bank_equity_account_id", "BANK", capital["bank_id"], "EQUITY", "bank equity"),
+                ("investor_cash_account_id", capital["investor_owner_type"], capital["investor_owner_id"], "ASSET", "investor cash"),
+                ("investor_investment_asset_account_id", capital["investor_owner_type"], capital["investor_owner_id"], "ASSET", "investor bank investment"),
+            )
+            for field, owner_type, owner_id, account_type, label in expected_accounts:
+                account = account_index.get(capital[field])
+                if account is None or (
+                    account["owner_type"] != owner_type
+                    or account["owner_id"] != owner_id
+                    or account["account_type"] != account_type
+                    or account["currency"] != "SRT"
+                    or account["status"] != "ACTIVE"
+                ):
+                    raise EconomyError(
+                        f"Bank capital relationship {capital_id} requires an ACTIVE SRT {account_type} account for {label} owned by {owner_type} {owner_id}."
+                    )
+            if len({
+                capital["bank_cash_account_id"],
+                capital["bank_equity_account_id"],
+                capital["investor_cash_account_id"],
+                capital["investor_investment_asset_account_id"],
+            }) != 4:
+                raise EconomyError(
+                    f"Bank capital relationship {capital_id} must use four distinct accounts."
+                )
+            if capital["investor_investment_asset_account_id"] in linked_investment_asset_accounts:
+                raise EconomyError("An investor bank investment asset account cannot back more than one capital relationship.")
+            linked_investment_asset_accounts.add(capital["investor_investment_asset_account_id"])
+            linked_bank_equity_accounts.add(capital["bank_equity_account_id"])
+
         linked_customer_deposit_accounts: set[str] = set()
         for deposit_id, deposit in bank_deposit_accounts.items():
             expected_accounts = (
@@ -1753,13 +1788,20 @@ class EconomySimulator:
             for transaction in transactions
         }
         for entry in entries:
+            transaction_type = transaction_types.get(entry["transaction_id"])
             if (
                 entry["account_id"] in linked_deposit_assets | linked_deposit_liabilities
-                and transaction_types.get(entry["transaction_id"])
-                not in {"BANK_DEPOSIT", "BANK_WITHDRAWAL"}
+                and transaction_type not in {"BANK_DEPOSIT", "BANK_WITHDRAWAL"}
             ):
                 raise EconomyError(
                     "Linked bank deposit asset and liability accounts can be changed only by signed bank deposit/withdrawal events."
+                )
+            if (
+                entry["account_id"] in linked_investment_asset_accounts | linked_bank_equity_accounts
+                and transaction_type != "BANK_CAPITAL_CONTRIBUTION"
+            ):
+                raise EconomyError(
+                    "Linked bank equity and investor investment accounts can be changed only by signed capital contribution events."
                 )
 
         for policy_id, policy in sales_tax_policies.items():
@@ -1884,6 +1926,7 @@ class EconomySimulator:
         self._sales_tax_collections = sales_tax_collections
         self._public_expenditure_contracts = public_expenditure_contracts
         self._bank_loans = bank_loans
+        self._bank_capital_accounts = bank_capital_accounts
         self._bank_deposit_accounts = bank_deposit_accounts
         self._protected_bank_deposit_accounts = {
             account_id
