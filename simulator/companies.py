@@ -115,7 +115,12 @@ class CompanySimulator:
                 "company.transport.intercompany_shipment_arrived",
                 "company.customer_order_cancelled",
             }:
-                order = state["customer_orders"].get(payload["order_id"])
+                order_id = (
+                    payload["settlement"]["order_id"]
+                    if event_type == "company.customer_order_settled"
+                    else payload["order_id"]
+                )
+                order = state["customer_orders"].get(order_id)
                 if order is not None:
                     product = state["products"].get(order["product_id"])
                     if event_type == "company.customer_order_accepted":
