@@ -235,6 +235,8 @@ class GovernmentExecutionSimulator:
             "organization_id": item["organization_id"] if item else None,
             "department": item["department"] if item else None,
             "assignee_id": item.get("assignee_id") if item else None,
+            "agent_assignment_created": bool(item and item.get("assignee_id")),
+            "financial_operation_created": False,
             "work_item_status": work_status,
             "legal_basis_law_id": directive["legal_basis_law_id"],
             "approval_event_id": directive["approval_event_id"],
