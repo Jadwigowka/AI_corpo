@@ -2,7 +2,10 @@ from __future__ import annotations
 
 import csv
 import hashlib
+import hmac
 import io
+import json
+import os
 import re
 from typing import Any
 
@@ -276,6 +279,83 @@ class EconomySimulator:
         self._issuance_executions = issuance_executions
         return accounts, transactions, entries, report
 
+    @property
+    def owner_auth_path(self):
+        return self.engine.root / "agent_manager_data" / "security" / "owner_auth.json"
+
+    def configure_owner_auth(self, secret: str, confirmation: str) -> dict[str, Any]:
+        if not isinstance(secret, str) or len(secret) < 20:
+            raise EconomyError("Owner secret must contain at least 20 characters.")
+        if not hmac.compare_digest(secret, confirmation if isinstance(confirmation, str) else ""):
+            raise EconomyError("Owner secret confirmation does not match.")
+        path = self.owner_auth_path
+        path.parent.mkdir(parents=True, exist_ok=True)
+        if path.exists():
+            raise EconomyError(
+                "Owner authorization is already configured. Reset it manually while the sandbox is stopped."
+            )
+        salt = os.urandom(16)
+        digest = hashlib.scrypt(
+            secret.encode("utf-8"),
+            salt=salt,
+            n=2**14,
+            r=8,
+            p=1,
+            dklen=32,
+        )
+        payload = {
+            "version": 1,
+            "algorithm": "scrypt",
+            "salt": salt.hex(),
+            "digest": digest.hex(),
+            "n": 2**14,
+            "r": 8,
+            "p": 1,
+        }
+        try:
+            with path.open("x", encoding="utf-8") as stream:
+                json.dump(payload, stream, sort_keys=True)
+                stream.write("\n")
+            os.chmod(path, 0o600)
+        except FileExistsError as exc:
+            raise EconomyError("Owner authorization was configured concurrently.") from exc
+        return {
+            "configured": True,
+            "secret_stored_in_plaintext": False,
+            "credential_path": "agent_manager_data/security/owner_auth.json",
+            "credential_is_git_ignored": True,
+        }
+
+    def _verify_owner_secret(self, secret: str) -> None:
+        if not isinstance(secret, str) or not secret:
+            raise EconomyError("Owner authorization secret is required for this operation.")
+        try:
+            payload = json.loads(self.owner_auth_path.read_text(encoding="utf-8"))
+            if (
+                payload.get("version") != 1
+                or payload.get("algorithm") != "scrypt"
+                or payload.get("n") != 2**14
+                or payload.get("r") != 8
+                or payload.get("p") != 1
+            ):
+                raise ValueError("Unsupported owner-auth configuration.")
+            salt = bytes.fromhex(payload["salt"])
+            expected = bytes.fromhex(payload["digest"])
+            actual = hashlib.scrypt(
+                secret.encode("utf-8"),
+                salt=salt,
+                n=payload["n"],
+                r=payload["r"],
+                p=payload["p"],
+                dklen=32,
+            )
+        except (OSError, ValueError, KeyError, TypeError, json.JSONDecodeError) as exc:
+            raise EconomyError(
+                "Owner authorization is not configured or its local credential file is invalid."
+            ) from exc
+        if not hmac.compare_digest(actual, expected):
+            raise EconomyError("Owner authorization failed.")
+
     def report(self) -> dict[str, Any]:
         accounts, transactions, entries, ledger = self._load_snapshot()
         account_rows = []
@@ -396,6 +476,7 @@ class EconomySimulator:
         operation_id: str,
         reference: str,
         description: str = "",
+        owner_secret: str | None = None,
     ) -> dict[str, Any]:
         source_account_id = _require_identifier(source_account_id, "source_account_id")
         destination_account_id = _require_identifier(destination_account_id, "destination_account_id")
@@ -451,8 +532,10 @@ class EconomySimulator:
             raise EconomyError("Transfers require two ACTIVE accounts.")
         if source["account_type"] != "ASSET" or destination["account_type"] != "ASSET":
             raise EconomyError("Internal transfers require two asset accounts.")
-        if actor_id not in {source["owner_id"], "OWNER"}:
-            raise EconomyError("Only the source account owner or sandbox owner may transfer these funds.")
+        if actor_id != source["owner_id"]:
+            if actor_id != "OWNER":
+                raise EconomyError("Only the source account owner or sandbox owner may transfer these funds.")
+            self._verify_owner_secret(owner_secret or "")
 
         transaction_number = len(transactions) + 1
         transaction_id = f"TXN-{transaction_number:08d}"
@@ -517,9 +600,10 @@ class EconomySimulator:
         }
 
 
-    def open_circulation_account(self, actor_id: str) -> dict[str, Any]:
+    def open_circulation_account(self, actor_id: str, owner_secret: str) -> dict[str, Any]:
         if actor_id != "OWNER":
             raise EconomyError("Only OWNER may initialize the central-bank circulation account.")
+        self._verify_owner_secret(owner_secret)
         accounts, _, _, _ = self._load_snapshot()
         expected = {
             "account_id": CIRCULATION_ACCOUNT_ID,
@@ -602,13 +686,12 @@ class EconomySimulator:
     def approve_issuance(
         self,
         request_id: str,
-        approver_id: str,
+        owner_secret: str,
         owner_confirmation: str,
         approval_reference: str,
     ) -> dict[str, Any]:
         request_id = _require_identifier(request_id, "request_id")
-        if approver_id != "OWNER":
-            raise EconomyError("Only OWNER may approve an SRT issuance.")
+        self._verify_owner_secret(owner_secret)
         approval_reference = _require_text(approval_reference, "approval_reference")
         self._load_snapshot()
         request = self._issuance_requests.get(request_id)
@@ -651,12 +734,11 @@ class EconomySimulator:
     def execute_issuance(
         self,
         request_id: str,
-        actor_id: str,
+        owner_secret: str,
         execution_confirmation: str,
     ) -> dict[str, Any]:
         request_id = _require_identifier(request_id, "request_id")
-        if actor_id != "OWNER":
-            raise EconomyError("Only OWNER may execute an approved SRT issuance.")
+        self._verify_owner_secret(owner_secret)
         self._load_snapshot()
         request = self._issuance_requests.get(request_id)
         approval = self._issuance_approvals.get(request_id)
