@@ -10,6 +10,7 @@ from simulator.intercompany import IntercompanySimulator
 from simulator.logistics import LogisticsSimulator
 from simulator.economy import EconomyError, EconomySimulator
 from simulator.engine import SimulationEngine, SimulationError
+from simulator.transport import TransportSimulator
 
 
 class EconomySimulatorTests(unittest.TestCase):
