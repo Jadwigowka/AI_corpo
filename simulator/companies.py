@@ -30,7 +30,11 @@ class CompanySimulator:
 
     def _project_work_state(self) -> dict[str, Any]:
         if any(
-            event["event_type"] == "company.customer_order_settled"
+            event["event_type"] in {
+                "company.customer_order_settled",
+                "company.intercompany.shipment_delivered",
+            }
+            and isinstance(event["payload"].get("settlement"), dict)
             for event in self.engine.state["domain_events"]
         ):
             from .economy import EconomySimulator
@@ -134,7 +138,10 @@ class CompanySimulator:
                         "company.intercompany.shipment_delivered",
                         "company.transport.intercompany_shipment_arrived",
                     }:
-                        if event_type == "company.customer_order_settled":
+                        if event_type in {
+                            "company.customer_order_settled",
+                            "company.intercompany.shipment_delivered",
+                        } and isinstance(payload.get("settlement"), dict):
                             order["settlement"] = deepcopy(payload["settlement"])
                         order["status"] = "DELIVERED"
                         order["delivered_at"] = event["occurred_at"]
