@@ -38,10 +38,12 @@ class WorldReportSimulatorTests(unittest.TestCase):
         self.assertFalse(report["official_world_modified"])
         self.assertEqual(
             set(report["domains"]),
-            {"companies", "economy", "politics", "parliament", "government", "legislation"},
+            {"companies", "economy", "politics", "parliament", "government", "legislation", "payroll"},
         )
         self.assertEqual(report["summary"]["organizations"], 0)
         self.assertEqual(report["summary"]["economy_accounts"], 0)
+        self.assertEqual(report["summary"]["payroll_salary_policies"], 0)
+        self.assertEqual(report["summary"]["completed_payroll_batches"], 0)
         self.assertEqual(report["summary"]["political_parties"], 0)
         self.assertEqual(before["sequence"], after["sequence"])
         self.assertEqual(before["simulation_time"], after["simulation_time"])
