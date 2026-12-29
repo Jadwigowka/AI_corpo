@@ -22,6 +22,7 @@ class LogisticsSimulator:
         warehouses: dict[str, dict[str, Any]] = {}
         transfers: dict[str, dict[str, Any]] = {}
         stock: dict[str, dict[str, int]] = {}
+        quarantined_stock: dict[str, dict[str, int]] = {}
         movements: list[dict[str, Any]] = []
         customer_reservations: dict[str, dict[str, Any]] = {}
         return_reservations: dict[str, dict[str, Any]] = {}
@@ -32,6 +33,7 @@ class LogisticsSimulator:
                 item = deepcopy(payload["warehouse"])
                 warehouses[item["warehouse_id"]] = item
                 stock[item["warehouse_id"]] = {}
+                quarantined_stock[item["warehouse_id"]] = {}
             elif kind == "company.logistics.stock_initialized":
                 warehouse_id = payload["warehouse_id"]
                 product_id = payload["product_id"]
@@ -47,10 +49,12 @@ class LogisticsSimulator:
             elif kind == "company.logistics.transfer_created":
                 item = deepcopy(payload["transfer"])
                 transfers[item["transfer_id"]] = item
-            elif kind == "company.logistics.transfer_dispatched":
+            elif kind in {"company.logistics.transfer_dispatched", "company.transport.warehouse_transfer_dispatched"}:
                 item = transfers.get(payload["transfer_id"])
                 if item:
                     item["status"] = "IN_TRANSIT"
+                    if kind == "company.transport.warehouse_transfer_dispatched":
+                        item["transport_shipment_id"] = payload.get("shipment_id", "")
                     item["updated_at"] = event["occurred_at"]
                     item.setdefault("history", []).append({
                         "status": "IN_TRANSIT", "at": event["occurred_at"],
@@ -66,10 +70,12 @@ class LogisticsSimulator:
                         "quantity": -item["quantity"], "at": event["occurred_at"],
                         "reference_id": item["transfer_id"],
                     })
-            elif kind == "company.logistics.transfer_received":
+            elif kind in {"company.logistics.transfer_received", "company.transport.warehouse_transfer_arrived"}:
                 item = transfers.get(payload["transfer_id"])
                 if item:
-                    item["status"] = "RECEIVED"
+                    damaged = payload.get("damaged_quantity", 0) if kind == "company.transport.warehouse_transfer_arrived" else 0
+                    lost = payload.get("lost_quantity", 0) if kind == "company.transport.warehouse_transfer_arrived" else 0
+                    item["status"] = "RECEIVED_WITH_ISSUE" if damaged or lost else "RECEIVED"
                     item["updated_at"] = event["occurred_at"]
                     item.setdefault("history", []).append({
                         "status": "RECEIVED", "at": event["occurred_at"],
@@ -78,13 +84,32 @@ class LogisticsSimulator:
                     })
                     destination = item["destination_warehouse_id"]
                     product_id = item["product_id"]
-                    stock.setdefault(destination, {})[product_id] = stock.setdefault(destination, {}).get(product_id, 0) + item["quantity"]
-                    movements.append({
-                        "movement_id": event["event_id"], "movement_type": "TRANSFER_RECEIVED",
-                        "warehouse_id": destination, "product_id": product_id,
-                        "quantity": item["quantity"], "at": event["occurred_at"],
-                        "reference_id": item["transfer_id"],
-                    })
+                    received = payload.get("received_quantity", item["quantity"])
+                    damaged = payload.get("damaged_quantity", 0)
+                    lost = payload.get("lost_quantity", 0)
+                    if received:
+                        stock.setdefault(destination, {})[product_id] = stock.setdefault(destination, {}).get(product_id, 0) + received
+                        movements.append({
+                            "movement_id": event["event_id"], "movement_type": "TRANSFER_RECEIVED",
+                            "warehouse_id": destination, "product_id": product_id,
+                            "quantity": received, "at": event["occurred_at"],
+                            "reference_id": item["transfer_id"],
+                        })
+                    if damaged:
+                        quarantined_stock.setdefault(destination, {})[product_id] = quarantined_stock.setdefault(destination, {}).get(product_id, 0) + damaged
+                        movements.append({
+                            "movement_id": event["event_id"], "movement_type": "TRANSFER_DAMAGED_RECEIVED",
+                            "warehouse_id": destination, "product_id": product_id,
+                            "quantity": damaged, "at": event["occurred_at"],
+                            "reference_id": item["transfer_id"],
+                        })
+                    if lost:
+                        movements.append({
+                            "movement_id": event["event_id"], "movement_type": "TRANSFER_LOST_IN_TRANSIT",
+                            "warehouse_id": destination, "product_id": product_id,
+                            "quantity": -lost, "at": event["occurred_at"],
+                            "reference_id": item["transfer_id"],
+                        })
             elif kind == "company.logistics.transfer_cancelled":
                 item = transfers.get(payload["transfer_id"])
                 if item:
@@ -206,7 +231,7 @@ class LogisticsSimulator:
                     reservation["status"] = "CANCELLED"
         return {
             "warehouses": warehouses, "transfers": transfers, "stock": stock,
-            "movements": movements, "customer_reservations": customer_reservations,
+            "quarantined_stock": quarantined_stock, "movements": movements, "customer_reservations": customer_reservations,
             "return_reservations": return_reservations,
         }
 
@@ -256,7 +281,7 @@ class LogisticsSimulator:
 
     @staticmethod
     def _warehouse_occupancy(state: dict[str, Any], warehouse_id: str) -> int:
-        current = sum(state["stock"].get(warehouse_id, {}).values())
+        current = sum(state["stock"].get(warehouse_id, {}).values()) + sum(state.get("quarantined_stock", {}).get(warehouse_id, {}).values())
         incoming = sum(
             item["quantity"] for item in state["transfers"].values()
             if item["destination_warehouse_id"] == warehouse_id
@@ -296,7 +321,10 @@ class LogisticsSimulator:
         warehouse = self._warehouse(warehouse_id)
         state = self._state()
         entries = []
-        for product_id, quantity in sorted(state["stock"].get(warehouse_id, {}).items()):
+        product_ids = set(state["stock"].get(warehouse_id, {})) | set(state.get("quarantined_stock", {}).get(warehouse_id, {}))
+        for product_id in sorted(product_ids):
+            quantity = state["stock"].get(warehouse_id, {}).get(product_id, 0)
+            damaged_quantity = state.get("quarantined_stock", {}).get(warehouse_id, {}).get(product_id, 0)
             product = self.companies._get_product(product_id)
             customer_reserved = self._reserved_customer_quantity(state, warehouse_id, product_id)
             transfer_reserved = self._reserved_transfer_quantity(state, warehouse_id, product_id)
@@ -304,7 +332,8 @@ class LogisticsSimulator:
             reserved = customer_reserved + transfer_reserved + return_reserved
             entries.append({
                 "product_id": product_id, "product_name": product["name"],
-                "quantity": quantity, "reserved_quantity": reserved,
+                "quantity": quantity, "damaged_quantity": damaged_quantity,
+                "total_quantity": quantity + damaged_quantity, "reserved_quantity": reserved,
                 "customer_reserved_quantity": customer_reserved,
                 "transfer_reserved_quantity": transfer_reserved,
                 "return_reserved_quantity": return_reserved,
@@ -319,7 +348,10 @@ class LogisticsSimulator:
             warehouse = state["warehouses"].get(warehouse_id)
             if warehouse is None or (organization_id and warehouse["organization_id"] != organization_id):
                 continue
-            for product_id, quantity in quantities.items():
+            product_ids = set(quantities) | set(state.get("quarantined_stock", {}).get(warehouse_id, {}))
+            for product_id in product_ids:
+                quantity = quantities.get(product_id, 0)
+                damaged_quantity = state.get("quarantined_stock", {}).get(warehouse_id, {}).get(product_id, 0)
                 product = self.companies._get_product(product_id)
                 customer_reserved = self._reserved_customer_quantity(state, warehouse_id, product_id)
                 transfer_reserved = self._reserved_transfer_quantity(state, warehouse_id, product_id)
@@ -329,7 +361,8 @@ class LogisticsSimulator:
                     "warehouse_id": warehouse_id, "warehouse_name": warehouse["name"],
                     "organization_id": warehouse["organization_id"],
                     "product_id": product_id, "product_name": product["name"],
-                    "quantity": quantity, "reserved_quantity": reserved,
+                    "quantity": quantity, "damaged_quantity": damaged_quantity,
+                    "total_quantity": quantity + damaged_quantity, "reserved_quantity": reserved,
                     "customer_reserved_quantity": customer_reserved,
                     "transfer_reserved_quantity": transfer_reserved,
                     "return_reserved_quantity": return_reserved,
