@@ -297,6 +297,33 @@ class CompanySimulationWindow:
         ttk.Button(production_toolbar, text="Rozpocznij", command=self.start_production_order).pack(side="left", padx=4)
         ttk.Button(production_toolbar, text="Ukończ / przyjmij", command=self.complete_production_order).pack(side="left", padx=4)
         ttk.Button(production_toolbar, text="Anuluj", command=self.cancel_production_order).pack(side="left", padx=4)
+        ttk.Button(production_toolbar, text="Ustaw progi zapasu", command=self.set_product_reorder_policy).pack(side="left", padx=4)
+        ttk.Button(production_toolbar, text="Utwórz sugerowane zlecenie", command=self.create_recommended_production_order).pack(side="left", padx=4)
+
+        recommendation_frame = ttk.LabelFrame(production_tab, text="Rekomendacje uzupełniania zapasów — bez automatycznego uruchamiania produkcji", padding=4)
+        recommendation_frame.pack(fill="x", pady=(0, 6))
+        self.production_recommendation_tree = ttk.Treeview(
+            recommendation_frame,
+            columns=("product", "available", "pipeline", "reorder", "target", "recommended", "producible", "status"),
+            show="headings", height=5,
+        )
+        for column, heading, width in (
+            ("product", "Produkt", 190), ("available", "Dostępny stan", 85),
+            ("pipeline", "W produkcji", 85), ("reorder", "Próg", 65),
+            ("target", "Cel", 65), ("recommended", "Zalecane", 75),
+            ("producible", "Możliwe teraz", 95), ("status", "Status", 125),
+        ):
+            self.production_recommendation_tree.heading(column, text=heading)
+            self.production_recommendation_tree.column(column, width=width, minwidth=55, anchor="w")
+        recommendation_scroll = ttk.Scrollbar(
+            recommendation_frame, orient="vertical",
+            command=self.production_recommendation_tree.yview,
+        )
+        self.production_recommendation_tree.configure(
+            yscrollcommand=recommendation_scroll.set,
+        )
+        self.production_recommendation_tree.pack(side="left", fill="x", expand=True)
+        recommendation_scroll.pack(side="right", fill="y")
 
         production_frame = ttk.LabelFrame(production_tab, text="Zlecenia produkcyjne", padding=4)
         production_frame.pack(fill="both", expand=True)
@@ -892,6 +919,22 @@ class CompanySimulationWindow:
                         product.get("stock_reserved", 0),
                         product.get("stock_quantity", 0) - product.get("stock_reserved", 0),
                         product.get("recipe_version", 0),
+                    ),
+                )
+            for item in self.production_recommendation_tree.get_children():
+                self.production_recommendation_tree.delete(item)
+            for recommendation in self.company.production_recommendations():
+                self.production_recommendation_tree.insert(
+                    "", "end", iid=recommendation["product_id"],
+                    values=(
+                        recommendation["product_name"],
+                        recommendation["available_stock"],
+                        recommendation["active_production_quantity"],
+                        recommendation["reorder_point"],
+                        recommendation["target_stock"],
+                        recommendation["recommended_quantity"],
+                        recommendation["actionable_quantity"],
+                        recommendation["status"],
                     ),
                 )
             for item in self.production_tree.get_children():
@@ -1662,6 +1705,72 @@ class CompanySimulationWindow:
     def _selected_production_order_id(self) -> str | None:
         selection = self.production_tree.selection()
         return selection[0] if selection else None
+
+    def _selected_recommendation_product_id(self) -> str | None:
+        selection = self.production_recommendation_tree.selection()
+        return selection[0] if selection else None
+
+    def set_product_reorder_policy(self) -> None:
+        product_id = self._selected_product_id()
+        if not product_id:
+            messagebox.showwarning(
+                "Wybór produktu", "Wybierz produkt w zakładce Produkty i usługi.",
+                parent=self.window,
+            )
+            return
+        product = self.company._get_product(product_id)
+        if product["product_type"] != "PHYSICAL_PRODUCT":
+            messagebox.showwarning(
+                "Polityka zapasu niedostępna",
+                "Politykę uzupełniania można ustawić tylko dla produktów fizycznych.",
+                parent=self.window,
+            )
+            return
+        reorder_point = simpledialog.askinteger(
+            "Polityka zapasu", "Próg ponownego uzupełnienia:",
+            minvalue=0, parent=self.window,
+        )
+        if reorder_point is None:
+            return
+        target_stock = simpledialog.askinteger(
+            "Polityka zapasu", "Docelowy stan magazynowy:",
+            minvalue=reorder_point + 1, parent=self.window,
+        )
+        if target_stock is None:
+            return
+        try:
+            self.company.set_product_reorder_policy(
+                product_id, reorder_point, target_stock,
+            )
+            self.refresh()
+        except SimulationError as exc:
+            messagebox.showerror("Nie zapisano polityki zapasu", str(exc), parent=self.window)
+
+    def create_recommended_production_order(self) -> None:
+        product_id = self._selected_recommendation_product_id()
+        if not product_id:
+            messagebox.showwarning(
+                "Wybór rekomendacji", "Wybierz produkt z tabeli rekomendacji.",
+                parent=self.window,
+            )
+            return
+        try:
+            recommendation = next(
+                item for item in self.company.production_recommendations()
+                if item["product_id"] == product_id
+            )
+            order = self.company.create_recommended_production_order(product_id)
+            self.refresh()
+            messagebox.showinfo(
+                "Zlecenie utworzone",
+                f"Utworzono zlecenie na {order['quantity']} szt. produktu "
+                f"{order['product_name']}. Zalecana ilość dla pełnego celu: "
+                f"{recommendation['recommended_quantity']} szt. "
+                "Zlecenie wymaga osobnego rozpoczęcia.",
+                parent=self.window,
+            )
+        except (SimulationError, StopIteration) as exc:
+            messagebox.showerror("Nie utworzono zlecenia", str(exc), parent=self.window)
 
     def set_product_recipe(self) -> None:
         product_id = self._selected_product_id()
