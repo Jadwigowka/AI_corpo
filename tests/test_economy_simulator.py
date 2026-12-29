@@ -277,7 +277,7 @@ class EconomySimulatorTests(unittest.TestCase):
 
     def test_issuance_cannot_be_approved_by_an_agent(self):
         proposal = self._prepare_issuance()
-        with self.assertRaisesRegex(EconomyError, "Only OWNER"):
+        with self.assertRaisesRegex(EconomyError, "Owner authorization failed"):
             self.economy.approve_issuance(
                 "ISSUANCE-REQ-001",
                 "agent-does-not-have-owner-secret",
@@ -293,7 +293,7 @@ class EconomySimulatorTests(unittest.TestCase):
         with self.assertRaisesRegex(EconomyError, "exactly match"):
             self.economy.approve_issuance(
                 "ISSUANCE-REQ-001",
-                "OWNER",
+                self.owner_secret,
                 proposal["owner_approval_phrase"] + " 1",
                 "OWNER-APPROVAL-001",
             )
@@ -326,7 +326,7 @@ class EconomySimulatorTests(unittest.TestCase):
             )
         self.economy.approve_issuance(
             "ISSUANCE-REQ-001",
-            "OWNER",
+            self.owner_secret,
             proposal["owner_approval_phrase"],
             "OWNER-APPROVAL-001",
         )
