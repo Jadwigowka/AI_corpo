@@ -510,7 +510,7 @@ class PayrollSimulator:
                 try:
                     legal_basis = self.economy._require_active_tax_law(
                         policy["legal_basis_law_id"],
-                        f"{period}-01T00:00:00+00:00",
+                        tax_transaction["timestamp"],
                     )
                 except EconomyError as exc:
                     raise SimulationError(
@@ -712,7 +712,8 @@ class PayrollSimulator:
             try:
                 self.economy._require_active_tax_law(
                     tax_policy["legal_basis_law_id"],
-                    f"{period}-01T00:00:00+00:00",
+                    self.engine.simulation_time.isoformat(),
+                    self.engine.state["sequence"] + 1,
                 )
             except EconomyError as exc:
                 raise SimulationError(
