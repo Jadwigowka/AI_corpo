@@ -861,6 +861,23 @@ class GovernmentSimulatorTests(unittest.TestCase):
             "role": "Financial Analyst",
         }, status="active_working_assignment")
 
+        with self.assertRaisesRegex(SimulationError, "does not match"):
+            execution.companies.create_work_item(
+                "EXECUTION-ORG",
+                "Forged source reference",
+                "This should not create a government work item.",
+                "Finance",
+                created_by="OWNER",
+                work_item_id="gov-work-forged",
+                source_reference={
+                    "source_type": "GOVERNMENT_DIRECTIVE",
+                    "source_id": directive["directive_id"],
+                    "source_event_id": "FORGED-APPROVAL-EVENT",
+                    "legal_basis_id": "LAW-MINISTRY-ADMIN",
+                },
+                owner_secret=self.owner_secret,
+            )
+
         created = execution.execute_directive(
             directive["directive_id"],
             "EXECUTION-ORG",
