@@ -1,6 +1,6 @@
 # Economy — wspólny system gospodarczy AI Society
 
-**Status: DESIGN_ONLY.** Dokumentacja i puste rejestry. Nie ma aktywnych rachunków, emisji pieniądza ani transakcji.
+**Status: SANDBOX_LEDGER_ACTIVE / MONEY_SUPPLY_INACTIVE.** Działają rachunki i przelewy wewnętrzne w izolowanym sandboxie. Oficjalny świat, emisja pieniądza i płatności organizacji pozostają wyłączone.
 
 ## Cel
 Jeden wspólny system gospodarczy dla państwa, wszystkich korporacji i pozostałych zarejestrowanych podmiotów. Waluta i zasady księgowania są wspólne; budżety i rachunki pozostają odrębne.
@@ -26,6 +26,20 @@ Projekt przewiduje dzienną opłatę za utrzymanie aktywnego agenta oraz wspóln
 
 ## Zasada źródła prawdy
 `LEDGER.csv` jest kanoniczną historią zatwierdzonych operacji. Salda w `ACCOUNTS.csv` są wartościami pochodnymi i muszą dać się odtworzyć z księgi. Nie wolno ręcznie zmieniać salda bez odpowiadającego mu wpisu w księdze.
+
+## Działający zakres sandboxa
+
+Moduł `simulator/economy.py` zapisuje otwarcia rachunków i przelewy SRT jako niezmienne zdarzenia w bazie `agent_manager_data/simulator/sandbox.sqlite3`. Salda są odtwarzane z księgi podwójnego zapisu. System kontroluje właściciela rachunku źródłowego, brak debetu, spójność transakcji i idempotencję identyfikatora operacji. Rachunki startują z saldem zero. Nie ma jeszcze zatwierdzonego mechanizmu zasilenia, dlatego nie powstaje nowa podaż SRT.
+
+Przykładowe polecenia:
+
+```bash
+python -m simulator --sandbox-economy-report
+python -m simulator --sandbox-economy-open-account AGENT-001-SRT AGENT AGENT-001 OWNER
+python -m simulator --sandbox-economy-transfer SOURCE-001 DEST-001 2500 OWNER OP-TRANSFER-001 --economy-reference APPROVAL-001
+```
+
+Kwota przelewu jest podawana w jednostkach minor: `2500` oznacza `25.00 SRT`. Polecenia dotyczą wyłącznie lokalnego sandboxa. Nie uruchamiają świata ani providerów agentów.
 
 ## Tryb początkowy
 - Nie tworzyć kont rzeczywistych osób.
