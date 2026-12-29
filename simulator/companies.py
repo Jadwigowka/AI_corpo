@@ -3970,9 +3970,19 @@ class CompanySimulator:
         assignee_id: str,
         *,
         actor_id: str = "SYSTEM",
+        owner_secret: str | None = None,
     ) -> dict[str, Any]:
         item = self._get_work_item(work_item_id)
         self._validate_government_source(item)
+        if item.get("source_reference", {}).get("source_type") == "GOVERNMENT_DIRECTIVE":
+            from .economy import EconomyError, EconomySimulator
+
+            try:
+                EconomySimulator(self.engine, eager_load=False)._verify_owner_secret(
+                    owner_secret or ""
+                )
+            except EconomyError as exc:
+                raise SimulationError(str(exc)) from exc
         if item["status"] not in {"OPEN", "ASSIGNED", "FAILED", "CHANGES_REQUESTED"}:
             raise SimulationError("Only open, failed or revision-requested work items can be assigned.")
         if not isinstance(assignee_id, str) or not assignee_id.strip():
