@@ -175,6 +175,7 @@ class CompanySimulationWindow:
         toolbar.pack(fill="x", pady=(0, 6))
         ttk.Button(toolbar, text="Nowe zadanie", command=self.create_work_item).pack(side="left", padx=(0, 4))
         ttk.Button(toolbar, text="Przydziel", command=self.assign_work_item).pack(side="left", padx=4)
+        ttk.Button(toolbar, text="Podpowiedz pracownika", command=self.suggest_work_item_assignees).pack(side="left", padx=4)
         ttk.Button(toolbar, text="Akceptuj wynik", command=self.accept_work_item).pack(side="left", padx=4)
         ttk.Button(toolbar, text="Poproś o poprawę", command=self.request_work_item_changes).pack(side="left", padx=4)
         ttk.Button(toolbar, text="Anuluj", command=self.cancel_work_item).pack(side="left", padx=4)
@@ -2583,6 +2584,56 @@ class CompanySimulationWindow:
         buttons.grid(row=6, column=0, columnspan=2, sticky="e", pady=(8, 0))
         ttk.Button(buttons, text="Anuluj", command=dialog.destroy).pack(side="right", padx=4)
         ttk.Button(buttons, text="Utwórz", command=save).pack(side="right", padx=4)
+
+    def suggest_work_item_assignees(self) -> None:
+        work_item_id = self._selected_work_item_id()
+        if not work_item_id:
+            messagebox.showwarning("Wybór zadania", "Najpierw wybierz zadanie.", parent=self.window)
+            return
+        try:
+            suggestions = self.company.suggest_work_item_assignees(work_item_id)
+            if not suggestions:
+                messagebox.showinfo(
+                    "Brak rekomendacji",
+                    "Nie znaleziono aktywnych pracowników z potwierdzoną tożsamością runtime, "
+                    "którzy mogą rozpocząć to zadanie.",
+                    parent=self.window,
+                )
+                return
+            lines = []
+            for item in suggestions:
+                lines.append(
+                    f'{item["rank"]}. {item["display_name"]} ({item["employee_id"]}) — '
+                    f'{item["department"]}; aktywne: {item["active_workload"]}; '
+                    f'zaległe: {item["overdue_workload"]}; błędy: {item["failed_attempts"]}; '
+                    f'{"zgodność działu" if item["department_match"] else "inny dział"}'
+                )
+            messagebox.showinfo(
+                "Rekomendowani pracownicy",
+                "Ranking uwzględnia zgodność działu, aktywne obciążenie i zaległości. "
+                "To tylko podpowiedź — nic nie zostało przydzielone.\n\n"
+                + "\n".join(lines),
+                parent=self.window,
+            )
+            selected = simpledialog.askstring(
+                "Potwierdź przydział",
+                "Wpisz ID pracownika z listy, aby przydzielić zadanie. Puste pole anuluje operację:",
+                parent=self.window,
+            )
+            if not selected or not selected.strip():
+                return
+            candidate_id = selected.strip()
+            if candidate_id not in {item["employee_id"] for item in suggestions}:
+                messagebox.showerror(
+                    "Nieprawidłowy wybór",
+                    "Wskazany pracownik nie znajduje się na liście rekomendacji.",
+                    parent=self.window,
+                )
+                return
+            self.company.assign_work_item(work_item_id, candidate_id)
+            self.refresh()
+        except SimulationError as exc:
+            messagebox.showerror("Nie wygenerowano rekomendacji", str(exc), parent=self.window)
 
     def assign_work_item(self) -> None:
         work_item_id = self._selected_work_item_id()
