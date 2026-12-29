@@ -74,7 +74,8 @@ Nie rozpoczynać równolegle wielu etapów. Najpierw zakończyć i zweryfikować
 - [x] Podstawowy katalog magazynów i wewnętrzne przesunięcia zapasów w sandboxie.
 - [x] Atomowe zdarzenia wysyłki i przyjęcia przesunięcia oraz odtwarzanie stanu magazynowego.
 - [x] GUI i CLI dla magazynów i przesunięć.
-- [ ] Integracja stanów lokalizacyjnych z produkcją, zamówieniami i zwrotami.
+- [x] Integracja stanów lokalizacyjnych z rezerwacją, dostawą i anulowaniem zamówień klientów.
+- [ ] Integracja stanów lokalizacyjnych z produkcją, zamówieniami międzyfirmowymi i zwrotami.
 - [ ] Przewoźnicy, pojazdy, trasy, czas transportu, opóźnienia i szkody.
 - [ ] Osobna, bezpieczna implementacja gospodarki; bez uruchamiania SRT na tym etapie.
 
