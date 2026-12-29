@@ -79,6 +79,55 @@ class IntercompanySimulatorTests(unittest.TestCase):
         self.assertEqual(replay_trade.incoming_inventory("ACME-001")[0]["quantity_received"], 5)
         self.assertEqual(CompanySimulator(replayed)._get_product(self.product_id)["stock_quantity"], 3)
 
+    def test_intercompany_trade_moves_stock_between_company_warehouses(self):
+        from simulator.logistics import LogisticsSimulator
+
+        logistics = LogisticsSimulator(self.engine)
+        supplier_warehouse = logistics.create_warehouse(
+            "BETA-001", "Supplier warehouse", "Supplier industrial area",
+        )
+        buyer_warehouse = logistics.create_warehouse(
+            "ACME-001", "Buyer warehouse", "Buyer industrial area",
+        )
+        logistics.initialize_stock(supplier_warehouse["warehouse_id"], self.product_id, 8)
+
+        order = self.trade.create_order("ACME-001", "BETA-001", self.product_id, 5)
+        self.trade.accept_order(order["order_id"])
+        supplier_before = logistics.warehouse_inventory(supplier_warehouse["warehouse_id"])["items"][0]
+        self.assertEqual(supplier_before["reserved_quantity"], 5)
+        shipment = self.trade.create_shipment(order["order_id"])
+        self.trade.dispatch_shipment(shipment["shipment_id"])
+
+        supplier_after_dispatch = logistics.warehouse_inventory(supplier_warehouse["warehouse_id"])["items"][0]
+        self.assertEqual(supplier_after_dispatch["quantity"], 3)
+        self.assertEqual(supplier_after_dispatch["reserved_quantity"], 0)
+        self.assertEqual(supplier_after_dispatch["available_quantity"], 3)
+        self.assertEqual(logistics.warehouse_inventory(buyer_warehouse["warehouse_id"])["items"], [])
+
+        self.trade.deliver_shipment(shipment["shipment_id"])
+        buyer_stock = logistics.warehouse_inventory(buyer_warehouse["warehouse_id"])["items"][0]
+        self.assertEqual(buyer_stock["quantity"], 5)
+        self.assertEqual(buyer_stock["available_quantity"], 5)
+        self.assertEqual(
+            logistics.list_movements(supplier_warehouse["warehouse_id"])[-1]["movement_type"],
+            "INTERCOMPANY_DISPATCHED",
+        )
+        self.assertEqual(
+            logistics.list_movements(buyer_warehouse["warehouse_id"])[-1]["movement_type"],
+            "INTERCOMPANY_RECEIVED",
+        )
+
+        replay = SimulationEngine(self.root, self.root / "sandbox/company.sqlite3", sandbox=True)
+        replay_logistics = LogisticsSimulator(replay)
+        self.assertEqual(
+            replay_logistics.warehouse_inventory(supplier_warehouse["warehouse_id"])["items"][0]["quantity"],
+            3,
+        )
+        self.assertEqual(
+            replay_logistics.warehouse_inventory(buyer_warehouse["warehouse_id"])["items"][0]["quantity"],
+            5,
+        )
+
     def test_rejection_releases_supplier_stock(self):
         order = self.trade.create_order("ACME-001", "BETA-001", self.product_id, 4)
         rejected = self.trade.reject_order(order["order_id"], "Supplier capacity unavailable.")
