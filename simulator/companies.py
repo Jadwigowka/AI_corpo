@@ -709,9 +709,11 @@ class CompanySimulator:
         from .logistics import LogisticsSimulator
 
         logistics = LogisticsSimulator(self.engine)
+        warehouse_state = logistics._state()
         warehouses = [
-            warehouse for warehouse in logistics.list_warehouses(order["organization_id"])
-            if warehouse["status"] == "ACTIVE"
+            warehouse for warehouse in warehouse_state["warehouses"].values()
+            if warehouse["organization_id"] == order["organization_id"]
+            and warehouse["status"] == "ACTIVE"
         ]
         destination_warehouse_id = None
         if warehouses:
