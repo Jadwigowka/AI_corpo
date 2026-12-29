@@ -17,6 +17,7 @@ from .logistics import LogisticsSimulator
 from .politics import PoliticsError, PoliticsSimulator
 from .parliament import ParliamentError, ParliamentSimulator
 from .transport import TransportSimulator
+from .world_report import WorldReportSimulator
 from .store import IntegrityError, utc_iso
 
 
@@ -246,6 +247,7 @@ def main() -> int:
     sandbox_mode = (
         args.sandbox_seed_registries
         or args.sandbox_company_report
+        or args.sandbox_world_report
         or args.sandbox_configure_owner_auth
         or args.sandbox_economy_report
         or args.sandbox_public_budget_report
@@ -1024,6 +1026,8 @@ def main() -> int:
             trade = IntercompanySimulator(engine)
             logistics = LogisticsSimulator(engine)
             transport = TransportSimulator(engine)
+            if args.sandbox_world_report:
+                result = WorldReportSimulator(engine).report()
             if args.sandbox_company_report:
                 result = company.report()
             elif args.sandbox_run_days is not None:
