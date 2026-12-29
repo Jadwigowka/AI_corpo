@@ -1765,5 +1765,295 @@ class EconomySimulatorTests(unittest.TestCase):
             )
         self.assertEqual(self.economy.report()["sales_tax_policies"], [])
 
+
+    def _prepare_public_expenditure(self, budget_amount_minor=5000):
+        self._seed_test_capital(10000)
+        self.economy.open_account(
+            "MINISTRY-BUDGET",
+            "GOVERNMENT",
+            "MINISTRY-EDUCATION",
+            "OWNER",
+        )
+        self.economy.open_account(
+            "PUBLIC-SUPPLIER",
+            "ORGANIZATION",
+            "PUBLIC-SUPPLIER-ORG",
+            "OWNER",
+        )
+        self.economy.transfer(
+            "RESERVE-001",
+            "MINISTRY-BUDGET",
+            budget_amount_minor,
+            "OWNER",
+            "OP-FUND-MINISTRY-001",
+            "TEST-FUND-MINISTRY-BUDGET",
+            owner_secret=self.owner_secret,
+        )
+        return self.economy
+
+    def _create_public_expenditure(self, amount_minor=3000):
+        return self.economy.create_public_expenditure_contract(
+            "PUBLIC-EXP-001",
+            "MINISTRY-BUDGET",
+            "PUBLIC-SUPPLIER",
+            amount_minor,
+            "EDUCATION",
+            "Provide classroom equipment",
+            "Deliver and install the approved classroom equipment at the named school.",
+            "PUBLIC-BUDGET-APPROVAL-001",
+            self.owner_secret,
+        )
+
+    def test_public_expenditure_reserves_budget_and_pays_after_acceptance(self):
+        self._prepare_public_expenditure(5000)
+        contract = self._create_public_expenditure(3000)
+        self.assertEqual(contract["status"], "APPROVED")
+        self.assertTrue(contract["funds_reserved"])
+        self.assertTrue(contract["payment_is_separate"])
+
+        report = self.economy.report()
+        balances = {
+            item["account_id"]: item["balance_minor"] for item in report["accounts"]
+        }
+        self.assertEqual(balances["MINISTRY-BUDGET"], 5000)
+        self.assertEqual(balances["PUBLIC-SUPPLIER"], 0)
+        self.assertEqual(report["public_expenditure_committed_minor"], 3000)
+        self.assertEqual(report["public_expenditure_paid_minor"], 0)
+        reservation = next(
+            item for item in report["reserved_funds_by_budget"]
+            if item["budget_account_id"] == "MINISTRY-BUDGET"
+        )
+        self.assertEqual(reservation["public_expenditure_reserved_minor"], 3000)
+        self.assertEqual(reservation["available_minor"], 2000)
+        self.assertEqual(report["public_expenditure_contracts"][0]["status"], "APPROVED")
+
+        before = self.engine.store.count()
+        with self.assertRaisesRegex(EconomyError, "reserved budget funds"):
+            self.economy.transfer(
+                "MINISTRY-BUDGET",
+                "RESERVE-001",
+                2001,
+                "OWNER",
+                "OP-SPEND-PUBLIC-RESERVATION-001",
+                "TRY-TO-SPEND-COMMITTED-PUBLIC-FUNDS",
+                owner_secret=self.owner_secret,
+            )
+        self.assertEqual(self.engine.store.count(), before)
+        self.assertEqual(self.economy.report()["public_expenditure_paid_minor"], 0)
+
+        paid = self.economy.pay_public_expenditure_contract(
+            "PUBLIC-EXP-001",
+            self.owner_secret,
+            "ACCEPTANCE-SCHOOL-DELIVERY-001",
+        )
+        self.assertTrue(paid["paid"])
+        self.assertFalse(paid["idempotent_replay"])
+        self.assertEqual(paid["status"], "PAID")
+        self.assertEqual(paid["amount_minor"], 3000)
+
+        report_after = self.economy.report()
+        balances_after = {
+            item["account_id"]: item["balance_minor"]
+            for item in report_after["accounts"]
+        }
+        self.assertEqual(balances_after["MINISTRY-BUDGET"], 2000)
+        self.assertEqual(balances_after["PUBLIC-SUPPLIER"], 3000)
+        self.assertEqual(report_after["public_expenditure_committed_minor"], 0)
+        self.assertEqual(report_after["public_expenditure_paid_minor"], 3000)
+        self.assertEqual(report_after["public_expenditure_contracts"][0]["status"], "PAID")
+        self.assertEqual(report_after["public_expenditure_contracts"][0]["acceptance_reference"], "ACCEPTANCE-SCHOOL-DELIVERY-001")
+        self.assertEqual(report_after["transactions"][-1]["transaction_type"], "PUBLIC_EXPENDITURE")
+        self.assertEqual(report_after["transactions"][-1]["reference"], "PUBLIC-EXP-001")
+        reservation_after = next(
+            item for item in report_after["reserved_funds_by_budget"]
+            if item["budget_account_id"] == "MINISTRY-BUDGET"
+        ) if report_after["reserved_funds_by_budget"] else None
+        self.assertIsNone(reservation_after)
+
+        repeated = self.economy.pay_public_expenditure_contract(
+            "PUBLIC-EXP-001",
+            self.owner_secret,
+            "ACCEPTANCE-SCHOOL-DELIVERY-001",
+        )
+        self.assertTrue(repeated["paid"])
+        self.assertTrue(repeated["idempotent_replay"])
+        self.assertEqual(
+            {
+                item["account_id"]: item["balance_minor"]
+                for item in self.economy.report()["accounts"]
+            },
+            balances_after,
+        )
+
+        replayed = SimulationEngine(self.root, self.database, sandbox=True)
+        replay_report = EconomySimulator(replayed).report()
+        replay_balances = {
+            item["account_id"]: item["balance_minor"]
+            for item in replay_report["accounts"]
+        }
+        self.assertEqual(replay_balances, balances_after)
+        self.assertEqual(replay_report["public_expenditure_contracts"][0]["status"], "PAID")
+        self.assertEqual(replay_report["public_expenditure_paid_minor"], 3000)
+        self.assertTrue(replayed.audit()["ok"])
+
+    def test_public_expenditure_cancellation_releases_reserved_budget(self):
+        self._prepare_public_expenditure(5000)
+        self._create_public_expenditure(3000)
+        before = self.economy.report()
+        self.assertEqual(before["public_expenditure_committed_minor"], 3000)
+
+        cancelled = self.economy.cancel_public_expenditure_contract(
+            "PUBLIC-EXP-001",
+            self.owner_secret,
+            "The procurement was cancelled before delivery.",
+        )
+        self.assertTrue(cancelled["cancelled"])
+        self.assertEqual(cancelled["status"], "CANCELLED")
+        self.assertEqual(cancelled["released_minor"], 3000)
+        report = self.economy.report()
+        self.assertEqual(report["public_expenditure_committed_minor"], 0)
+        self.assertEqual(report["public_expenditure_paid_minor"], 0)
+        self.assertEqual(report["public_expenditure_contracts"][0]["status"], "CANCELLED")
+        self.assertEqual(report["reserved_funds_by_budget"], [])
+
+        repeated = self.economy.cancel_public_expenditure_contract(
+            "PUBLIC-EXP-001",
+            self.owner_secret,
+            "The procurement was cancelled before delivery.",
+        )
+        self.assertTrue(repeated["idempotent_replay"])
+
+        # Released funds are once again available to the public budget owner.
+        transferred = self.economy.transfer(
+            "MINISTRY-BUDGET",
+            "RESERVE-001",
+            5000,
+            "OWNER",
+            "OP-REUSE-RELEASED-PUBLIC-BUDGET-001",
+            "REUSE-RELEASED-PUBLIC-BUDGET",
+            owner_secret=self.owner_secret,
+        )
+        self.assertTrue(transferred["created"])
+        self.assertEqual(self.economy.report()["accounts"][
+            next(i for i, item in enumerate(self.economy.report()["accounts"])
+                 if item["account_id"] == "MINISTRY-BUDGET")
+        ]["balance_minor"], 0)
+        with self.assertRaisesRegex(EconomyError, "Only an approved unpaid public expenditure"):
+            self.economy.pay_public_expenditure_contract(
+                "PUBLIC-EXP-001",
+                self.owner_secret,
+                "ACCEPTANCE-SHOULD-NOT-PAY",
+            )
+
+    def test_public_expenditure_contract_requires_funded_government_budget(self):
+        self.economy.open_account(
+            "MINISTRY-BUDGET",
+            "GOVERNMENT",
+            "MINISTRY-EDUCATION",
+            "OWNER",
+        )
+        self.economy.open_account(
+            "PUBLIC-SUPPLIER",
+            "ORGANIZATION",
+            "PUBLIC-SUPPLIER-ORG",
+            "OWNER",
+        )
+        with self.assertRaisesRegex(EconomyError, "Insufficient unreserved public budget"):
+            self.economy.create_public_expenditure_contract(
+                "PUBLIC-EXP-EMPTY",
+                "MINISTRY-BUDGET",
+                "PUBLIC-SUPPLIER",
+                100,
+                "EDUCATION",
+                "Empty budget expenditure",
+                "Deliver a measurable public service under the stated contract.",
+                "PUBLIC-BUDGET-APPROVAL-EMPTY",
+                self.owner_secret,
+            )
+        self.assertEqual(self.economy.report()["public_expenditure_contracts"], [])
+
+    def test_public_expenditure_contract_rejects_non_government_budget(self):
+        self.economy.open_account(
+            "CORPORATE-BUDGET",
+            "ORGANIZATION",
+            "PUBLIC-SUPPLIER-ORG",
+            "OWNER",
+        )
+        self.economy.open_account(
+            "PUBLIC-SUPPLIER",
+            "ORGANIZATION",
+            "PUBLIC-SUPPLIER-ORG",
+            "OWNER",
+        )
+        with self.assertRaisesRegex(EconomyError, "ACTIVE GOVERNMENT SRT asset account"):
+            self.economy.create_public_expenditure_contract(
+                "PUBLIC-EXP-WRONG-BUDGET",
+                "CORPORATE-BUDGET",
+                "PUBLIC-SUPPLIER",
+                100,
+                "PROCUREMENT",
+                "Wrong source account",
+                "Deliver a measurable public service under the stated contract.",
+                "PUBLIC-BUDGET-APPROVAL-WRONG",
+                self.owner_secret,
+            )
+
+    def test_public_expenditure_contract_rejects_wrong_payee_type(self):
+        self.economy.open_account(
+            "MINISTRY-BUDGET",
+            "GOVERNMENT",
+            "MINISTRY-EDUCATION",
+            "OWNER",
+        )
+        self.economy.open_account(
+            "SYSTEM-PAYEE",
+            "SYSTEM",
+            "TREASURY",
+            "OWNER",
+        )
+        with self.assertRaisesRegex(EconomyError, "ACTIVE AGENT or ORGANIZATION SRT asset account"):
+            self.economy.create_public_expenditure_contract(
+                "PUBLIC-EXP-WRONG-PAYEE",
+                "MINISTRY-BUDGET",
+                "SYSTEM-PAYEE",
+                100,
+                "PROCUREMENT",
+                "Wrong payee account",
+                "Deliver a measurable public service under the stated contract.",
+                "PUBLIC-BUDGET-APPROVAL-PAYEE",
+                self.owner_secret,
+            )
+
+    def test_public_expenditure_contract_requires_owner_authentication(self):
+        self._prepare_public_expenditure(5000)
+        with self.assertRaisesRegex(EconomyError, "Owner authorization failed"):
+            self.economy.create_public_expenditure_contract(
+                "PUBLIC-EXP-UNAUTHORIZED",
+                "MINISTRY-BUDGET",
+                "PUBLIC-SUPPLIER",
+                100,
+                "EDUCATION",
+                "Unauthorized public expenditure",
+                "Deliver a measurable public service under the stated contract.",
+                "PUBLIC-BUDGET-APPROVAL-UNAUTHORIZED",
+                "incorrect-owner-secret-for-public-spending",
+            )
+        self.assertEqual(self.economy.report()["public_expenditure_contracts"], [])
+
+    def test_paid_public_expenditure_contract_cannot_be_cancelled(self):
+        self._prepare_public_expenditure(5000)
+        self._create_public_expenditure(1000)
+        self.economy.pay_public_expenditure_contract(
+            "PUBLIC-EXP-001",
+            self.owner_secret,
+            "ACCEPTANCE-APPROVED-PUBLIC-SERVICE-001",
+        )
+        with self.assertRaisesRegex(EconomyError, "cannot be cancelled"):
+            self.economy.cancel_public_expenditure_contract(
+                "PUBLIC-EXP-001",
+                self.owner_secret,
+                "Attempt to cancel already paid public spending.",
+            )
+
 if __name__ == "__main__":
     unittest.main()
