@@ -55,6 +55,18 @@ python -m simulator --sandbox-economy-report
 ```
 
 Dostawa płatnego zamówienia wymaga lokalnego sekretu właściciela. Jeden podpisany event potwierdza dostawę i księguje SRT od kupującej organizacji do dostawcy. Brak środków nie zmienia sald, nie potwierdza dostawy i pozostawia przesyłkę w transporcie.
+#### Dostawa przez zewnętrznego przewoźnika
+
+Dla przewozu zewnętrznego zamiast bezpośredniej dostawy należy przypisać przewoźnika, pojazd i trasę. Rozliczenie następuje dopiero po ETA, w chwili potwierdzenia czystego odbioru:
+
+```bash
+python -m simulator --sandbox-create-intercompany-freight TRADE_SHIPMENT_ID CARRIER_ID VEHICLE_ID ROUTE_ID
+python -m simulator --sandbox-dispatch-freight-shipment FREIGHT_SHIPMENT_ID
+python -m simulator --sandbox-step-hours 2
+python -m simulator --sandbox-arrive-freight-shipment FREIGHT_SHIPMENT_ID
+```
+
+Przy dostawie bez uszkodzeń CLI prosi o sekret właściciela, a jedno podpisane zdarzenie potwierdza odbiór i płatność. Jeżeli przewoźnik zgłosi uszkodzenia lub stratę, pełna płatność jest wstrzymywana: przesyłka i zamówienie otrzymują `DELIVERED_WITH_ISSUE`, a status płatności `HELD_FREIGHT_ISSUE`. System nie obciąża kupującego pełną ceną towaru uszkodzonego lub zaginionego.
 ### Handel produktami za SRT w sandboxie
 
 Dostępny produkt fizyczny może otrzymać cenę w SRT i rachunek sprzedawcy. Cena jest zatwierdzana przez właściciela, a zamówienie zapamiętuje cenę jednostkową, sprzedawcę i rachunek kupującego z chwili złożenia. Zmiana cennika nie zmienia już istniejących zamówień.
