@@ -297,3 +297,20 @@ Raport firmy wylicza wskaźniki operacyjne z historii zadań:
 - zestawienia analogicznych wartości na poziomie działów.
 
 Wskaźniki są odczytowe i odtwarzane z dziennika zdarzeń. Nie tworzą ocen pracowniczych, nie zmieniają zatrudnienia, nie przypisują automatycznie zadań i nie wpływają na wynagrodzenia. W GUI znajduje się osobna zakładka **Wydajność**.
+
+## Rekomendacje przydziału zadań — sandbox
+
+Dla zadania w statusie `OPEN`, `ASSIGNED`, `FAILED` lub `CHANGES_REQUESTED` można wyświetlić rekomendowanych pracowników. Lista obejmuje wyłącznie osoby:
+- z aktywnym wpisem zatrudnienia w tej samej organizacji;
+- z istniejącą tożsamością Society;
+- ze statusem runtime `verified`;
+- w organizacji z `agents_enabled=true`.
+
+Kolejność jest deterministyczna: najpierw zgodność działu, następnie mniejsza liczba aktywnych zadań, mniejsza liczba zaległych zadań, mniejsza liczba wcześniejszych błędów i identyfikator pracownika. Rekomendacja nie zapisuje żadnego zdarzenia i nie zmienia przydziału.
+
+CLI:
+```bash
+python -m simulator --sandbox-suggest-work-item-assignees WORK_ITEM_ID
+```
+
+W GUI zakładka **Zadania firmowe** zawiera przycisk **Podpowiedz pracownika**. Po obejrzeniu rankingu operator może wpisać ID wybranego kandydata, aby jawnie zatwierdzić przydział. Puste pole anuluje operację. Nie jest uruchamiany runtime agenta.
