@@ -115,6 +115,16 @@ def _bank_deposit_operation_id(
     return f"BANKDEP-{digest}"
 
 
+def _bank_capital_operation_id(
+    capital_account_id: str,
+    contribution_reference: str,
+) -> str:
+    digest = hashlib.sha256(
+        f"{capital_account_id}:{contribution_reference}".encode("utf-8")
+    ).hexdigest()[:32]
+    return f"BANKCAP-{digest}"
+
+
 def _parse_utc_timestamp(value: str) -> datetime:
     try:
         parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
@@ -253,6 +263,7 @@ class EconomySimulator:
         public_expenditure_contracts: dict[str, dict[str, Any]] = {}
         bank_loans: dict[str, dict[str, Any]] = {}
         bank_deposit_accounts: dict[str, dict[str, Any]] = {}
+        bank_capital_accounts: dict[str, dict[str, Any]] = {}
 
         for event_sequence, event in enumerate(self.engine.state["domain_events"], start=1):
             event_type = event["event_type"]
@@ -625,6 +636,142 @@ class EconomySimulator:
                     "event_id": event["event_id"],
                     "collected_at": event["occurred_at"],
                 }
+
+            elif event_type == "economy.bank_capital_account_opened":
+                self._verify_owner_payload_signature(event_type, payload)
+                capital = payload.get("capital_account")
+                if not isinstance(capital, dict):
+                    raise EconomyError("Stored bank capital account relationship is invalid.")
+                capital_account_id = _require_identifier(
+                    capital.get("capital_account_id"), "capital_account_id"
+                )
+                if capital_account_id in bank_capital_accounts:
+                    raise EconomyError(
+                        f"Duplicate bank capital account relationship: {capital_account_id}"
+                    )
+                investor_owner_type = str(
+                    capital.get("investor_owner_type", "")
+                ).strip().upper()
+                if investor_owner_type not in {"AGENT", "ORGANIZATION", "GOVERNMENT"}:
+                    raise EconomyError("Bank capital investors must be agents, organizations or government.")
+                if capital.get("opened_by") != "OWNER":
+                    raise EconomyError("Bank capital account relationship requires owner approval.")
+                bank_capital_accounts[capital_account_id] = {
+                    "capital_account_id": capital_account_id,
+                    "bank_id": _require_identifier(capital.get("bank_id"), "bank_id"),
+                    "bank_cash_account_id": _require_identifier(
+                        capital.get("bank_cash_account_id"), "bank_cash_account_id"
+                    ),
+                    "bank_equity_account_id": _require_identifier(
+                        capital.get("bank_equity_account_id"), "bank_equity_account_id"
+                    ),
+                    "investor_owner_type": investor_owner_type,
+                    "investor_owner_id": _require_identifier(
+                        capital.get("investor_owner_id"), "investor_owner_id"
+                    ),
+                    "investor_cash_account_id": _require_identifier(
+                        capital.get("investor_cash_account_id"), "investor_cash_account_id"
+                    ),
+                    "investor_investment_asset_account_id": _require_identifier(
+                        capital.get("investor_investment_asset_account_id"),
+                        "investor_investment_asset_account_id",
+                    ),
+                    "approval_reference": _require_text(
+                        capital.get("approval_reference"), "approval_reference"
+                    ),
+                    "opened_by": "OWNER",
+                    "event_id": event["event_id"],
+                    "opened_at": event["occurred_at"],
+                    "status": "ACTIVE",
+                    "contributions": [],
+                }
+
+            elif event_type == "economy.bank_capital_contribution_posted":
+                self._verify_owner_payload_signature(event_type, payload)
+                capital_id = _require_identifier(
+                    payload.get("capital_account_id"), "capital_account_id"
+                )
+                capital = bank_capital_accounts.get(capital_id)
+                if capital is None or capital["status"] != "ACTIVE":
+                    raise EconomyError("Bank capital contribution requires an active capital relationship.")
+                if payload.get("contributed_by") != "OWNER":
+                    raise EconomyError("Bank capital contributions require owner authorization.")
+                contribution_reference = _require_identifier(
+                    payload.get("contribution_reference"), "contribution_reference"
+                )
+                if any(
+                    item["contribution_reference"] == contribution_reference
+                    for item in capital["contributions"]
+                ):
+                    raise EconomyError(
+                        f"Duplicate bank capital contribution reference: {contribution_reference}"
+                    )
+                amount_minor = _require_amount(payload.get("amount_minor"))
+                transaction = payload.get("transaction")
+                posted_entries = payload.get("entries")
+                if not isinstance(transaction, dict) or not isinstance(posted_entries, list):
+                    raise EconomyError("Bank capital contribution has an invalid journal payload.")
+                expected_entries = [
+                    (capital["bank_cash_account_id"], "DEBIT", str(amount_minor)),
+                    (capital["investor_cash_account_id"], "CREDIT", str(amount_minor)),
+                    (capital["investor_investment_asset_account_id"], "DEBIT", str(amount_minor)),
+                    (capital["bank_equity_account_id"], "CREDIT", str(amount_minor)),
+                ]
+                actual_entries = []
+                for entry in posted_entries:
+                    if not isinstance(entry, dict):
+                        raise EconomyError("Bank capital journal entry is invalid.")
+                    actual_entries.append((
+                        str(entry.get("account_id", "")),
+                        str(entry.get("side", "")),
+                        str(entry.get("amount_minor", "")),
+                    ))
+                mismatches = []
+                if transaction.get("transaction_type") != "BANK_CAPITAL_CONTRIBUTION":
+                    mismatches.append("transaction_type")
+                if transaction.get("status") != "POSTED":
+                    mismatches.append("status")
+                if transaction.get("actor_id") != "OWNER":
+                    mismatches.append("actor_id")
+                if transaction.get("operation_id") != _bank_capital_operation_id(
+                    capital_id, contribution_reference
+                ):
+                    mismatches.append("operation_id")
+                if transaction.get("reference") != capital_id:
+                    mismatches.append("reference")
+                if transaction.get("description") != (
+                    f"Bank capital contribution {capital_id}: {contribution_reference}"
+                ):
+                    mismatches.append("description")
+                if transaction.get("timestamp") != event["occurred_at"]:
+                    mismatches.append("timestamp")
+                if transaction.get("reverses_transaction_id"):
+                    mismatches.append("reverses_transaction_id")
+                if len(posted_entries) != 4:
+                    mismatches.append("entry_count")
+                if sorted(actual_entries) != sorted(expected_entries):
+                    mismatches.append("journal_entries")
+                if mismatches:
+                    raise EconomyError(
+                        "Bank capital contribution does not match its approved relationship: "
+                        + ", ".join(mismatches)
+                    )
+                transactions.append({
+                    field: str(transaction.get(field, ""))
+                    for field in TRANSACTION_FIELDS
+                })
+                for entry in posted_entries:
+                    entries.append({
+                        field: str(entry.get(field, ""))
+                        for field in JOURNAL_FIELDS
+                    })
+                capital["contributions"].append({
+                    "contribution_reference": contribution_reference,
+                    "amount_minor": amount_minor,
+                    "transaction_id": transaction["transaction_id"],
+                    "event_id": event["event_id"],
+                    "contributed_at": event["occurred_at"],
+                })
 
             elif event_type == "economy.bank_deposit_account_opened":
                 self._verify_owner_payload_signature(event_type, payload)
