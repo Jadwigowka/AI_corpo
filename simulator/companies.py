@@ -2749,6 +2749,65 @@ class CompanySimulator:
             "interpretation_note": "Counts describe documented activity, not collaboration quality. Each event involves two employees; totals are reported once per event.",
             "read_only": True,
         }
+    def compare_collaboration_periods(
+        self, first_start: str, first_end: str, second_start: str, second_end: str,
+        organization_id: str | None = None,
+    ) -> dict[str, Any]:
+        first = self.get_collaboration_report(first_start, first_end, organization_id)
+        second = self.get_collaboration_report(second_start, second_end, organization_id)
+        metric_names = sorted(set(first["metrics"]) | set(second["metrics"]))
+        metric_changes = {
+            name: second["metrics"].get(name, 0) - first["metrics"].get(name, 0)
+            for name in metric_names
+        }
+        def index_rows(rows: list[dict[str, Any]], key: str) -> dict[str, dict[str, Any]]:
+            return {row[key]: row for row in rows}
+        first_departments = index_rows(first["by_department"], "department")
+        second_departments = index_rows(second["by_department"], "department")
+        department_changes = []
+        for name in sorted(set(first_departments) | set(second_departments)):
+            before = first_departments.get(name, {})
+            after = second_departments.get(name, {})
+            before_metrics = before.get("metrics", {})
+            after_metrics = after.get("metrics", {})
+            department_changes.append({
+                "department": name,
+                "events_change": after.get("events_in_period", 0) - before.get("events_in_period", 0),
+                "employees_with_events_change": after.get("employees_with_events", 0) - before.get("employees_with_events", 0),
+                "metric_changes": {
+                    metric: after_metrics.get(metric, 0) - before_metrics.get(metric, 0)
+                    for metric in sorted(set(before_metrics) | set(after_metrics))
+                },
+            })
+        first_employees = index_rows(first["by_employee"], "employee_id")
+        second_employees = index_rows(second["by_employee"], "employee_id")
+        employee_changes = []
+        for employee_id in sorted(set(first_employees) | set(second_employees)):
+            before = first_employees.get(employee_id, {})
+            after = second_employees.get(employee_id, {})
+            before_metrics = before.get("metrics", {})
+            after_metrics = after.get("metrics", {})
+            employee_changes.append({
+                "employee_id": employee_id,
+                "display_name": after.get("display_name") or before.get("display_name") or employee_id,
+                "department": after.get("department") or before.get("department") or "Unassigned",
+                "events_change": after.get("events_in_period", 0) - before.get("events_in_period", 0),
+                "metric_changes": {
+                    metric: after_metrics.get(metric, 0) - before_metrics.get(metric, 0)
+                    for metric in sorted(set(before_metrics) | set(after_metrics))
+                },
+            })
+        return {
+            "organization_id": organization_id or "ALL",
+            "first_period": first, "second_period": second,
+            "events_change": second["events_in_period"] - first["events_in_period"],
+            "employees_with_events_change": second["employees_with_events"] - first["employees_with_events"],
+            "metric_changes": metric_changes,
+            "by_department": department_changes,
+            "by_employee": employee_changes,
+            "interpretation_note": "Changes compare recorded event counts only. Higher counts do not necessarily mean better collaboration or performance.",
+            "read_only": True,
+        }
     def create_employee_performance_review(
         self,
         organization_id: str,
