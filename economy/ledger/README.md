@@ -45,17 +45,18 @@ Docelowo zaakceptowane przez właściciela funkcje symulatora mogą być wynagra
 
 ## Typy transakcji
 
-Pierwszy walidator dopuszcza wyłącznie:
+Walidator dopuszcza następujące typy transakcji:
 - `INTERNAL_TRANSFER`
 - `PAYROLL`
 - `MAINTENANCE_FEE`
 - `TAX`
 - `LOAN_DISBURSEMENT`
 - `LOAN_REPAYMENT`
-- `DEVELOPMENT_REWARD` — wypłata nagrody z istniejącego budżetu rozwoju na rachunek SRT agenta po akceptacji funkcji.
+- `DEVELOPMENT_REWARD` — typ przewidziany dla przyszłych wypłat z istniejącego budżetu; wykonanie jest wyłączone.
+- `OWNER_APPROVED_ISSUANCE` — specjalny typ emisji; wymaga poprawnych wpisów na rachunku beneficjenta i zobowiązaniu `SRT-CIRCULATION`, a w silniku sandboxa dodatkowo uprzedniego wniosku i autoryzacji właściciela.
 - `REVERSAL`
 
-**Nie ma tu typu EMISSION / ISSUE.** Emisja SRT jest odrębnym, uprzednio zatwierdzanym procesem opisanym w `economy/issuance/`. Nie można ominąć go przez zwykły journal entry, korektę lub przelew.
+**Nie istnieje ogólny typ EMISSION / ISSUE.** Jedynym wyjątkiem jest `OWNER_APPROVED_ISSUANCE`, który jest sprawdzany przez walidator pod kątem rachunku obiegu i strony księgowania, a przez sandboxowy silnik również pod kątem wcześniejszego wniosku i eventu autoryzacji właściciela. Sam wpis w CSV nie stanowi autoryzacji emisji.
 
 ## Dzienne utrzymanie i płaca minimalna
 
@@ -63,8 +64,8 @@ Reguły są opisane w `economy/LABOR_AND_COST_OF_LIVING.md`, lecz kwoty nadal ma
 
 ## Implementacja
 
-`agent_manager_v2/economy_ledger.py` udostępnia walidację, kontrolę odwróceń i chronologiczne wyliczanie sald. `simulator/economy.py` dodaje operacyjny adapter sandbox: otwieranie rachunków SRT z saldem zero, przelewy między rachunkami aktywów, kontrolę właściciela rachunku źródłowego i idempotencję `operation_id`. Każdy przelew jest jednym niezmiennym zdarzeniem SQLite zawierającym nagłówek transakcji i oba wpisy księgowe; przed zapisem walidowany jest cały snapshot księgi. Źródłem stanu jest dziennik zdarzeń sandboxa, a nie CSV na GitHubie. Pliki CSV w tym katalogu pozostają schematem/rejestrem referencyjnym.
+`agent_manager_v2/economy_ledger.py` udostępnia walidację, kontrolę odwróceń i chronologiczne wyliczanie sald. `simulator/economy.py` dodaje operacyjny adapter sandbox: otwieranie rachunków SRT z saldem zero, przelewy między rachunkami aktywów z lokalnym uwierzytelnieniem właściciela, wnioski emisji, zatwierdzenie hasłem lokalnego operatora i osobne wykonanie. Identyfikator `operation_id` emisji jest deterministyczny i unikalny dla wniosku. Każdy przelew jest jednym niezmiennym zdarzeniem SQLite zawierającym nagłówek transakcji i oba wpisy księgowe; przed zapisem walidowany jest cały snapshot księgi. Źródłem stanu jest dziennik zdarzeń sandboxa, a nie CSV na GitHubie. Pliki CSV w tym katalogu pozostają schematem/rejestrem referencyjnym.
 
-Nie ma jeszcze procedury zasilenia rachunków. Wszystkie nowo otwarte rachunki mają saldo 0, więc przelew bez istniejących środków zostanie odrzucony. Emisja i inne sposoby zwiększenia podaży SRT wymagają odrębnej, jawnej decyzji właściciela. Wynagrodzenia, podatki, kredyty, opłaty utrzymaniowe i nagrody rozwojowe nie są jeszcze wykonywane. Wszystkie operacje finansowe pozostają wyłączone w konfiguracji świata.
+Nowe rachunki mają saldo 0. Przelew bez istniejących środków zostanie odrzucony. Sandbox ma już kontrolowany workflow emisji wymagający konkretnej decyzji właściciela; oficjalny świat nadal nie wykonuje emisji ani innych operacji finansowych. Wynagrodzenia, podatki, kredyty, opłaty utrzymaniowe i nagrody rozwojowe nie są jeszcze wykonywane. Wszystkie operacje finansowe pozostają wyłączone w konfiguracji świata.
 
 Przed aktywacją księgi potrzebne będą: osobny model autoryzacji transakcji, atomowy adapter zapisu, potwierdzanie zgody właściciela dla emisji, limity, audyt, kopie zapasowe poza repo i test odtworzenia. Żaden z tych wymogów nie jest spełniony samym utworzeniem pustych plików.
