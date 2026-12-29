@@ -618,12 +618,30 @@ class EconomyCliTests(unittest.TestCase):
             ("PUBLIC-EQUITY", "SYSTEM", "TREASURY-EQUITY", "EQUITY", "CREDIT"),
         )
         for account_id, owner_type, owner_id, account_type, normal_side in account_specs:
-            economy.open_account(
-                account_id,
-                owner_type,
-                owner_id,
-                "OWNER",
-            )
+            if account_type == "ASSET":
+                economy.open_account(
+                    account_id,
+                    owner_type,
+                    owner_id,
+                    "OWNER",
+                )
+            else:
+                engine.record_domain_event(
+                    "economy.account_opened",
+                    {
+                        "account": {
+                            "account_id": account_id,
+                            "owner_type": owner_type,
+                            "owner_id": owner_id,
+                            "currency": "SRT",
+                            "account_type": account_type,
+                            "normal_side": normal_side,
+                            "status": "ACTIVE",
+                            "closed_at": "",
+                        },
+                        "actor_id": "OWNER",
+                    },
+                )
 
         opening_transaction = {
             "transaction_id": "TXN-PUBLIC-OPENING-001",
