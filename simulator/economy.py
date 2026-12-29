@@ -3545,3 +3545,508 @@ class EconomySimulator:
             ],
             "public_expenditure_contracts": public_contracts,
         }
+
+
+    def create_bank_loan_contract(
+        self,
+        loan_id: str,
+        bank_id: str,
+        bank_cash_account_id: str,
+        bank_loan_asset_account_id: str,
+        bank_interest_revenue_account_id: str,
+        borrower_owner_type: str,
+        borrower_owner_id: str,
+        borrower_cash_account_id: str,
+        borrower_loan_liability_account_id: str,
+        borrower_interest_expense_account_id: str,
+        principal_minor: int,
+        annual_interest_bps: int,
+        term_days: int,
+        approval_reference: str,
+        owner_secret: str,
+    ) -> dict[str, Any]:
+        self._verify_owner_secret(owner_secret)
+        loan_id = _require_identifier(loan_id, "loan_id")
+        bank_id = _require_identifier(bank_id, "bank_id")
+        borrower_owner_type = str(borrower_owner_type).strip().upper()
+        if borrower_owner_type not in {"AGENT", "ORGANIZATION"}:
+            raise EconomyError("Bank loans may be issued only to agents or organizations.")
+        borrower_owner_id = _require_identifier(borrower_owner_id, "borrower_owner_id")
+        bank_cash_account_id = _require_identifier(bank_cash_account_id, "bank_cash_account_id")
+        bank_loan_asset_account_id = _require_identifier(
+            bank_loan_asset_account_id, "bank_loan_asset_account_id"
+        )
+        bank_interest_revenue_account_id = _require_identifier(
+            bank_interest_revenue_account_id, "bank_interest_revenue_account_id"
+        )
+        borrower_cash_account_id = _require_identifier(
+            borrower_cash_account_id, "borrower_cash_account_id"
+        )
+        borrower_loan_liability_account_id = _require_identifier(
+            borrower_loan_liability_account_id, "borrower_loan_liability_account_id"
+        )
+        borrower_interest_expense_account_id = _require_identifier(
+            borrower_interest_expense_account_id, "borrower_interest_expense_account_id"
+        )
+        principal_minor = _require_amount(principal_minor)
+        if type(annual_interest_bps) is not int or not 0 <= annual_interest_bps <= 10000:
+            raise EconomyError("Annual loan rate must be an integer from 0 to 10000 basis points.")
+        if type(term_days) is not int or not 1 <= term_days <= 3650:
+            raise EconomyError("Loan term must be between 1 and 3650 days.")
+        approval_reference = _require_text(approval_reference, "approval_reference")
+
+        accounts, _, _, ledger = self._load_snapshot()
+        if loan_id in self._bank_loans:
+            raise EconomyError(f"Bank loan contract already exists: {loan_id}")
+        account_index = {item["account_id"]: item for item in accounts}
+        expected_accounts = (
+            (bank_cash_account_id, "BANK", bank_id, "ASSET", "bank cash"),
+            (bank_loan_asset_account_id, "BANK", bank_id, "ASSET", "bank loan portfolio"),
+            (bank_interest_revenue_account_id, "BANK", bank_id, "REVENUE", "bank interest revenue"),
+            (borrower_cash_account_id, borrower_owner_type, borrower_owner_id, "ASSET", "borrower cash"),
+            (borrower_loan_liability_account_id, borrower_owner_type, borrower_owner_id, "LIABILITY", "borrower loan liability"),
+            (borrower_interest_expense_account_id, borrower_owner_type, borrower_owner_id, "EXPENSE", "borrower interest expense"),
+        )
+        if len({item[0] for item in expected_accounts}) != len(expected_accounts):
+            raise EconomyError("A bank loan must use six distinct ledger accounts.")
+        for account_id, owner_type, owner_id, account_type, label in expected_accounts:
+            account = account_index.get(account_id)
+            if account is None or (
+                account["owner_type"] != owner_type
+                or account["owner_id"] != owner_id
+                or account["account_type"] != account_type
+                or account["currency"] != "SRT"
+                or account["status"] != "ACTIVE"
+            ):
+                raise EconomyError(
+                    f"Bank loan requires an ACTIVE SRT {account_type} account for {label} owned by {owner_type} {owner_id}."
+                )
+
+        reserved_minor = self._reserved_funds_by_account.get(bank_cash_account_id, 0)
+        bank_cash_balance = ledger.balances_minor.get(bank_cash_account_id, 0)
+        available_minor = bank_cash_balance - reserved_minor
+        if principal_minor > available_minor:
+            raise EconomyError(
+                f"Insufficient unreserved bank cash: requested {principal_minor}, available {max(available_minor, 0)}."
+            )
+
+        loan = {
+            "loan_id": loan_id,
+            "bank_id": bank_id,
+            "bank_cash_account_id": bank_cash_account_id,
+            "bank_loan_asset_account_id": bank_loan_asset_account_id,
+            "bank_interest_revenue_account_id": bank_interest_revenue_account_id,
+            "borrower_owner_type": borrower_owner_type,
+            "borrower_owner_id": borrower_owner_id,
+            "borrower_cash_account_id": borrower_cash_account_id,
+            "borrower_loan_liability_account_id": borrower_loan_liability_account_id,
+            "borrower_interest_expense_account_id": borrower_interest_expense_account_id,
+            "principal_minor": principal_minor,
+            "annual_interest_bps": annual_interest_bps,
+            "term_days": term_days,
+            "approval_reference": approval_reference,
+            "approved_by": "OWNER",
+        }
+        payload = {"loan": loan}
+        payload["owner_signature"] = self._sign_owner_payload(
+            "economy.bank_loan_contract_approved",
+            payload,
+            owner_secret,
+        )
+        event = self.engine.record_domain_event(
+            "economy.bank_loan_contract_approved",
+            payload,
+        )
+        return {
+            "created": True,
+            "status": "APPROVED",
+            **loan,
+            "principal_srt": _format_srt(principal_minor),
+            "annual_interest_percent": annual_interest_bps / 100,
+            "approval_event_id": event.event_id,
+            "funds_reserved": True,
+            "disbursement_is_separate": True,
+            "official_world_modified": False,
+        }
+
+    def cancel_bank_loan_contract(
+        self,
+        loan_id: str,
+        owner_secret: str,
+        reason: str,
+    ) -> dict[str, Any]:
+        self._verify_owner_secret(owner_secret)
+        loan_id = _require_identifier(loan_id, "loan_id")
+        reason = _require_text(reason, "reason")
+        if len(reason) > 1000:
+            raise EconomyError("Bank loan cancellation reason cannot exceed 1000 characters.")
+        self._load_snapshot()
+        loan = self._bank_loans.get(loan_id)
+        if loan is None:
+            raise EconomyError(f"Unknown bank loan contract: {loan_id}")
+        if loan["status"] == "CANCELLED":
+            return {
+                "cancelled": True,
+                "idempotent_replay": True,
+                "loan_id": loan_id,
+                "status": "CANCELLED",
+                "released_minor": loan["principal_minor"],
+            }
+        if loan["status"] != "APPROVED":
+            raise EconomyError("Only an approved, undistributed bank loan contract can be cancelled.")
+        payload = {
+            "loan_id": loan_id,
+            "approval_event_id": loan["approval_event_id"],
+            "cancelled_by": "OWNER",
+            "reason": reason,
+        }
+        payload["owner_signature"] = self._sign_owner_payload(
+            "economy.bank_loan_contract_cancelled",
+            payload,
+            owner_secret,
+        )
+        event = self.engine.record_domain_event(
+            "economy.bank_loan_contract_cancelled",
+            payload,
+        )
+        return {
+            "cancelled": True,
+            "idempotent_replay": False,
+            "loan_id": loan_id,
+            "status": "CANCELLED",
+            "released_minor": loan["principal_minor"],
+            "event_id": event.event_id,
+        }
+
+    def disburse_bank_loan(
+        self,
+        loan_id: str,
+        owner_secret: str,
+    ) -> dict[str, Any]:
+        self._verify_owner_secret(owner_secret)
+        loan_id = _require_identifier(loan_id, "loan_id")
+        accounts, transactions, entries, ledger = self._load_snapshot()
+        loan = self._bank_loans.get(loan_id)
+        if loan is None:
+            raise EconomyError(f"Unknown bank loan contract: {loan_id}")
+        if loan["status"] in {"ACTIVE", "PAID"}:
+            return {
+                "disbursed": True,
+                "idempotent_replay": True,
+                "loan_id": loan_id,
+                "status": loan["status"],
+                "transaction_id": loan["transaction_id"],
+                "principal_minor": loan["principal_minor"],
+                "principal_srt": _format_srt(loan["principal_minor"]),
+            }
+        if loan["status"] != "APPROVED":
+            raise EconomyError("Only an approved bank loan contract can be disbursed.")
+
+        bank_cash_balance = ledger.balances_minor.get(loan["bank_cash_account_id"], 0)
+        total_reserved_minor = self._reserved_funds_by_account.get(
+            loan["bank_cash_account_id"], 0
+        )
+        if bank_cash_balance < total_reserved_minor:
+            raise EconomyError("Bank cash balance is below its total outstanding loan and transfer commitments.")
+        principal_minor = loan["principal_minor"]
+        if bank_cash_balance < principal_minor:
+            raise EconomyError("Bank does not have enough SRT cash to disburse this loan.")
+
+        timestamp = _next_transaction_timestamp(self.engine.simulation_time, transactions)
+        due_at = utc_iso(
+            _parse_utc_timestamp(timestamp) + timedelta(days=loan["term_days"])
+        )
+        transaction_id = f"TXN-{len(transactions) + 1:08d}"
+        entry_number = len(entries) + 1
+        transaction = {
+            "transaction_id": transaction_id,
+            "operation_id": _loan_operation_id(loan_id, "DISBURSE"),
+            "actor_id": "OWNER",
+            "timestamp": timestamp,
+            "transaction_type": "LOAN_DISBURSEMENT",
+            "status": "POSTED",
+            "reference": loan_id,
+            "description": f"Loan disbursement {loan_id}",
+            "reverses_transaction_id": "",
+        }
+        posted_entries = [
+            {
+                "entry_id": f"ENT-{entry_number:08d}",
+                "transaction_id": transaction_id,
+                "account_id": loan["borrower_cash_account_id"],
+                "side": "DEBIT",
+                "amount_minor": str(principal_minor),
+            },
+            {
+                "entry_id": f"ENT-{entry_number + 1:08d}",
+                "transaction_id": transaction_id,
+                "account_id": loan["bank_loan_asset_account_id"],
+                "side": "DEBIT",
+                "amount_minor": str(principal_minor),
+            },
+            {
+                "entry_id": f"ENT-{entry_number + 2:08d}",
+                "transaction_id": transaction_id,
+                "account_id": loan["bank_cash_account_id"],
+                "side": "CREDIT",
+                "amount_minor": str(principal_minor),
+            },
+            {
+                "entry_id": f"ENT-{entry_number + 3:08d}",
+                "transaction_id": transaction_id,
+                "account_id": loan["borrower_loan_liability_account_id"],
+                "side": "CREDIT",
+                "amount_minor": str(principal_minor),
+            },
+        ]
+        prospective_files = {
+            ACCOUNTS_PATH: _csv_content(ACCOUNT_FIELDS, accounts),
+            TRANSACTIONS_PATH: _csv_content(
+                TRANSACTION_FIELDS, transactions + [transaction],
+            ),
+            JOURNAL_PATH: _csv_content(
+                JOURNAL_FIELDS, entries + posted_entries,
+            ),
+        }
+        try:
+            validate_economy_ledger(prospective_files)
+        except LedgerValidationError as exc:
+            raise EconomyError(str(exc)) from exc
+
+        payload = {
+            "loan_id": loan_id,
+            "approval_event_id": loan["approval_event_id"],
+            "disbursed_by": "OWNER",
+            "due_at": due_at,
+            "transaction": transaction,
+            "entries": posted_entries,
+        }
+        payload["owner_signature"] = self._sign_owner_payload(
+            "economy.bank_loan_disbursed",
+            payload,
+            owner_secret,
+        )
+        event = self.engine.record_domain_event(
+            "economy.bank_loan_disbursed",
+            payload,
+            occurred_at=timestamp,
+        )
+        return {
+            "disbursed": True,
+            "idempotent_replay": False,
+            "loan_id": loan_id,
+            "status": "ACTIVE",
+            "principal_minor": principal_minor,
+            "principal_srt": _format_srt(principal_minor),
+            "due_at": due_at,
+            "transaction_id": transaction_id,
+            "event_id": event.event_id,
+        }
+
+    def repay_bank_loan(
+        self,
+        loan_id: str,
+        payment_minor: int,
+        payment_reference: str,
+        owner_secret: str,
+    ) -> dict[str, Any]:
+        self._verify_owner_secret(owner_secret)
+        loan_id = _require_identifier(loan_id, "loan_id")
+        payment_minor = _require_amount(payment_minor)
+        payment_reference = _require_identifier(payment_reference, "payment_reference")
+        accounts, transactions, entries, ledger = self._load_snapshot()
+        loan = self._bank_loans.get(loan_id)
+        if loan is None:
+            raise EconomyError(f"Unknown bank loan: {loan_id}")
+        existing_payment = next(
+            (
+                item for item in loan["payments"]
+                if item["payment_reference"] == payment_reference
+            ),
+            None,
+        )
+        if existing_payment is not None:
+            if existing_payment["payment_minor"] != payment_minor:
+                raise EconomyError("Payment reference was already used for a different loan repayment.")
+            return {
+                "paid": True,
+                "idempotent_replay": True,
+                "loan_id": loan_id,
+                "payment_reference": payment_reference,
+                "transaction_id": existing_payment["transaction_id"],
+                "payment_minor": payment_minor,
+                "payment_srt": _format_srt(payment_minor),
+                "principal_paid_minor": existing_payment["principal_paid_minor"],
+                "interest_paid_minor": existing_payment["interest_paid_minor"],
+            }
+        if loan["status"] != "ACTIVE":
+            raise EconomyError("Only an active bank loan can receive a new repayment.")
+
+        timestamp = _next_transaction_timestamp(self.engine.simulation_time, transactions)
+        calculated_interest = _loan_interest_minor(
+            loan["principal_outstanding_minor"],
+            loan["annual_interest_bps"],
+            loan["last_interest_at"],
+            timestamp,
+        )
+        interest_due = loan["accrued_interest_minor"] + calculated_interest
+        interest_paid = min(payment_minor, interest_due)
+        principal_paid = payment_minor - interest_paid
+        if principal_paid > loan["principal_outstanding_minor"]:
+            raise EconomyError("Loan repayment exceeds the outstanding principal and accrued interest.")
+
+        transaction_id = f"TXN-{len(transactions) + 1:08d}"
+        entry_number = len(entries) + 1
+        transaction = {
+            "transaction_id": transaction_id,
+            "operation_id": _loan_payment_operation_id(loan_id, payment_reference),
+            "actor_id": "OWNER",
+            "timestamp": timestamp,
+            "transaction_type": "LOAN_REPAYMENT",
+            "status": "POSTED",
+            "reference": loan_id,
+            "description": f"Loan repayment {loan_id}: {payment_reference}",
+            "reverses_transaction_id": "",
+        }
+        entries_to_post = [
+            (loan["bank_cash_account_id"], "DEBIT", payment_minor),
+            (loan["borrower_cash_account_id"], "CREDIT", payment_minor),
+        ]
+        if principal_paid:
+            entries_to_post.extend([
+                (loan["bank_loan_asset_account_id"], "CREDIT", principal_paid),
+                (loan["borrower_loan_liability_account_id"], "DEBIT", principal_paid),
+            ])
+        if interest_paid:
+            entries_to_post.extend([
+                (loan["borrower_interest_expense_account_id"], "DEBIT", interest_paid),
+                (loan["bank_interest_revenue_account_id"], "CREDIT", interest_paid),
+            ])
+        posted_entries = [
+            {
+                "entry_id": f"ENT-{entry_number + index:08d}",
+                "transaction_id": transaction_id,
+                "account_id": account_id,
+                "side": side,
+                "amount_minor": str(amount),
+            }
+            for index, (account_id, side, amount) in enumerate(entries_to_post)
+        ]
+        prospective_files = {
+            ACCOUNTS_PATH: _csv_content(ACCOUNT_FIELDS, accounts),
+            TRANSACTIONS_PATH: _csv_content(
+                TRANSACTION_FIELDS, transactions + [transaction],
+            ),
+            JOURNAL_PATH: _csv_content(
+                JOURNAL_FIELDS, entries + posted_entries,
+            ),
+        }
+        try:
+            validate_economy_ledger(prospective_files)
+        except LedgerValidationError as exc:
+            raise EconomyError(str(exc)) from exc
+
+        payload = {
+            "loan_id": loan_id,
+            "payment_reference": payment_reference,
+            "payment_number": loan["payment_count"] + 1,
+            "payment_minor": payment_minor,
+            "calculated_interest_minor": calculated_interest,
+            "interest_due_minor": interest_due,
+            "interest_paid_minor": interest_paid,
+            "principal_paid_minor": principal_paid,
+            "paid_by": "OWNER",
+            "transaction": transaction,
+            "entries": posted_entries,
+        }
+        payload["owner_signature"] = self._sign_owner_payload(
+            "economy.bank_loan_repaid",
+            payload,
+            owner_secret,
+        )
+        event = self.engine.record_domain_event(
+            "economy.bank_loan_repaid",
+            payload,
+            occurred_at=timestamp,
+        )
+        return {
+            "paid": True,
+            "idempotent_replay": False,
+            "loan_id": loan_id,
+            "payment_reference": payment_reference,
+            "payment_minor": payment_minor,
+            "payment_srt": _format_srt(payment_minor),
+            "principal_paid_minor": principal_paid,
+            "principal_paid_srt": _format_srt(principal_paid),
+            "interest_paid_minor": interest_paid,
+            "interest_paid_srt": _format_srt(interest_paid),
+            "remaining_principal_minor": loan["principal_outstanding_minor"] - principal_paid,
+            "transaction_id": transaction_id,
+            "event_id": event.event_id,
+        }
+
+    def banking_report(self) -> dict[str, Any]:
+        report = self.report()
+        bank_ids = sorted({
+            account["owner_id"]
+            for account in report["accounts"]
+            if account["owner_type"] == "BANK"
+        } | {
+            loan["bank_id"] for loan in report["bank_loans"]
+        })
+        banks = []
+        for bank_id in bank_ids:
+            accounts = [
+                account for account in report["accounts"]
+                if account["owner_type"] == "BANK" and account["owner_id"] == bank_id
+            ]
+            loans = [
+                loan for loan in report["bank_loans"]
+                if loan["bank_id"] == bank_id
+            ]
+            banks.append({
+                "bank_id": bank_id,
+                "account_count": len(accounts),
+                "accounts": accounts,
+                "asset_balance_minor": sum(
+                    item["balance_minor"] for item in accounts
+                    if item["account_type"] == "ASSET"
+                ),
+                "deposit_liability_minor": sum(
+                    item["balance_minor"] for item in accounts
+                    if item["account_type"] == "LIABILITY"
+                ),
+                "equity_minor": sum(
+                    item["balance_minor"] for item in accounts
+                    if item["account_type"] == "EQUITY"
+                ),
+                "interest_revenue_minor": sum(
+                    item["balance_minor"] for item in accounts
+                    if item["account_type"] == "REVENUE"
+                ),
+                "approved_loan_commitments_minor": sum(
+                    item["principal_minor"] for item in loans
+                    if item["status"] == "APPROVED"
+                ),
+                "outstanding_loan_principal_minor": sum(
+                    item["principal_outstanding_minor"] for item in loans
+                    if item["status"] == "ACTIVE"
+                ),
+                "estimated_interest_due_minor": sum(
+                    item["estimated_interest_due_minor"] for item in loans
+                    if item["status"] == "ACTIVE"
+                ),
+                "loan_count": len(loans),
+                "loans": loans,
+            })
+        return {
+            "mode": "SANDBOX",
+            "currency": "SRT",
+            "official_world_modified": False,
+            "bank_count": len(banks),
+            "banks": banks,
+            "loan_count": len(report["bank_loans"]),
+            "loan_committed_minor": report["bank_loan_committed_minor"],
+            "loan_outstanding_principal_minor": report["bank_loan_outstanding_principal_minor"],
+            "loan_accrued_interest_minor": report["bank_loan_accrued_interest_minor"],
+        }
