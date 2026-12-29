@@ -102,6 +102,11 @@ class EconomyLedgerTests(unittest.TestCase):
         self.assertEqual(report.credit_totals_minor["TXN-001"], 12500)
 
     def test_development_reward_is_a_normal_transfer_from_funded_srt_budget(self):
+        reward_transaction = transaction(
+            "TXN-REWARD-001", "OP-REWARD-001", "DEVELOPMENT_REWARD",
+            timestamp="2026-12-29T10:00:00Z",
+        )
+        reward_transaction["actor_id"] = "OWNER"
         snapshot = files(
             accounts=[
                 account("RESERVE-001", "ASSET", "DEBIT", "SYSTEM", "TREASURY"),
@@ -118,10 +123,7 @@ class EconomyLedgerTests(unittest.TestCase):
                     "TXN-BUDGET-001", "OP-BUDGET-001", "INTERNAL_TRANSFER",
                     timestamp="2026-12-29T08:30:00Z",
                 ),
-                transaction(
-                    "TXN-REWARD-001", "OP-REWARD-001", "DEVELOPMENT_REWARD",
-                    timestamp="2026-12-29T10:00:00Z",
-                )
+                reward_transaction,
             ],
             entries=[
                 entry("ENT-FUND-001", "TXN-FUND-001", "RESERVE-001", "DEBIT", 10000),
