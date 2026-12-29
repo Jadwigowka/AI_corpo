@@ -1348,6 +1348,55 @@ class EconomySimulator:
                 raise EconomyError(
                     f"Public expenditure contract {contract_id} requires an ACTIVE AGENT or ORGANIZATION SRT asset payee account."
                 )
+        for loan_id, loan in bank_loans.items():
+            expected_accounts = (
+                (
+                    "bank_cash_account_id", "BANK", loan["bank_id"], "ASSET",
+                    "Bank cash account",
+                ),
+                (
+                    "bank_loan_asset_account_id", "BANK", loan["bank_id"], "ASSET",
+                    "Bank loan portfolio account",
+                ),
+                (
+                    "bank_interest_revenue_account_id", "BANK", loan["bank_id"], "REVENUE",
+                    "Bank interest revenue account",
+                ),
+                (
+                    "borrower_cash_account_id", loan["borrower_owner_type"],
+                    loan["borrower_owner_id"], "ASSET", "Borrower cash account",
+                ),
+                (
+                    "borrower_loan_liability_account_id", loan["borrower_owner_type"],
+                    loan["borrower_owner_id"], "LIABILITY", "Borrower loan liability account",
+                ),
+                (
+                    "borrower_interest_expense_account_id", loan["borrower_owner_type"],
+                    loan["borrower_owner_id"], "EXPENSE", "Borrower interest expense account",
+                ),
+            )
+            for field, owner_type, owner_id, account_type, label in expected_accounts:
+                account = account_index.get(loan[field])
+                if account is None or (
+                    account["owner_type"] != owner_type
+                    or account["owner_id"] != owner_id
+                    or account["account_type"] != account_type
+                    or account["currency"] != "SRT"
+                    or account["status"] != "ACTIVE"
+                ):
+                    raise EconomyError(
+                        f"Bank loan {loan_id} requires {label} owned by {owner_type} {owner_id} with type {account_type}."
+                    )
+            if len({
+                loan["bank_cash_account_id"],
+                loan["bank_loan_asset_account_id"],
+                loan["bank_interest_revenue_account_id"],
+                loan["borrower_cash_account_id"],
+                loan["borrower_loan_liability_account_id"],
+                loan["borrower_interest_expense_account_id"],
+            }) != 6:
+                raise EconomyError(f"Bank loan {loan_id} must use six distinct ledger accounts.")
+
         for policy_id, policy in sales_tax_policies.items():
             tax_account = account_index.get(policy["government_account_id"])
             if tax_account is None or (
@@ -1432,6 +1481,7 @@ class EconomySimulator:
         self._development_reward_paid = reward_paid
         development_reserved: dict[str, int] = {}
         public_expenditure_reserved: dict[str, int] = {}
+        bank_loan_reserved: dict[str, int] = {}
         reserved_by_budget: dict[str, int] = {}
         for contract in reward_contracts.values():
             if contract["status"] not in {"PAID", "CANCELLED"}:
@@ -1445,12 +1495,21 @@ class EconomySimulator:
                 public_expenditure_reserved[budget_id] = (
                     public_expenditure_reserved.get(budget_id, 0) + contract["amount_minor"]
                 )
+        for loan in bank_loans.values():
+            if loan["status"] == "APPROVED":
+                bank_account_id = loan["bank_cash_account_id"]
+                bank_loan_reserved[bank_account_id] = (
+                    bank_loan_reserved.get(bank_account_id, 0) + loan["principal_minor"]
+                )
         for budget_id, amount in development_reserved.items():
             reserved_by_budget[budget_id] = reserved_by_budget.get(budget_id, 0) + amount
         for budget_id, amount in public_expenditure_reserved.items():
             reserved_by_budget[budget_id] = reserved_by_budget.get(budget_id, 0) + amount
+        for bank_account_id, amount in bank_loan_reserved.items():
+            reserved_by_budget[bank_account_id] = reserved_by_budget.get(bank_account_id, 0) + amount
         self._development_reward_reserved = development_reserved
         self._public_expenditure_reserved = public_expenditure_reserved
+        self._bank_loan_reserved = bank_loan_reserved
         self._reserved_funds_by_account = reserved_by_budget
         self._product_prices = product_prices
         self._customer_orders = customer_orders
@@ -1459,6 +1518,7 @@ class EconomySimulator:
         self._sales_tax_policies = sales_tax_policies
         self._sales_tax_collections = sales_tax_collections
         self._public_expenditure_contracts = public_expenditure_contracts
+        self._bank_loans = bank_loans
         assessments = []
         for sale in market_sales:
             policy = _sales_tax_policy_for_sale(sales_tax_policies, sale)
