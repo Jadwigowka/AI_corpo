@@ -260,9 +260,68 @@ class PayrollSimulator:
                     or type(recorded_withheld) is not int
                     or recorded_net != net_total
                     or recorded_withheld != withheld_total
-                    or (withheld_total > 0 and not payload.get("tax_policy_id"))
                 ):
                     raise SimulationError("Stored payroll batch totals do not match its payments.")
+
+                applicable_policies = [
+                    item for item in tax_policies.values()
+                    if item["organization_id"] == organization_id
+                    and item["effective_month"] <= period
+                    and item["event_sequence"] < event_sequence
+                ]
+                applicable_policy = (
+                    max(applicable_policies, key=lambda item: item["effective_month"])
+                    if applicable_policies else None
+                )
+                expected_policy_id = (
+                    applicable_policy["policy_id"] if applicable_policy else None
+                )
+                if payload.get("tax_policy_id") != expected_policy_id:
+                    raise SimulationError(
+                        "Stored payroll batch references a tax policy that was not effective for its period."
+                    )
+
+                if applicable_policy is not None:
+                    try:
+                        legal_basis = self.economy._require_active_tax_law(
+                            applicable_policy["legal_basis_law_id"],
+                            event["occurred_at"],
+                            event_sequence,
+                        )
+                    except EconomyError as exc:
+                        raise SimulationError(
+                            f"Payroll batch was posted without an active TAXATION law: {exc}"
+                        ) from exc
+                    if (
+                        legal_basis["publication_reference"]
+                        != applicable_policy["legal_basis_publication_reference"]
+                    ):
+                        raise SimulationError(
+                            "Payroll batch tax policy publication reference does not match the active act."
+                        )
+
+                for payment in payments:
+                    gross = payment["amount_minor"]
+                    expected_withheld = (
+                        gross * applicable_policy["rate_bps"] // 10000
+                        if applicable_policy is not None else 0
+                    )
+                    expected_net = gross - expected_withheld
+                    expected_tax_account = (
+                        applicable_policy["government_account_id"]
+                        if applicable_policy is not None else ""
+                    )
+                    if (
+                        payment["withheld_amount_minor"] != expected_withheld
+                        or payment["net_amount_minor"] != expected_net
+                        or payment.get("tax_account_id", "") != expected_tax_account
+                        or bool(payment.get("tax_transaction_id"))
+                        != (expected_withheld > 0)
+                    ):
+                        raise SimulationError(
+                            "Stored payroll payment does not match its effective withholding policy."
+                        )
+
                 key = (organization_id, period)
                 if key in batches:
                     raise SimulationError("Duplicate payroll batch in event history.")
