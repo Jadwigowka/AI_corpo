@@ -298,6 +298,33 @@ Raport firmy wylicza wskaźniki operacyjne z historii zadań:
 
 Wskaźniki są odczytowe i odtwarzane z dziennika zdarzeń. Nie tworzą ocen pracowniczych, nie zmieniają zatrudnienia, nie przypisują automatycznie zadań i nie wpływają na wynagrodzenia. W GUI znajduje się osobna zakładka **Wydajność**.
 
+## Ścieżki kariery i propozycje awansów — sandbox
+
+Dla każdego wakatu można zdefiniować osobne wymagania kariery. Polityka stanowiska obejmuje:
+- minimalny staż w dniach liczony według zegara symulacji i daty rozpoczęcia zatrudnienia;
+- minimalną liczbę zaakceptowanych zadań;
+- maksymalną liczbę nieudanych prób (wartość \`null\ oznacza brak limitu);
+- wymagane, zweryfikowane kompetencje wraz z minimalnym poziomem 1–5;
+- opcjonalne dozwolone role i działy, z których pracownik może przejść na stanowisko docelowe.
+
+Rekomendacje uwzględniają wyłącznie aktywnych pracowników z istniejącą tożsamością Society oraz stanowiska oznaczone jako wolne. Ranking jest deterministyczny: kwalifikacja, udział spełnionych wymagań kompetencyjnych, zaakceptowane zadania, liczba błędów, staż i zgodność działu. Brakujące, niezweryfikowane i zbyt niskie kompetencje są wykazywane osobno. Samo wyświetlenie rekomendacji nie zapisuje zdarzenia.
+
+Propozycję można utworzyć tylko dla kandydata spełniającego aktualne wymagania. Właściciel może ją zaakceptować albo odrzucić. Akceptacja nadaje status \`APPROVED_FOR_HR_REVIEW\`: jest zgodą na dalsze rozpatrzenie przez HR, a nie wykonanym awansem. System nie zmienia roli, działu, zatrudnienia, plików HR, statusu runtime ani wynagrodzeń. Przed akceptacją wymagania i kwalifikacja kandydata są sprawdzane ponownie.
+
+CLI:
+\`\`\`bash
+python -m simulator --sandbox-list-promotion-positions
+python -m simulator --sandbox-set-position-career-requirements POSITION_ENTITY_ID '{"min_tenure_days":30,"min_accepted_tasks":2,"max_failed_attempts":1,"required_skills":[{"name":"Python","min_level":3}],"eligible_source_departments":["Technical"],"eligible_source_roles":["Programmer"]}'
+python -m simulator --sandbox-recommend-promotions
+python -m simulator --sandbox-recommend-promotions POSITION_ENTITY_ID
+python -m simulator --sandbox-create-promotion-proposal POSITION_ENTITY_ID EMPLOYEE_ID
+python -m simulator --sandbox-list-promotion-proposals
+python -m simulator --sandbox-review-promotion-proposal PROPOSAL_ID APPROVED
+python -m simulator --sandbox-review-promotion-proposal PROPOSAL_ID REJECTED
+\`\`\`
+
+W GUI zakładka **Kariera i awanse** pozwala skonfigurować kryteria, przeglądać kandydatów, tworzyć propozycje i je oceniać. Wszystkie zapisy są ograniczone do lokalnej bazy sandboxa.
+
 ## Szkolenia i rozwój kompetencji — sandbox
 
 Szkolenia pracowników mają osobny, odtwarzalny cykl:
