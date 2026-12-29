@@ -2031,10 +2031,10 @@ class CompanySimulator:
             raise SimulationError("Promotion decision must be APPROVED or REJECTED.")
         if not isinstance(reviewer_id, str) or not reviewer_id.strip():
             raise SimulationError("A reviewer ID is required.")
-        if reviewer_id.strip() != "OWNER":
-            raise SimulationError("Only OWNER may approve or reject a promotion proposal.")
         if reviewer_id.strip() == proposal["employee_id"]:
             raise SimulationError("An employee cannot approve their own promotion proposal.")
+        if reviewer_id.strip() != "OWNER":
+            raise SimulationError("Only OWNER may approve or reject a promotion proposal.")
         if not isinstance(feedback, str) or len(feedback.strip()) > 1000:
             raise SimulationError("Promotion review feedback must be text of at most 1000 characters.")
 
