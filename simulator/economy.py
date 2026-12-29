@@ -1227,6 +1227,15 @@ class EconomySimulator:
                     raise EconomyError("Unsupported public expenditure category.")
                 if contract.get("approved_by") != "OWNER":
                     raise EconomyError("Public expenditure contracts require owner approval.")
+                legal_basis_law_id = contract.get("legal_basis_law_id")
+                if legal_basis_law_id:
+                    self._require_active_public_finance_law(
+                        legal_basis_law_id,
+                        event["occurred_at"],
+                        event_sequence,
+                    )
+                else:
+                    legal_basis_law_id = ""
                 public_expenditure_contracts[contract_id] = {
                     "contract_id": contract_id,
                     "budget_account_id": _require_identifier(
@@ -1242,6 +1251,7 @@ class EconomySimulator:
                     "approval_reference": _require_text(
                         contract.get("approval_reference"), "approval_reference"
                     ),
+                    "legal_basis_law_id": legal_basis_law_id,
                     "approved_by": "OWNER",
                     "approval_event_id": event["event_id"],
                     "approved_at": event["occurred_at"],
@@ -3451,15 +3461,19 @@ class EconomySimulator:
         }
 
 
-    def _require_active_tax_law(
+    def _require_active_legal_law(
         self,
         legal_basis_law_id: str,
+        required_category: str,
         at: str,
         event_sequence: int | None = None,
     ) -> dict[str, Any]:
         legal_basis_law_id = _require_identifier(
             legal_basis_law_id, "legal_basis_law_id"
         )
+        required_category = _require_text(
+            required_category, "required legal category", 2, 80
+        ).upper()
         from .legislation import LegislationError, LegislationSimulator
 
         try:
@@ -3470,13 +3484,45 @@ class EconomySimulator:
             )
         except LegislationError as exc:
             raise EconomyError(
-                f"Sales tax requires an active promulgated TAXATION law: {exc}"
+                f"An active promulgated {required_category} law is required: {exc}"
             ) from exc
-        if law["category"] != "TAXATION" or law["status"] != "ACTIVE":
+        if law["category"] != required_category or law["status"] != "ACTIVE":
             raise EconomyError(
-                "Sales tax requires an ACTIVE legal act in category TAXATION at the relevant time."
+                f"An ACTIVE legal act in category {required_category} is required at the relevant time."
             )
         return law
+
+    def _require_active_tax_law(
+        self,
+        legal_basis_law_id: str,
+        at: str,
+        event_sequence: int | None = None,
+    ) -> dict[str, Any]:
+        try:
+            return self._require_active_legal_law(
+                legal_basis_law_id,
+                "TAXATION",
+                at,
+                event_sequence,
+            )
+        except EconomyError as exc:
+            raise EconomyError(f"Sales tax requires an active promulgated TAXATION law: {exc}") from exc
+
+    def _require_active_public_finance_law(
+        self,
+        legal_basis_law_id: str,
+        at: str,
+        event_sequence: int | None = None,
+    ) -> dict[str, Any]:
+        try:
+            return self._require_active_legal_law(
+                legal_basis_law_id,
+                "PUBLIC_FINANCE",
+                at,
+                event_sequence,
+            )
+        except EconomyError as exc:
+            raise EconomyError(f"Public expenditure requires an active promulgated PUBLIC_FINANCE law: {exc}") from exc
 
     def set_sales_tax_policy(
         self,
@@ -3712,6 +3758,7 @@ class EconomySimulator:
         category: str,
         purpose: str,
         deliverable: str,
+        legal_basis_law_id: str,
         approval_reference: str,
         owner_secret: str,
     ) -> dict[str, Any]:
@@ -3729,9 +3776,17 @@ class EconomySimulator:
         deliverable = _require_text(deliverable, "deliverable")
         if not 12 <= len(deliverable) <= 2000:
             raise EconomyError("Public expenditure deliverable must contain 12–2000 characters.")
+        legal_basis_law_id = _require_identifier(
+            legal_basis_law_id, "legal_basis_law_id"
+        )
         approval_reference = _require_text(approval_reference, "approval_reference")
 
         accounts, _, _, ledger = self._load_snapshot()
+        legal_basis = self._require_active_public_finance_law(
+            legal_basis_law_id,
+            utc_iso(self.engine.simulation_time),
+            self.engine.state["sequence"] + 1,
+        )
         if contract_id in self._public_expenditure_contracts:
             raise EconomyError(f"Public expenditure contract already exists: {contract_id}")
         account_index = {item["account_id"]: item for item in accounts}
@@ -3770,6 +3825,8 @@ class EconomySimulator:
             "category": category,
             "purpose": purpose,
             "deliverable": deliverable,
+            "legal_basis_law_id": legal_basis_law_id,
+            "legal_basis_publication_reference": legal_basis["publication_reference"],
             "approval_reference": approval_reference,
             "approved_by": "OWNER",
         }
@@ -3789,6 +3846,8 @@ class EconomySimulator:
             **contract,
             "amount_srt": _format_srt(amount_minor),
             "approval_event_id": event.event_id,
+            "legal_basis_law_id": legal_basis_law_id,
+            "legal_basis_publication_reference": legal_basis["publication_reference"],
             "funds_reserved": True,
             "payment_is_separate": True,
             "official_world_modified": False,
