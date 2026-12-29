@@ -73,6 +73,8 @@ class WorldReportSimulator:
                 "public_budget_accounts": public_budget["government_budget_account_count"],
                 "public_budget_available_minor": public_budget["totals"]["available_minor"],
                 "public_budget_sales_tax_collected_minor": public_budget["totals"]["sales_tax_collected_minor"],
+                "public_budget_payroll_withholding_gross_minor": public_budget["totals"]["payroll_withholding_gross_minor"],
+                "public_budget_payroll_withholding_reversed_minor": public_budget["totals"]["payroll_withholding_reversed_minor"],
                 "public_budget_payroll_withholding_collected_minor": public_budget["totals"]["payroll_withholding_collected_minor"],
             },
             "domains": {
