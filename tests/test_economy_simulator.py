@@ -1766,6 +1766,63 @@ class EconomySimulatorTests(unittest.TestCase):
         self.assertEqual(self.economy.report()["sales_tax_policies"], [])
 
 
+
+    def _prepare_bank_loan(self, bank_cash_minor=5000, principal_minor=2000):
+        self._seed_test_capital(10000)
+        self.economy.open_account("BANK-CASH", "BANK", "BANK-001", "OWNER")
+        self.economy.open_account(
+            "BANK-LOAN-PORTFOLIO", "BANK", "BANK-001", "OWNER"
+        )
+        self.economy.open_account(
+            "BANK-INTEREST-REVENUE",
+            "BANK",
+            "BANK-001",
+            "OWNER",
+            account_type="REVENUE",
+        )
+        self.economy.open_account("BORROWER-CASH", "AGENT", "AGENT-001", "OWNER")
+        self.economy.open_account(
+            "BORROWER-LOAN-PAYABLE",
+            "AGENT",
+            "AGENT-001",
+            "OWNER",
+            account_type="LIABILITY",
+        )
+        self.economy.open_account(
+            "BORROWER-INTEREST-EXPENSE",
+            "AGENT",
+            "AGENT-001",
+            "OWNER",
+            account_type="EXPENSE",
+        )
+        if bank_cash_minor:
+            self.economy.transfer(
+                "RESERVE-001",
+                "BANK-CASH",
+                bank_cash_minor,
+                "OWNER",
+                "OP-FUND-BANK-CASH-001",
+                "TEST-FUND-BANK-CASH",
+                owner_secret=self.owner_secret,
+            )
+        return self.economy.create_bank_loan_contract(
+            "BANK-LOAN-001",
+            "BANK-001",
+            "BANK-CASH",
+            "BANK-LOAN-PORTFOLIO",
+            "BANK-INTEREST-REVENUE",
+            "AGENT",
+            "AGENT-001",
+            "BORROWER-CASH",
+            "BORROWER-LOAN-PAYABLE",
+            "BORROWER-INTEREST-EXPENSE",
+            principal_minor,
+            1000,
+            365,
+            "BANK-LOAN-APPROVAL-001",
+            self.owner_secret,
+        )
+
     def _prepare_public_expenditure(self, budget_amount_minor=5000):
         self._seed_test_capital(10000)
         self.economy.open_account(
@@ -2152,6 +2209,203 @@ class EconomySimulatorTests(unittest.TestCase):
                 "OWNER",
                 account_type="UNSUPPORTED",
             )
+
+
+    def test_bank_loan_reserves_cash_and_disburses_using_four_balanced_entries(self):
+        contract = self._prepare_bank_loan(bank_cash_minor=3000, principal_minor=2000)
+        self.assertEqual(contract["status"], "APPROVED")
+        self.assertTrue(contract["funds_reserved"])
+        report = self.economy.report()
+        balances = {item["account_id"]: item["balance_minor"] for item in report["accounts"]}
+        self.assertEqual(balances["BANK-CASH"], 3000)
+        self.assertEqual(balances["BANK-LOAN-PORTFOLIO"], 0)
+        self.assertEqual(balances["BORROWER-CASH"], 0)
+        self.assertEqual(balances["BORROWER-LOAN-PAYABLE"], 0)
+        reservation = next(
+            item for item in report["reserved_funds_by_budget"]
+            if item["budget_account_id"] == "BANK-CASH"
+        )
+        self.assertEqual(reservation["reserved_minor"], 2000)
+        self.assertEqual(reservation["available_minor"], 1000)
+        with self.assertRaisesRegex(EconomyError, "reserved budget funds"):
+            self.economy.transfer(
+                "BANK-CASH", "RESERVE-001", 1001, "OWNER",
+                "OP-SPEND-LOAN-RESERVE-001",
+                "TRY-TO-SPEND-COMMITTED-LOAN-CASH",
+                owner_secret=self.owner_secret,
+            )
+
+        disbursed = self.economy.disburse_bank_loan("BANK-LOAN-001", self.owner_secret)
+        self.assertTrue(disbursed["disbursed"])
+        self.assertEqual(disbursed["status"], "ACTIVE")
+        report_after = self.economy.report()
+        balances_after = {
+            item["account_id"]: item["balance_minor"] for item in report_after["accounts"]
+        }
+        self.assertEqual(balances_after["BANK-CASH"], 1000)
+        self.assertEqual(balances_after["BANK-LOAN-PORTFOLIO"], 2000)
+        self.assertEqual(balances_after["BORROWER-CASH"], 2000)
+        self.assertEqual(balances_after["BORROWER-LOAN-PAYABLE"], 2000)
+        self.assertEqual(report_after["bank_loans"][0]["status"], "ACTIVE")
+        self.assertEqual(report_after["bank_loan_committed_minor"], 0)
+        self.assertEqual(report_after["bank_loan_outstanding_principal_minor"], 2000)
+        self.assertEqual(report_after["transactions"][-1]["transaction_type"], "LOAN_DISBURSEMENT")
+        repeated = self.economy.disburse_bank_loan("BANK-LOAN-001", self.owner_secret)
+        self.assertTrue(repeated["disbursed"])
+        self.assertTrue(repeated["idempotent_replay"])
+        self.assertEqual(
+            {item["account_id"]: item["balance_minor"] for item in self.economy.report()["accounts"]},
+            balances_after,
+        )
+        replayed = SimulationEngine(self.root, self.database, sandbox=True)
+        replay_report = EconomySimulator(replayed).report()
+        self.assertEqual(replay_report["bank_loans"][0]["status"], "ACTIVE")
+        self.assertEqual(replay_report["bank_loan_outstanding_principal_minor"], 2000)
+        self.assertTrue(replayed.audit()["ok"])
+
+    def test_bank_loan_repayment_splits_principal_and_interest_and_replays(self):
+        self._prepare_bank_loan(bank_cash_minor=5000, principal_minor=2000)
+        self.economy.disburse_bank_loan("BANK-LOAN-001", self.owner_secret)
+        self.economy.transfer(
+            "RESERVE-001", "BORROWER-CASH", 500, "OWNER",
+            "OP-FUND-BORROWER-REPAYMENT-001",
+            "TEST-FUND-BORROWER-REPAYMENT",
+            owner_secret=self.owner_secret,
+        )
+        self.engine.advance_time(hours=365 * 24)
+        paid = self.economy.repay_bank_loan(
+            "BANK-LOAN-001", 2200, "PAYMENT-FULL-001", self.owner_secret
+        )
+        self.assertTrue(paid["paid"])
+        self.assertEqual(paid["principal_paid_minor"], 2000)
+        self.assertEqual(paid["interest_paid_minor"], 200)
+        report = self.economy.report()
+        balances = {item["account_id"]: item["balance_minor"] for item in report["accounts"]}
+        self.assertEqual(balances["BANK-CASH"], 5200)
+        self.assertEqual(balances["BANK-LOAN-PORTFOLIO"], 0)
+        self.assertEqual(balances["BANK-INTEREST-REVENUE"], 200)
+        self.assertEqual(balances["BORROWER-CASH"], 300)
+        self.assertEqual(balances["BORROWER-LOAN-PAYABLE"], 0)
+        self.assertEqual(balances["BORROWER-INTEREST-EXPENSE"], 200)
+        self.assertEqual(report["bank_loans"][0]["status"], "PAID")
+        self.assertEqual(report["bank_loan_outstanding_principal_minor"], 0)
+        self.assertEqual(report["transactions"][-1]["transaction_type"], "LOAN_REPAYMENT")
+        repeated = self.economy.repay_bank_loan(
+            "BANK-LOAN-001", 2200, "PAYMENT-FULL-001", self.owner_secret
+        )
+        self.assertTrue(repeated["paid"])
+        self.assertTrue(repeated["idempotent_replay"])
+        self.assertEqual(
+            {item["account_id"]: item["balance_minor"] for item in self.economy.report()["accounts"]},
+            balances,
+        )
+        replayed = SimulationEngine(self.root, self.database, sandbox=True)
+        replay_report = EconomySimulator(replayed).report()
+        replay_balances = {
+            item["account_id"]: item["balance_minor"] for item in replay_report["accounts"]
+        }
+        self.assertEqual(replay_balances, balances)
+        self.assertEqual(replay_report["bank_loans"][0]["status"], "PAID")
+        self.assertTrue(replayed.audit()["ok"])
+
+    def test_bank_loan_partial_interest_payment_keeps_principal_outstanding(self):
+        self._prepare_bank_loan(bank_cash_minor=5000, principal_minor=2000)
+        self.economy.disburse_bank_loan("BANK-LOAN-001", self.owner_secret)
+        self.economy.transfer(
+            "RESERVE-001", "BORROWER-CASH", 150, "OWNER",
+            "OP-FUND-PARTIAL-REPAYMENT-001",
+            "TEST-FUND-PARTIAL-REPAYMENT",
+            owner_secret=self.owner_secret,
+        )
+        self.engine.advance_time(hours=365 * 24)
+        partial = self.economy.repay_bank_loan(
+            "BANK-LOAN-001", 150, "PAYMENT-INTEREST-ONLY-001", self.owner_secret
+        )
+        self.assertEqual(partial["interest_paid_minor"], 150)
+        self.assertEqual(partial["principal_paid_minor"], 0)
+        loan = self.economy.report()["bank_loans"][0]
+        self.assertEqual(loan["status"], "ACTIVE")
+        self.assertEqual(loan["principal_outstanding_minor"], 2000)
+        self.assertEqual(loan["accrued_interest_minor"], 50)
+
+    def test_bank_loan_contract_rejects_insufficient_bank_cash(self):
+        self.economy.open_account("BANK-CASH", "BANK", "BANK-001", "OWNER")
+        self.economy.open_account(
+            "BANK-LOAN-PORTFOLIO", "BANK", "BANK-001", "OWNER"
+        )
+        self.economy.open_account(
+            "BANK-INTEREST-REVENUE", "BANK", "BANK-001", "OWNER",
+            account_type="REVENUE",
+        )
+        self.economy.open_account("BORROWER-CASH", "AGENT", "AGENT-001", "OWNER")
+        self.economy.open_account(
+            "BORROWER-LOAN-PAYABLE", "AGENT", "AGENT-001", "OWNER",
+            account_type="LIABILITY",
+        )
+        self.economy.open_account(
+            "BORROWER-INTEREST-EXPENSE", "AGENT", "AGENT-001", "OWNER",
+            account_type="EXPENSE",
+        )
+        with self.assertRaisesRegex(EconomyError, "Insufficient unreserved bank cash"):
+            self.economy.create_bank_loan_contract(
+                "BANK-LOAN-EMPTY", "BANK-001", "BANK-CASH",
+                "BANK-LOAN-PORTFOLIO", "BANK-INTEREST-REVENUE",
+                "AGENT", "AGENT-001", "BORROWER-CASH",
+                "BORROWER-LOAN-PAYABLE", "BORROWER-INTEREST-EXPENSE",
+                1000, 500, 365, "BANK-LOAN-EMPTY-APPROVAL", self.owner_secret,
+            )
+
+    def test_bank_loan_cancellation_releases_cash_reservation(self):
+        self._prepare_bank_loan(bank_cash_minor=5000, principal_minor=3000)
+        bank_reserve = next(
+            item for item in self.economy.report()["reserved_funds_by_budget"]
+            if item["budget_account_id"] == "BANK-CASH"
+        )
+        self.assertEqual(bank_reserve["reserved_minor"], 3000)
+        cancelled = self.economy.cancel_bank_loan_contract(
+            "BANK-LOAN-001",
+            self.owner_secret,
+            "Borrower withdrew the loan request.",
+        )
+        self.assertTrue(cancelled["cancelled"])
+        self.assertEqual(cancelled["status"], "CANCELLED")
+        self.assertEqual(self.economy.report()["bank_loan_committed_minor"], 0)
+        self.assertEqual(self.economy.report()["reserved_funds_by_budget"], [])
+        repeated = self.economy.cancel_bank_loan_contract(
+            "BANK-LOAN-001",
+            self.owner_secret,
+            "Borrower withdrew the loan request.",
+        )
+        self.assertTrue(repeated["idempotent_replay"])
+        with self.assertRaisesRegex(EconomyError, "Only an approved bank loan contract can be disbursed"):
+            self.economy.disburse_bank_loan("BANK-LOAN-001", self.owner_secret)
+
+    def test_bank_loan_requires_owner_authentication_for_contract_and_disbursement(self):
+        self._prepare_bank_loan(bank_cash_minor=5000, principal_minor=1000)
+        with self.assertRaisesRegex(EconomyError, "Owner authorization failed"):
+            self.economy.create_bank_loan_contract(
+                "BANK-LOAN-UNAUTHORIZED",
+                "BANK-001",
+                "BANK-CASH",
+                "BANK-LOAN-PORTFOLIO",
+                "BANK-INTEREST-REVENUE",
+                "AGENT",
+                "AGENT-001",
+                "BORROWER-CASH",
+                "BORROWER-LOAN-PAYABLE",
+                "BORROWER-INTEREST-EXPENSE",
+                100,
+                500,
+                365,
+                "BANK-LOAN-UNAUTHORIZED-APPROVAL",
+                "invalid-bank-owner-secret-value",
+            )
+        with self.assertRaisesRegex(EconomyError, "Owner authorization failed"):
+            self.economy.disburse_bank_loan(
+                "BANK-LOAN-001",
+                "invalid-bank-owner-secret-value",
+            )
+        self.assertEqual(self.economy.report()["bank_loans"][0]["status"], "APPROVED")
 
 if __name__ == "__main__":
     unittest.main()
