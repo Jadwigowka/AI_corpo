@@ -373,6 +373,20 @@ class PayrollSimulatorTests(unittest.TestCase):
             self.assertEqual(integrated_report["summary"]["payroll_gross_paid_minor"], 3000)
             self.assertEqual(integrated_report["summary"]["payroll_net_paid_minor"], 2700)
             self.assertEqual(integrated_report["summary"]["payroll_withheld_minor"], 300)
+            budget_report = self.economy.public_budget_report()
+            self.assertEqual(budget_report["totals"]["payroll_withholding_collected_minor"], 300)
+            self.assertEqual(
+                budget_report["totals"]["payroll_withholding_transaction_count"],
+                2,
+            )
+            budget_tax_account = next(
+                item for item in budget_report["government_budget_accounts"]
+                if item["account_id"] == "PUBLIC-PAYROLL-TAX"
+            )
+            self.assertEqual(
+                budget_tax_account["payroll_withholding_collected_minor"],
+                300,
+            )
             with self.assertRaisesRegex(SimulationError, "already completed"):
                 self.payroll.run(
                     "ACME-001", "2026-01", "ACME-PAYROLL", self.owner_secret,
@@ -410,14 +424,14 @@ class PayrollSimulatorTests(unittest.TestCase):
             original_transfer = self.payroll.economy.transfer
             calls = {"count": 0}
 
-            def interrupt_before_first_withholding(*args, **kwargs):
+            def interrupt_before_second_employee_payment(*args, **kwargs):
                 calls["count"] += 1
-                if calls["count"] == 2:
-                    raise SimulationError("simulated interruption before withholding")
+                if calls["count"] == 3:
+                    raise SimulationError("simulated interruption before second employee payment")
                 return original_transfer(*args, **kwargs)
 
-            self.payroll.economy.transfer = interrupt_before_first_withholding
-            with self.assertRaisesRegex(SimulationError, "before withholding"):
+            self.payroll.economy.transfer = interrupt_before_second_employee_payment
+            with self.assertRaisesRegex(SimulationError, "before second employee"):
                 self.payroll.run(
                     "ACME-001", "2026-01", "ACME-PAYROLL", self.owner_secret,
                 )
@@ -425,9 +439,18 @@ class PayrollSimulatorTests(unittest.TestCase):
             partial = self.payroll.preview(
                 "ACME-001", "2026-01", "ACME-PAYROLL",
             )
-            self.assertEqual(partial["already_paid_minor"], 1125)
-            self.assertEqual(partial["remaining_payable_minor"], 1875)
-            self.assertEqual(partial["payments"][0]["already_paid_minor"], 1125)
+            self.assertEqual(partial["already_paid_minor"], 1250)
+            self.assertEqual(partial["remaining_payable_minor"], 1750)
+            self.assertEqual(partial["payments"][0]["already_paid_minor"], 1250)
+            partial_budget = self.economy.public_budget_report()
+            self.assertEqual(
+                partial_budget["totals"]["payroll_withholding_collected_minor"],
+                125,
+            )
+            self.assertEqual(
+                partial_budget["totals"]["payroll_withholding_transaction_count"],
+                1,
+            )
 
             self.payroll.economy.transfer = original_transfer
             resumed = self.payroll.run(
@@ -435,7 +458,7 @@ class PayrollSimulatorTests(unittest.TestCase):
             )
             self.assertEqual(resumed["total_paid_minor"], 3000)
             self.assertTrue(resumed["payments"][0]["idempotent_replay"])
-            self.assertFalse(resumed["payments"][0]["tax_idempotent_replay"])
+            self.assertTrue(resumed["payments"][0]["tax_idempotent_replay"])
             self.assertEqual(self.economy.report()["transaction_count"], 5)
             self.assertEqual(self.payroll.report()["total_payroll_withheld_minor"], 300)
 
