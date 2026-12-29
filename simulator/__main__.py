@@ -867,7 +867,8 @@ def main() -> int:
                 owner_secret = None
                 if decision == "ACCEPTED":
                     economy = EconomySimulator(engine)
-                    if economy.get_development_reward_contract(work_item_id) is not None:
+                    reward_contract = economy.get_development_reward_contract(work_item_id)
+                    if reward_contract is not None and reward_contract["status"] != "CANCELLED":
                         owner_secret = getpass("Owner authorization secret to accept and pay the contracted reward: ")
                 result = company.review_work_item(
                     work_item_id,
