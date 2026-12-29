@@ -33,6 +33,7 @@ class CompanySimulator:
             event["event_type"] in {
                 "company.customer_order_settled",
                 "company.intercompany.shipment_delivered",
+                "company.transport.intercompany_shipment_arrived",
             }
             and isinstance(event["payload"].get("settlement"), dict)
             for event in self.engine.state["domain_events"]
@@ -141,6 +142,7 @@ class CompanySimulator:
                         if event_type in {
                             "company.customer_order_settled",
                             "company.intercompany.shipment_delivered",
+                            "company.transport.intercompany_shipment_arrived",
                         } and isinstance(payload.get("settlement"), dict):
                             order["settlement"] = deepcopy(payload["settlement"])
                         order["status"] = "DELIVERED"
