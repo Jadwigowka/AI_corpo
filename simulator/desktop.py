@@ -99,6 +99,37 @@ class CompanySimulationWindow:
             text="Raport operacyjny. Wskaźniki nie zmieniają zatrudnienia, wynagrodzeń ani przydziałów.",
         ).pack(anchor="w", pady=(0, 6))
 
+        performance_review_toolbar = ttk.Frame(performance_tab)
+        performance_review_toolbar.pack(fill="x", pady=(0, 5))
+        ttk.Button(performance_review_toolbar, text="Nowa ocena okresowa", command=self.create_performance_review).pack(side="left", padx=(0, 4))
+        ttk.Button(performance_review_toolbar, text="Pokaż dane", command=self.show_performance_review_details).pack(side="left", padx=4)
+        ttk.Button(performance_review_toolbar, text="Wprowadź ocenę", command=self.submit_performance_review).pack(side="left", padx=4)
+        ttk.Button(performance_review_toolbar, text="Zatwierdź / odrzuć", command=self.finalize_performance_review).pack(side="left", padx=4)
+        self.performance_review_tree = ttk.Treeview(
+            performance_tab,
+            columns=("id", "employee", "period", "score", "status", "evaluator"),
+            show="headings",
+            height=5,
+        )
+        performance_review_columns = {
+            "id": ("ID", 170),
+            "employee": ("Pracownik", 170),
+            "period": ("Okres", 180),
+            "score": ("Średnia", 75),
+            "status": ("Status", 155),
+            "evaluator": ("Oceniający", 125),
+        }
+        for column, (heading, width) in performance_review_columns.items():
+            self.performance_review_tree.heading(column, text=heading)
+            self.performance_review_tree.column(column, width=width, minwidth=60, anchor="w")
+        performance_review_scroll = ttk.Scrollbar(
+            performance_tab, orient="vertical",
+            command=self.performance_review_tree.yview,
+        )
+        self.performance_review_tree.configure(yscrollcommand=performance_review_scroll.set)
+        self.performance_review_tree.pack(side="left", fill="x", expand=True, pady=(0, 6))
+        performance_review_scroll.pack(side="right", fill="y")
+
         employee_performance_frame = ttk.LabelFrame(
             performance_tab, text="Pracownicy", padding=4,
         )
@@ -869,6 +900,22 @@ class CompanySimulationWindow:
                         row["status"],
                         row["assignee_id"] or "—",
                         row["due_at"] or "—",
+                    ),
+                )
+            for item in self.performance_review_tree.get_children():
+                self.performance_review_tree.delete(item)
+            for review in self.company.list_employee_performance_reviews():
+                self.performance_review_tree.insert(
+                    "",
+                    "end",
+                    iid=review["review_id"],
+                    values=(
+                        review["review_id"],
+                        f'{review["display_name"]} ({review["employee_id"]})',
+                        f'{review["period_start"]} – {review["period_end"]}',
+                        review["overall_score"] if review["overall_score"] is not None else "—",
+                        review["status"],
+                        review.get("evaluator_id") or "—",
                     ),
                 )
             for item in self.training_tree.get_children():
@@ -2853,6 +2900,165 @@ class CompanySimulationWindow:
             self.refresh()
         except SimulationError as exc:
             messagebox.showerror("Nie wygenerowano rekomendacji", str(exc), parent=self.window)
+
+    def _selected_performance_review_id(self) -> str | None:
+        selection = self.performance_review_tree.selection()
+        return selection[0] if selection else None
+
+    def create_performance_review(self) -> None:
+        organization_id = simpledialog.askstring(
+            "Nowa ocena okresowa", "ID organizacji:", parent=self.window,
+        )
+        if not organization_id:
+            return
+        employee_id = simpledialog.askstring(
+            "Nowa ocena okresowa", "ID aktywnego pracownika:", parent=self.window,
+        )
+        if not employee_id:
+            return
+        period_start = simpledialog.askstring(
+            "Okres oceny", "Data początkowa (YYYY-MM-DD):", parent=self.window,
+        )
+        if not period_start:
+            return
+        period_end = simpledialog.askstring(
+            "Okres oceny", "Data końcowa (YYYY-MM-DD):", parent=self.window,
+        )
+        if not period_end:
+            return
+        try:
+            review = self.company.create_employee_performance_review(
+                organization_id.strip(), employee_id.strip(),
+                period_start.strip(), period_end.strip(),
+            )
+            self.refresh()
+            messagebox.showinfo(
+                "Ocena utworzona",
+                f'Zapisano szkic {review["review_id"]}. Dane zadań i kompetencji zostały '
+                "zapisane jako migawka; współpraca wymaga udokumentowanej oceny człowieka.",
+                parent=self.window,
+            )
+        except SimulationError as exc:
+            messagebox.showerror("Nie utworzono oceny", str(exc), parent=self.window)
+
+    def show_performance_review_details(self) -> None:
+        review_id = self._selected_performance_review_id()
+        if not review_id:
+            messagebox.showwarning(
+                "Wybór oceny", "Najpierw wybierz ocenę okresową.",
+                parent=self.window,
+            )
+            return
+        review = self.company._get_employee_performance_review(review_id)
+        details = {
+            "employee": review["display_name"],
+            "period": [review["period_start"], review["period_end"]],
+            "status": review["status"],
+            "metrics_snapshot": review["metrics_snapshot"],
+            "ratings": review["ratings"],
+            "evidence": review["evidence"],
+            "overall_score": review["overall_score"],
+            "evaluator_id": review.get("evaluator_id"),
+            "review_feedback": review.get("review_feedback", ""),
+        }
+        messagebox.showinfo(
+            "Dane oceny okresowej",
+            json.dumps(details, ensure_ascii=False, indent=2),
+            parent=self.window,
+        )
+
+    def submit_performance_review(self) -> None:
+        review_id = self._selected_performance_review_id()
+        if not review_id:
+            messagebox.showwarning(
+                "Wybór oceny", "Najpierw wybierz szkic oceny okresowej.",
+                parent=self.window,
+            )
+            return
+        ratings_json = simpledialog.askstring(
+            "Ocena pracownika",
+            "Wprowadź JSON z ocenami 1–5 dla: quality, timeliness, collaboration, competency_development.",
+            parent=self.window,
+        )
+        if ratings_json is None:
+            return
+        evidence_json = simpledialog.askstring(
+            "Dowody oceny",
+            "Wprowadź JSON z osobną notatką (8–1500 znaków) dla każdej z czterech kategorii.",
+            parent=self.window,
+        )
+        if evidence_json is None:
+            return
+        evaluator_id = simpledialog.askstring(
+            "Oceniający", "ID osoby oceniającej (nie może być ocenianym pracownikiem):",
+            parent=self.window,
+        )
+        if not evaluator_id:
+            return
+        try:
+            submitted = self.company.submit_employee_performance_review(
+                review_id,
+                json.loads(ratings_json),
+                json.loads(evidence_json),
+                evaluator_id=evaluator_id.strip(),
+            )
+            self.refresh()
+            messagebox.showinfo(
+                "Ocena przesłana",
+                f'Ocena {submitted["review_id"]} oczekuje na zatwierdzenie przez OWNER. '
+                f'Średnia: {submitted["overall_score"]}/5.',
+                parent=self.window,
+            )
+        except (SimulationError, ValueError) as exc:
+            messagebox.showerror("Nie przesłano oceny", str(exc), parent=self.window)
+
+    def finalize_performance_review(self) -> None:
+        review_id = self._selected_performance_review_id()
+        if not review_id:
+            messagebox.showwarning(
+                "Wybór oceny", "Najpierw wybierz ocenę okresową.",
+                parent=self.window,
+            )
+            return
+        decision = simpledialog.askstring(
+            "Zatwierdzenie oceny", "Wpisz ACCEPTED albo REJECTED:",
+            parent=self.window,
+        )
+        if not decision:
+            return
+        decision = decision.strip().upper()
+        if decision not in {"ACCEPTED", "REJECTED"}:
+            messagebox.showerror(
+                "Nieprawidłowa decyzja",
+                "Dozwolone decyzje: ACCEPTED lub REJECTED.",
+                parent=self.window,
+            )
+            return
+        if decision == "ACCEPTED" and not messagebox.askyesno(
+            "Potwierdź ocenę",
+            "Czy zatwierdzasz ocenę okresową jako oficjalny zapis w sandboxie? "
+            "Nie zmieni to HR, stanowiska, wynagrodzeń ani statusu agenta.",
+            parent=self.window,
+        ):
+            return
+        feedback = simpledialog.askstring(
+            "Uwagi właściciela", "Uwagi końcowe (opcjonalnie):",
+            parent=self.window,
+        )
+        if feedback is None:
+            return
+        try:
+            reviewed = self.company.finalize_employee_performance_review(
+                review_id, decision, reviewer_id="OWNER", feedback=feedback,
+            )
+            self.refresh()
+            messagebox.showinfo(
+                "Ocena zakończona",
+                f'Status: {reviewed["status"]}. Dane HR i zatrudnienia nie zostały zmienione.',
+                parent=self.window,
+            )
+        except SimulationError as exc:
+            messagebox.showerror("Nie zakończono oceny", str(exc), parent=self.window)
 
     def _promotion_position_choices(self) -> list[dict[str, Any]]:
         return self.company.list_promotion_positions(vacant_only=True)
