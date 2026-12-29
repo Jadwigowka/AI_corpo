@@ -44,6 +44,7 @@ class CompanySimulator:
             "position_career_requirements": {},
             "promotion_proposals": {},
             "performance_reviews": {},
+            "collaboration_events": {},
             "daily_cycles": [],
         }
         for event in self.engine.state["domain_events"]:
@@ -397,6 +398,9 @@ class CompanySimulator:
                         "at": event["occurred_at"],
                         "actor_id": payload["reviewer_id"],
                     })
+            elif event_type == "company.employee_collaboration_recorded":
+                collaboration = deepcopy(payload["collaboration"])
+                state["collaboration_events"][collaboration["event_id"]] = collaboration
             elif event_type == "company.work_item_required_skills_set":
                 item = state["work_items"].get(payload["work_item_id"])
                 if item is not None:
@@ -2319,6 +2323,10 @@ class CompanySimulator:
     PERFORMANCE_REVIEW_DIMENSIONS = (
         "quality", "timeliness", "collaboration", "competency_development",
     )
+    COLLABORATION_EVENT_TYPES = {
+        "HANDOFF", "HELP_REQUEST", "HELP_RESPONSE", "PEER_REVIEW",
+        "JOINT_CONTRIBUTION",
+    }
 
     def _parse_performance_period(
         self, period_start: str, period_end: str,
@@ -2355,6 +2363,80 @@ class CompanySimulator:
         if person is None or person.get("entity_type") != "person":
             raise SimulationError("A Society person record is required for a performance review.")
         return employment
+
+    def record_employee_collaboration_event(
+        self,
+        work_item_id: str,
+        event_type: str,
+        actor_employee_id: str,
+        other_employee_id: str,
+        evidence: str,
+        *,
+        recorded_by: str = "OWNER",
+    ) -> dict[str, Any]:
+        item = self._get_work_item(work_item_id)
+        organization_id = item["organization_id"]
+        event_type = str(event_type).strip().upper()
+        if event_type not in self.COLLABORATION_EVENT_TYPES:
+            raise SimulationError(
+                "Collaboration event type must be HANDOFF, HELP_REQUEST, "
+                "HELP_RESPONSE, PEER_REVIEW or JOINT_CONTRIBUTION."
+            )
+        if not isinstance(actor_employee_id, str) or not actor_employee_id.strip():
+            raise SimulationError("An actor employee ID is required.")
+        if not isinstance(other_employee_id, str) or not other_employee_id.strip():
+            raise SimulationError("A second employee ID is required.")
+        actor_employee_id = actor_employee_id.strip()
+        other_employee_id = other_employee_id.strip()
+        if actor_employee_id == other_employee_id:
+            raise SimulationError("A collaboration event requires two different employees.")
+        self._performance_review_employee(organization_id, actor_employee_id)
+        self._performance_review_employee(organization_id, other_employee_id)
+        if not isinstance(evidence, str) or not 8 <= len(evidence.strip()) <= 1500:
+            raise SimulationError("Collaboration evidence must contain 8–1500 characters.")
+        if not isinstance(recorded_by, str) or not recorded_by.strip():
+            raise SimulationError("recorded_by must be a non-empty actor ID.")
+
+        now = utc_iso(self.engine.simulation_time)
+        collaboration = {
+            "event_id": f"collaboration-{uuid.uuid4().hex[:16]}",
+            "organization_id": organization_id,
+            "work_item_id": work_item_id,
+            "event_type": event_type,
+            "actor_employee_id": actor_employee_id,
+            "other_employee_id": other_employee_id,
+            "evidence": evidence.strip(),
+            "recorded_by": recorded_by.strip(),
+            "created_at": now,
+        }
+        self.engine.record_domain_event(
+            "company.employee_collaboration_recorded",
+            {"collaboration": collaboration},
+        )
+        return deepcopy(collaboration)
+
+    def list_employee_collaboration_events(
+        self,
+        organization_id: str | None = None,
+        employee_id: str | None = None,
+        work_item_id: str | None = None,
+    ) -> list[dict[str, Any]]:
+        events = self._project_work_state()["collaboration_events"].values()
+        results = [
+            deepcopy(event) for event in events
+            if (organization_id is None or event["organization_id"] == organization_id)
+            and (
+                employee_id is None
+                or employee_id in {
+                    event["actor_employee_id"], event["other_employee_id"],
+                }
+            )
+            and (work_item_id is None or event["work_item_id"] == work_item_id)
+        ]
+        return sorted(
+            results,
+            key=lambda event: (event["created_at"], event["event_id"]),
+        )
 
     def _employee_performance_evidence(
         self,
@@ -2492,6 +2574,59 @@ class CompanySimulator:
             max(0, training["target_level"] - training["current_level_at_creation"])
             for training in accepted_trainings
         )
+        collaboration_events = [
+            event for event in self.list_employee_collaboration_events(
+                organization_id, employee_id,
+            )
+            if start_at <= parse_datetime(event["created_at"]) < end_exclusive
+        ]
+        collaboration_counts = {
+            "handoffs_given": 0,
+            "handoffs_received": 0,
+            "help_requests_sent": 0,
+            "help_requests_received": 0,
+            "help_responses_given": 0,
+            "help_responses_received": 0,
+            "peer_reviews_given": 0,
+            "peer_reviews_received": 0,
+            "joint_work_contributions": 0,
+        }
+        collaboration_details = []
+        for activity in collaboration_events:
+            kind = activity["event_type"]
+            actor_id = activity["actor_employee_id"]
+            other_id = activity["other_employee_id"]
+            is_actor = actor_id == employee_id
+            if kind == "HANDOFF":
+                collaboration_counts[
+                    "handoffs_given" if is_actor else "handoffs_received"
+                ] += 1
+            elif kind == "HELP_REQUEST":
+                collaboration_counts[
+                    "help_requests_sent" if is_actor else "help_requests_received"
+                ] += 1
+            elif kind == "HELP_RESPONSE":
+                collaboration_counts[
+                    "help_responses_given" if is_actor else "help_responses_received"
+                ] += 1
+            elif kind == "PEER_REVIEW":
+                collaboration_counts[
+                    "peer_reviews_given" if is_actor else "peer_reviews_received"
+                ] += 1
+            elif kind == "JOINT_CONTRIBUTION":
+                collaboration_counts["joint_work_contributions"] += 1
+            collaboration_details.append({
+                "created_at": activity["created_at"],
+                "event_type": kind,
+                "work_item_id": activity["work_item_id"],
+                "colleague_id": other_id if is_actor else actor_id,
+                "direction": (
+                    "JOINT" if kind == "JOINT_CONTRIBUTION"
+                    else "GIVEN" if is_actor else "RECEIVED"
+                ),
+                "evidence": activity["evidence"],
+                "recorded_by": activity["recorded_by"],
+            })
         return {
             "tasks_assigned_in_period": len(assigned_task_ids),
             "tasks_submitted_in_period": len(submitted_task_ids),
@@ -2514,10 +2649,15 @@ class CompanySimulator:
                 }
                 for _, item in sorted(skill_improvements.items())
             ],
-            "collaboration_data_available": False,
+            "collaboration_data_available": bool(collaboration_events),
+            "collaboration_events_in_period": len(collaboration_events),
+            "collaboration_metrics": collaboration_counts,
+            "collaboration_events": collaboration_details,
             "collaboration_data_note": (
-                "The simulator does not currently record peer collaboration events; "
-                "this dimension requires documented evaluator judgment."
+                "Recorded collaboration events are supporting evidence, not an automatic score; "
+                "the evaluator must assess context and quality."
+                if collaboration_events else
+                "No collaboration events were recorded for this employee in the selected period."
             ),
         }
 
