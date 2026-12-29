@@ -408,10 +408,7 @@ class CommunicationService:
         for recipient_id in recipients:
             self._record_status_event(message["message_id"], "DELIVERED", recipient_id)
         if reply_to:
-            original = next(
-                item for item in self._read_jsonl(self.mailbox_file)
-                if item.get("message_id") == reply_to
-            )
+            original = self._messages()[reply_to]
             if sender_id != original.get("sender_id"):
                 self._record_status_event(reply_to, "REPLIED", sender_id)
         return self.get_message(message["message_id"], sender_id)
@@ -456,13 +453,7 @@ class CommunicationService:
             raise CommunicationError("message_id must be non-empty text.")
         if not isinstance(recipient_id, str) or recipient_id not in self.agents:
             raise CommunicationError("Unknown recipient ID.")
-        message = next(
-            (
-                item for item in self._read_jsonl(self.mailbox_file)
-                if item.get("message_id") == message_id
-            ),
-            None,
-        )
+        message = self._messages().get(message_id)
         if message is None:
             raise CommunicationError("The message does not exist.")
         if recipient_id not in message.get("recipient_ids", []):
