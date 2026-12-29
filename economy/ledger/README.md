@@ -69,7 +69,7 @@ Walidator dopuszcza następujące typy transakcji:
 
 Typowane rachunki `BANK` i `AGENT`/`ORGANIZATION` wspierają powiązane depozyty, wpłaty i wypłaty. Wpłata księguje gotówkę banku i roszczenie depozytowe klienta po stronie debetowej oraz gotówkę klienta i zobowiązanie depozytowe banku po stronie kredytowej. Wypłata odwraca te wpisy. Zwykłe przelewy nie mogą modyfikować rachunku roszczenia depozytowego klienta ani zobowiązania banku.
 
-Kredyt wymaga gotówki banku i sześciu powiązanych rachunków księgowych. Wypłata tworzy portfel kredytowy i zobowiązanie klienta. Spłata dzieli wpłatę na odsetki i kapitał. Odsetki są proste, według czasu i rocznej stawki; nie ma kapitalizacji, kar za opóźnienie ani automatycznej windykacji.
+Kredyt wymaga gotówki banku i sześciu powiązanych rachunków księgowych. Wypłata tworzy portfel kredytowy i zobowiązanie klienta. Spłata dzieli wpłatę na odsetki i kapitał. Odsetki są proste, według czasu i rocznej stawki; nie ma kapitalizacji, kar za opóźnienie ani automatycznej windykacji. Depozyty nie są oprocentowane; lokaty, opłaty i rezerwy obowiązkowe nie są zaimplementowane. Raport bankowy wylicza opisowy wskaźnik pokrycia depozytów rozpoznaną gotówką oraz kwotę niedoboru. Nie jest to nadzór bankowy, ustawowa rezerwa obowiązkowa ani wskaźnik adekwatności kapitałowej.
 
 Szczegóły CLI i ograniczenia: `banking/README.md`. Te funkcje nie aktywują oficjalnej bankowości ani banku centralnego.
 ## Dzienne utrzymanie i płaca minimalna
