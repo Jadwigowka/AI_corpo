@@ -340,7 +340,8 @@ class CommunicationService:
             raise CommunicationError(f"Subject must contain 1-{MAX_SUBJECT} characters.")
         if not body or len(body) > MAX_BODY:
             raise CommunicationError(f"Body must contain 1-{MAX_BODY} characters.")
-        if any(secret in body.lower() for secret in ("api_key=", "bearer ", "password=", "token=")):
+        searchable_content = f"{subject}\\n{body}".lower()
+        if any(secret in searchable_content for secret in ("api_key=", "bearer ", "password=", "token=")):
             raise CommunicationError("The message appears to contain a credential. Do not send secrets.")
 
         sender = self.agents[sender_id]
