@@ -379,7 +379,19 @@ class PayrollSimulatorTests(unittest.TestCase):
             reversal = self._reverse_transaction(
                 result["payments"][0]["tax_transaction_id"],
             )
-            self.assertEqual(reversal["transaction_type"], "REVERSAL")
+            self.assertTrue(reversal["reversed"])
+            repeated_reversal = self.economy.reverse_payroll_withholding(
+                result["payments"][0]["tax_transaction_id"],
+                "Test correction of payroll tax transfer",
+                self.owner_secret,
+            )
+            self.assertTrue(repeated_reversal["idempotent_replay"])
+            with self.assertRaisesRegex(EconomyError, "different details"):
+                self.economy.reverse_payroll_withholding(
+                    result["payments"][0]["tax_transaction_id"],
+                    "Different correction reason",
+                    self.owner_secret,
+                )
             integrated_report = WorldReportSimulator(self.engine).report()
             self.assertEqual(integrated_report["summary"]["payroll_paid_minor"], 3000)
             self.assertEqual(integrated_report["summary"]["payroll_gross_paid_minor"], 3000)
@@ -444,6 +456,7 @@ class PayrollSimulatorTests(unittest.TestCase):
                 budget_tax_account["payroll_withholding_reversed_minor"],
                 125,
             )
+            self.assertEqual(budget_tax_account["balance_minor"], 175)
             with self.assertRaisesRegex(SimulationError, "already completed"):
                 self.payroll.run(
                     "ACME-001", "2026-01", "ACME-PAYROLL", self.owner_secret,
