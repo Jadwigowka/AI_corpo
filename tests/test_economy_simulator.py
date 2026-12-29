@@ -2976,5 +2976,80 @@ class EconomySimulatorTests(unittest.TestCase):
             )
         self.assertEqual(self.economy.banking_report()["banks"][0]["equity_minor"], 0)
 
+
+    def test_sales_tax_policy_requires_an_active_promulgated_taxation_law(self):
+        self.economy.open_account(
+            "PUBLIC-TAX",
+            "GOVERNMENT",
+            "GOVERNMENT",
+            "OWNER",
+        )
+        with self.assertRaisesRegex(EconomyError, "active promulgated TAXATION law"):
+            self.economy.set_sales_tax_policy(
+                "SALES-TAX-NO-LAW",
+                500,
+                "PUBLIC-TAX",
+                "LAW-NOT-PROMULGATED",
+                "OWNER-SALES-TAX-NO-LAW",
+                self.owner_secret,
+            )
+        self.assertEqual(self.economy.report()["sales_tax_policies"], [])
+
+    def test_repealed_tax_law_stops_new_assessments_but_preserves_accrued_tax(self):
+        self._create_sales_tax_policy(500)
+        company, first_order, first_delivery, first_sale = self._complete_priced_sale(1000)
+        first_report = self.economy.report()
+        self.assertEqual(first_report["sales_tax_due_minor"], 25)
+        self.assertEqual(len(first_report["sales_tax_assessments"]), 1)
+
+        legislation = LegislationSimulator(self.engine)
+        legislation.repeal_law(
+            "LAW-TAX-001",
+            "The simulated taxation authority was withdrawn after review.",
+            "REPEAL-TAX-001",
+            self.owner_secret,
+        )
+
+        second_order = company.create_customer_order(
+            "ACME-001",
+            first_order["product_id"],
+            1,
+            "Buyer One",
+            buyer_account_id="BUYER-001",
+        )
+        company.accept_customer_order(second_order["order_id"])
+        second_delivery = company.deliver_customer_order(
+            second_order["order_id"],
+            owner_secret=self.owner_secret,
+            delivery_note="Second sale after the taxation act was repealed.",
+        )
+        self.assertEqual(second_delivery["status"], "DELIVERED")
+
+        report_after_second_sale = self.economy.report()
+        self.assertEqual(report_after_second_sale["market_sales_count"], 2)
+        self.assertEqual(len(report_after_second_sale["sales_tax_assessments"]), 1)
+        self.assertEqual(
+            report_after_second_sale["sales_tax_assessments"][0]["sale_event_id"],
+            first_sale["event_id"],
+        )
+        self.assertEqual(report_after_second_sale["sales_tax_due_minor"], 25)
+        self.assertEqual(report_after_second_sale["sales_tax_collected_minor"], 0)
+
+        collected = self.economy.collect_sales_tax(
+            first_sale["event_id"],
+            self.owner_secret,
+        )
+        self.assertTrue(collected["paid"])
+        self.assertEqual(collected["amount_minor"], 25)
+        final_report = self.economy.report()
+        self.assertEqual(final_report["sales_tax_due_minor"], 0)
+        self.assertEqual(final_report["sales_tax_collected_minor"], 25)
+        self.assertEqual(len(final_report["sales_tax_assessments"]), 1)
+        self.assertEqual(
+            LegislationSimulator(self.engine).get_law("LAW-TAX-001")["status"],
+            "REPEALED",
+        )
+        self.assertTrue(self.engine.audit()["ok"])
+
 if __name__ == "__main__":
     unittest.main()
