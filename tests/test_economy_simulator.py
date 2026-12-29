@@ -343,7 +343,7 @@ class EconomySimulatorTests(unittest.TestCase):
         proposal = self._prepare_issuance(amount)
         self.economy.approve_issuance(
             "ISSUANCE-REQ-001",
-            "OWNER",
+            self.owner_secret,
             proposal["owner_approval_phrase"],
             "OWNER-APPROVAL-001",
         )
@@ -367,7 +367,7 @@ class EconomySimulatorTests(unittest.TestCase):
         proposal = self._prepare_issuance(500)
         self.economy.approve_issuance(
             "ISSUANCE-REQ-001",
-            "OWNER",
+            self.owner_secret,
             proposal["owner_approval_phrase"],
             "OWNER-APPROVAL-001",
         )
@@ -391,7 +391,7 @@ class EconomySimulatorTests(unittest.TestCase):
         )
         self.economy.approve_issuance(
             "ISSUANCE-REQ-001",
-            "OWNER",
+            self.owner_secret,
             proposal["owner_approval_phrase"],
             "OWNER-APPROVAL-001",
         )
@@ -406,13 +406,13 @@ class EconomySimulatorTests(unittest.TestCase):
         proposal = self._prepare_issuance(777)
         self.economy.approve_issuance(
             "ISSUANCE-REQ-001",
-            "OWNER",
+            self.owner_secret,
             proposal["owner_approval_phrase"],
             "OWNER-APPROVAL-001",
         )
         self.economy.execute_issuance(
             "ISSUANCE-REQ-001",
-            "OWNER",
+            self.owner_secret,
             "EXECUTE APPROVED SRT ISSUANCE ISSUANCE-REQ-001",
         )
         replayed = SimulationEngine(self.root, self.database, sandbox=True)
