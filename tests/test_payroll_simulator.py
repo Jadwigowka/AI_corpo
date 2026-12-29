@@ -315,6 +315,17 @@ class PayrollSimulatorTests(unittest.TestCase):
             self.economy._load_snapshot()
 
 
+    def test_payroll_withholding_reversal_rejects_unrelated_transactions(self):
+        with self.assertRaisesRegex(
+            EconomyError,
+            "Only an owner-authorized payroll withholding transfer may be reversed",
+        ):
+            self.economy.reverse_payroll_withholding(
+                "TXN-00000001",
+                "Attempt to reverse opening capital",
+                self.owner_secret,
+            )
+
     def test_owner_approved_withholding_splits_gross_salary_and_replays(self):
         self.economy.open_account(
             "PUBLIC-PAYROLL-TAX", "GOVERNMENT", "GOVERNMENT", "OWNER",
