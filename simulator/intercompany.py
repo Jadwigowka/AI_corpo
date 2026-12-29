@@ -29,7 +29,7 @@ class IntercompanySimulator:
                 orders[payload["order"]["order_id"]] = deepcopy(payload["order"])
             elif kind in {
                 "intercompany.order_accepted", "intercompany.order_rejected",
-                "intercompany.order_cancelled",
+                "intercompany.order_cancelled", "intercompany.order_delivered",
             }:
                 order = orders.get(payload["order_id"])
                 if order:
@@ -193,6 +193,7 @@ class IntercompanySimulator:
         order = self._get_order(order_id)
         if order["status"] not in {"REQUESTED", "ACCEPTED"}:
             raise SimulationError("Only requested or accepted orders can be cancelled.")
+        self._validate_reason(reason)
         if order.get("shipment_id"):
             shipment = self._get_shipment(order["shipment_id"])
             if shipment["status"] != "PREPARING":
@@ -201,7 +202,6 @@ class IntercompanySimulator:
                 "shipment_id": shipment["shipment_id"], "status": "CANCELLED",
                 "actor_id": actor_id, "note": reason.strip(),
             })
-        self._validate_reason(reason)
         self.companies.cancel_customer_order(order["supplier_order_id"], reason, actor_id=actor_id)
         self.engine.record_domain_event("intercompany.order_cancelled", {
             "order_id": order_id, "status": "CANCELLED",
