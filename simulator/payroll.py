@@ -4,7 +4,7 @@ import hashlib
 import re
 from typing import Any
 
-from .economy import EconomySimulator, _format_srt
+from .economy import EconomyError, EconomySimulator, _format_srt
 from .engine import SimulationEngine, SimulationError
 
 
@@ -169,7 +169,7 @@ class PayrollSimulator:
                         event["occurred_at"],
                         event_sequence,
                     )
-                except Exception as exc:
+                except EconomyError as exc:
                     raise SimulationError(f"Payroll tax policy has no active TAXATION law: {exc}") from exc
                 if policy.get("legal_basis_publication_reference") != legal_basis["publication_reference"]:
                     raise SimulationError("Payroll tax policy legal publication reference does not match the promulgated act.")
@@ -304,6 +304,12 @@ class PayrollSimulator:
             )
 
         state = self._load_state()
+        if (organization_id, effective_month) in state["batches"]:
+            raise SimulationError("Salary policies cannot be changed after payroll for this organization and month is completed.")
+        accounts, transactions, _, _ = self.economy._load_snapshot()
+        operation_id = self._operation_id(organization_id, employee_id, effective_month)
+        if any(item["operation_id"] == operation_id for item in transactions):
+            raise SimulationError("Salary policies cannot be changed after payment for this employee and month has started.")
         key = (organization_id, employee_id, effective_month)
         if key in state["salary_policies"]:
             raise SimulationError(
@@ -377,10 +383,20 @@ class PayrollSimulator:
                 self.engine.simulation_time.isoformat(),
                 self.engine.state["sequence"] + 1,
             )
-        except Exception as exc:
+        except EconomyError as exc:
             raise SimulationError(f"Payroll withholding requires an active TAXATION law: {exc}") from exc
 
         state = self._load_state()
+        if (organization_id, effective_month) in state["batches"]:
+            raise SimulationError("Payroll tax policies cannot be changed after payroll for this organization and month is completed.")
+        _, transactions, _, _ = self.economy._load_snapshot()
+        payroll_reference = f"PAYROLL-{organization_id}-{effective_month}"
+        tax_reference = f"PAYROLL-TAX-{organization_id}-{effective_month}"
+        if any(
+            item.get("reference") in {payroll_reference, tax_reference}
+            for item in transactions
+        ):
+            raise SimulationError("Payroll tax policies cannot be changed after payments for this organization and month have started.")
         if policy_id in state["tax_policies"]:
             raise SimulationError(f"Payroll tax policy already exists: {policy_id}")
         if any(
@@ -482,7 +498,7 @@ class PayrollSimulator:
                     self.engine.simulation_time.isoformat(),
                     self.engine.state["sequence"] + 1,
                 )
-            except Exception as exc:
+            except EconomyError as exc:
                 raise SimulationError(
                     f"Payroll withholding policy is no longer backed by an active TAXATION law: {exc}"
                 ) from exc
