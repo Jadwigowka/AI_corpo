@@ -69,6 +69,11 @@ def main() -> int:
     modes.add_argument("--sandbox-government-cast-no-confidence-vote", nargs=3, metavar=("GOVERNMENT_ID", "MOTION_ID", "CHOICE"), help="Cast FOR, AGAINST or ABSTAIN on a no-confidence motion using a parliament token")
     modes.add_argument("--sandbox-government-close-no-confidence-vote", nargs=2, metavar=("GOVERNMENT_ID", "MOTION_ID"), help="Close a no-confidence vote after its configured deadline")
     modes.add_argument("--sandbox-government-certify-no-confidence-vote", nargs=2, metavar=("GOVERNMENT_ID", "MOTION_ID"), help="Certify a no-confidence vote and dismiss a cabinet if it passes")
+    modes.add_argument("--sandbox-government-ministries", metavar="GOVERNMENT_ID", help="List cabinet-derived ministries and their elected ministers")
+    modes.add_argument("--sandbox-government-ministry-directive", metavar="DIRECTIVE_ID", help="Show a ministry directive and its approval status")
+    modes.add_argument("--sandbox-government-propose-ministry-directive", nargs=8, metavar=("GOVERNMENT_ID", "PORTFOLIO", "DIRECTIVE_ID", "TITLE", "INSTRUCTION", "TARGET", "LAW_ID", "REQUEST_REFERENCE"), help="Propose a ministerial directive backed by an active law")
+    modes.add_argument("--sandbox-government-approve-ministry-directive", nargs=2, metavar=("DIRECTIVE_ID", "APPROVAL_REFERENCE"), help="Owner-authorize a proposed ministry directive")
+    modes.add_argument("--sandbox-government-reject-ministry-directive", nargs=2, metavar=("DIRECTIVE_ID", "REASON"), help="Owner-reject a proposed ministry directive")
     modes.add_argument("--sandbox-laws-report", action="store_true", help="Show promulgated legal acts and their sandbox effective status")
     modes.add_argument("--sandbox-promulgate-bill", nargs=5, metavar=("BILL_ID", "LAW_ID", "CATEGORY", "PUBLICATION_REFERENCE", "EFFECTIVE_AT"), help="Owner-authorize publication of a certified PASSED parliamentary bill")
     modes.add_argument("--sandbox-law", metavar="LAW_ID", help="Show a promulgated legal act and its current status")
@@ -300,6 +305,11 @@ def main() -> int:
         or args.sandbox_government_cast_no_confidence_vote is not None
         or args.sandbox_government_close_no_confidence_vote is not None
         or args.sandbox_government_certify_no_confidence_vote is not None
+        or args.sandbox_government_ministries is not None
+        or args.sandbox_government_ministry_directive is not None
+        or args.sandbox_government_propose_ministry_directive is not None
+        or args.sandbox_government_approve_ministry_directive is not None
+        or args.sandbox_government_reject_ministry_directive is not None
         or args.sandbox_laws_report
         or args.sandbox_promulgate_bill is not None
         or args.sandbox_law is not None
@@ -667,6 +677,44 @@ def main() -> int:
             result = GovernmentSimulator(engine).certify_no_confidence_vote(
                 government_id,
                 motion_id,
+                owner_secret,
+            )
+        elif args.sandbox_government_ministries is not None:
+            result = GovernmentSimulator(engine).get_ministries(
+                args.sandbox_government_ministries
+            )
+        elif args.sandbox_government_ministry_directive is not None:
+            result = GovernmentSimulator(engine).get_ministry_directive(
+                args.sandbox_government_ministry_directive
+            )
+        elif args.sandbox_government_propose_ministry_directive is not None:
+            government_id, portfolio, directive_id, title, instruction, target, law_id, request_reference = args.sandbox_government_propose_ministry_directive
+            minister_token = getpass("Assigned minister parliament token (input hidden): ")
+            result = GovernmentSimulator(engine).propose_ministry_directive(
+                government_id,
+                portfolio,
+                directive_id,
+                title,
+                instruction,
+                target,
+                law_id,
+                request_reference,
+                minister_token,
+            )
+        elif args.sandbox_government_approve_ministry_directive is not None:
+            directive_id, approval_reference = args.sandbox_government_approve_ministry_directive
+            owner_secret = getpass("Owner authorization secret: ")
+            result = GovernmentSimulator(engine).approve_ministry_directive(
+                directive_id,
+                approval_reference,
+                owner_secret,
+            )
+        elif args.sandbox_government_reject_ministry_directive is not None:
+            directive_id, rejection_reason = args.sandbox_government_reject_ministry_directive
+            owner_secret = getpass("Owner authorization secret: ")
+            result = GovernmentSimulator(engine).reject_ministry_directive(
+                directive_id,
+                rejection_reason,
                 owner_secret,
             )
         elif args.sandbox_laws_report:
