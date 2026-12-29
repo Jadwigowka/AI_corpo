@@ -295,6 +295,8 @@ Raport obejmuje aktywnych pracowników i jest wyłącznie odczytowy. Nie mierzy 
 
 Porównanie dwóch okresów zwraca różnice liczników dla całej organizacji, działów i pracowników. Nowy pracownik lub dział występuje w porównaniu z zerową wartością okresu bazowego; znikający z zestawienia analogicznie ma wartość zero w drugim okresie. Wzrost liczby zdarzeń nie jest automatycznie interpretowany jako poprawa jakości.
 
+W aplikacji desktopowej otwórz zakładkę **Wydajność** i użyj przycisków **Raport współpracy** albo **Porównaj okresy**. Widok pokazuje agregaty działów i pracowników oraz liczniki zdarzeń; oba widoki są tylko do odczytu. Daty muszą wskazywać okresy zamknięte względem zegara symulacji.
+
 CLI:
 
 ```bash
