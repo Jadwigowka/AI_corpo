@@ -708,6 +708,7 @@ class CompanySimulatorTests(unittest.TestCase):
 
     def test_skill_gap_report_compares_open_task_requirements_with_verified_profiles_read_only(self):
         item = self.create_item()
+        self.engine.state["entities"]["employment-ACME-001-AGENT-001"]["attributes"]["department"] = "HR"
         self.company.set_work_item_required_skills(item["work_item_id"], [
             {"name": "Python", "min_level": 3},
             {"name": "SQL", "min_level": 2},
