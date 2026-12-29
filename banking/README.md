@@ -14,6 +14,20 @@ W sandboxie działają typowane rachunki bankowe, rachunki depozytowe klientów,
 
 Każdy typ konta ma kontrolowaną normalną stronę debetową lub kredytową. Rachunki startują z saldem zero.
 
+## Kapitał banku
+
+Wkład inwestora jest rejestrowany jako czterostronna transakcja `BANK_CAPITAL_CONTRIBUTION`: debet gotówki banku, kredyt gotówki inwestora, debet aktywa inwestycyjnego inwestora i kredyt kapitału własnego banku. Rachunki kapitału i inwestycji są chronione przed zwykłymi przelewami.
+
+```bash
+python -m simulator --sandbox-economy-open-account-typed BANK-EQUITY BANK BANK-001 EQUITY OWNER
+python -m simulator --sandbox-economy-open-account INVESTOR-CASH ORGANIZATION INVESTOR-001 OWNER
+python -m simulator --sandbox-economy-open-account INVESTOR-BANK-ASSET ORGANIZATION INVESTOR-001 OWNER
+python -m simulator --sandbox-economy-open-bank-capital-account CAPITAL-001 BANK-001 BANK-CASH BANK-EQUITY ORGANIZATION INVESTOR-001 INVESTOR-CASH INVESTOR-BANK-ASSET CAPITAL-APPROVAL-001
+python -m simulator --sandbox-economy-contribute-bank-capital CAPITAL-001 50000 CAPITAL-CONTRIBUTION-001
+python -m simulator --sandbox-banking-report
+```
+
+Gotówka inwestora musi istnieć wcześniej na rachunku. Wkład nie jest emisją pieniądza ani dotacją z powietrza. Raport pokazuje saldo equity banku, łączny wkład i aktywo inwestora.
 ## Depozyty
 
 Relacja depozytowa wiąże cztery rachunki: gotówkę banku, zobowiązanie depozytowe banku, gotówkę klienta oraz roszczenie depozytowe klienta. Wpłata i wypłata tworzą cztery wpisy dziennika w jednym podpisanym zdarzeniu. Zwykły przelew nie może bezpośrednio zmienić rachunku roszczenia klienta ani zobowiązania depozytowego banku.
