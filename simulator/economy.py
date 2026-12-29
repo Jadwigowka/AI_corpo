@@ -4127,6 +4127,10 @@ class EconomySimulator:
         }
         public_contracts = report["public_expenditure_contracts"]
         tax_assessments = report["sales_tax_assessments"]
+        from .payroll import PayrollSimulator
+
+        payroll_withholding = PayrollSimulator(self.engine).withholding_receipts()
+        payroll_receipts = payroll_withholding["receipts"]
 
         budget_rows = []
         for account in government_accounts:
@@ -4140,11 +4144,18 @@ class EconomySimulator:
                 item for item in tax_assessments
                 if item["government_account_id"] == account_id
             ]
+            payroll_tax = [
+                item for item in payroll_receipts
+                if item["government_account_id"] == account_id
+            ]
             tax_due = sum(
                 item["amount_minor"] for item in tax if item["status"] == "DUE"
             )
             tax_collected = sum(
                 item["amount_minor"] for item in tax if item["status"] == "PAID"
+            )
+            payroll_withholding_collected = sum(
+                item["withheld_minor"] for item in payroll_tax
             )
             expenditure_committed = sum(
                 item["amount_minor"] for item in contracts if item["status"] == "APPROVED"
@@ -4173,6 +4184,9 @@ class EconomySimulator:
                 "sales_tax_due_srt": _format_srt(tax_due),
                 "sales_tax_collected_minor": tax_collected,
                 "sales_tax_collected_srt": _format_srt(tax_collected),
+                "payroll_withholding_collected_minor": payroll_withholding_collected,
+                "payroll_withholding_collected_srt": _format_srt(payroll_withholding_collected),
+                "payroll_withholding_transaction_count": len(payroll_tax),
                 "public_expenditure_committed_minor": expenditure_committed,
                 "public_expenditure_paid_minor": expenditure_paid,
                 "public_expenditure_contract_count": len(contracts),
@@ -4202,6 +4216,12 @@ class EconomySimulator:
                 "available_minor": sum(item["available_minor"] for item in budget_rows),
                 "sales_tax_due_minor": sum(item["sales_tax_due_minor"] for item in budget_rows),
                 "sales_tax_collected_minor": sum(item["sales_tax_collected_minor"] for item in budget_rows),
+                "payroll_withholding_collected_minor": sum(
+                    item["payroll_withholding_collected_minor"] for item in budget_rows
+                ),
+                "payroll_withholding_transaction_count": sum(
+                    item["payroll_withholding_transaction_count"] for item in budget_rows
+                ),
                 "public_expenditure_committed_minor": sum(
                     item["public_expenditure_committed_minor"] for item in budget_rows
                 ),
@@ -4215,6 +4235,9 @@ class EconomySimulator:
                 "available": _format_srt(sum(item["available_minor"] for item in budget_rows)),
                 "sales_tax_due": _format_srt(sum(item["sales_tax_due_minor"] for item in budget_rows)),
                 "sales_tax_collected": _format_srt(sum(item["sales_tax_collected_minor"] for item in budget_rows)),
+                "payroll_withholding_collected": _format_srt(sum(
+                    item["payroll_withholding_collected_minor"] for item in budget_rows
+                )),
                 "public_expenditure_committed": _format_srt(sum(
                     item["public_expenditure_committed_minor"] for item in budget_rows
                 )),
@@ -4232,6 +4255,7 @@ class EconomySimulator:
                 for category, values in sorted(by_category.items())
             ],
             "public_expenditure_contracts": public_contracts,
+            "payroll_withholding": payroll_withholding,
         }
 
 
