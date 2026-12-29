@@ -3125,10 +3125,10 @@ class CompanySimulationWindow:
                 return
             if not messagebox.askyesno(
                 "Zatwierdź utworzenie szkolenia",
-                f'Utworzyć szkolenie dla {item["display_name"]} ({item["employee_id"]})?\\n\\n'
-                f'Kompetencja: {item["skill"]}\\n'
-                f'Poziom obecny: {item["current_level"]}\\n'
-                f'Poziom docelowy: {item["suggested_target_level"]}\\n'
+                f'Utworzyć szkolenie dla {item["display_name"]} ({item["employee_id"]})?\n\n'
+                f'Kompetencja: {item["skill"]}\n'
+                f'Poziom obecny: {item["current_level"]}\n'
+                f'Poziom docelowy: {item["suggested_target_level"]}\n'
                 "Wpis zostanie zapisany jako PLANNED. Nie uruchomi szkolenia ani agenta.",
                 parent=dialog,
             ):
