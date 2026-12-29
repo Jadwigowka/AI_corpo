@@ -20,7 +20,10 @@ class IntercompanySimulator:
 
     def _state(self) -> dict[str, dict[str, Any]]:
         if any(
-            event["event_type"] == "company.intercompany.shipment_delivered"
+            event["event_type"] in {
+                "company.intercompany.shipment_delivered",
+                "company.transport.intercompany_shipment_arrived",
+            }
             and isinstance(event["payload"].get("settlement"), dict)
             for event in self.engine.state["domain_events"]
         ):
