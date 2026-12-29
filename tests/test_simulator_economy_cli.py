@@ -335,8 +335,8 @@ class EconomyCliTests(unittest.TestCase):
             "ACCEPTED",
             owner_passwords=[owner_secret],
         )
+        self.assertEqual(code, 0, review_output)
         reviewed = json.loads(review_output)
-        self.assertEqual(code, 0)
         self.assertEqual(reviewed["status"], "ACCEPTED")
         self.assertEqual(reviewed["development_reward"]["status"], "PAID")
         self.assertEqual(reviewed["development_reward"]["amount_minor"], 600)
