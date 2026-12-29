@@ -473,6 +473,14 @@ class EconomySimulator:
         self._development_reward_contracts = reward_contracts
         self._development_reward_waiting = reward_waiting
         self._development_reward_paid = reward_paid
+        reserved_by_budget: dict[str, int] = {}
+        for contract in reward_contracts.values():
+            if contract["status"] != "PAID":
+                budget_id = contract["budget_account_id"]
+                reserved_by_budget[budget_id] = (
+                    reserved_by_budget.get(budget_id, 0) + contract["amount_minor"]
+                )
+        self._development_reward_reserved = reserved_by_budget
         return accounts, transactions, entries, report
 
     @property
@@ -585,6 +593,23 @@ class EconomySimulator:
             "circulation_liability_minor": circulation_liability_minor,
             "circulation_liability_srt": _format_srt(circulation_liability_minor),
             "accounts": account_rows,
+            "reserved_funds_by_budget": [
+                {
+                    "budget_account_id": budget_id,
+                    "reserved_minor": amount,
+                    "reserved_srt": _format_srt(amount),
+                    "balance_minor": ledger.balances_minor.get(budget_id, 0),
+                    "available_minor": ledger.balances_minor.get(budget_id, 0) - amount,
+                }
+                for budget_id, amount in sorted(self._development_reward_reserved.items())
+            ],
+            "development_reward_contracts": [
+                {
+                    **contract,
+                    "amount_srt": _format_srt(contract["amount_minor"]),
+                }
+                for contract in self._development_reward_contracts.values()
+            ],
             "issuance_requests": [
                 {
                     "request_id": request["request_id"],
@@ -731,6 +756,12 @@ class EconomySimulator:
             raise EconomyError("Internal transfers require two asset accounts.")
         if actor_id not in {source["owner_id"], "OWNER"}:
             raise EconomyError("Only the source account owner or sandbox owner may transfer these funds.")
+        reserved_minor = self._development_reward_reserved.get(source_account_id, 0)
+        available_minor = ledger.balances_minor.get(source_account_id, 0) - reserved_minor
+        if amount_minor > available_minor:
+            raise EconomyError(
+                f"Transfer exceeds unreserved budget funds: requested {amount_minor}, available {max(available_minor, 0)}."
+            )
 
         transaction_number = len(transactions) + 1
         transaction_id = f"TXN-{transaction_number:08d}"
@@ -1025,5 +1056,262 @@ class EconomySimulator:
             "amount_srt": _format_srt(amount_minor),
             "beneficiary_account_id": request["beneficiary_account_id"],
             "circulation_account_id": CIRCULATION_ACCOUNT_ID,
+            "event_id": event.event_id,
+        }
+
+
+    def get_development_reward_contract(self, work_item_id: str) -> dict[str, Any] | None:
+        work_item_id = _require_identifier(work_item_id, "work_item_id")
+        self._load_snapshot()
+        contract = self._development_reward_contracts.get(work_item_id)
+        return dict(contract) if contract is not None else None
+
+    def create_development_reward_contract(
+        self,
+        work_item_id: str,
+        agent_id: str,
+        agent_account_id: str,
+        budget_account_id: str,
+        amount_minor: int,
+        acceptance_criteria: str,
+        approval_reference: str,
+        owner_secret: str,
+    ) -> dict[str, Any]:
+        self._verify_owner_secret(owner_secret)
+        work_item_id = _require_identifier(work_item_id, "work_item_id")
+        agent_id = _require_identifier(agent_id, "agent_id")
+        agent_account_id = _require_identifier(agent_account_id, "agent_account_id")
+        budget_account_id = _require_identifier(budget_account_id, "budget_account_id")
+        amount_minor = _require_amount(amount_minor)
+        acceptance_criteria = _require_text(acceptance_criteria, "acceptance_criteria")
+        approval_reference = _require_text(approval_reference, "approval_reference")
+        if len(acceptance_criteria) < 12 or len(acceptance_criteria) > 2000:
+            raise EconomyError("Acceptance criteria must contain 12–2000 characters.")
+
+        from .companies import CompanySimulator
+
+        company = CompanySimulator(self.engine)
+        item = next(
+            (work for work in company.list_work_items() if work["work_item_id"] == work_item_id),
+            None,
+        )
+        if item is None:
+            raise EconomyError(f"Unknown work item: {work_item_id}")
+        if item["status"] != "ASSIGNED":
+            raise EconomyError("A reward contract must be approved after assignment and before work starts.")
+        if item.get("assignee_id") != agent_id:
+            raise EconomyError("Reward contract agent must match the assigned agent.")
+        if work_item_id in self._development_reward_contracts:
+            raise EconomyError(f"A development reward contract already exists for {work_item_id}.")
+
+        accounts, _, _, ledger = self._load_snapshot()
+        account_index = {account["account_id"]: account for account in accounts}
+        agent_account = account_index.get(agent_account_id)
+        budget_account = account_index.get(budget_account_id)
+        if agent_account is None or (
+            agent_account["owner_type"] != "AGENT"
+            or agent_account["owner_id"] != agent_id
+            or agent_account["account_type"] != "ASSET"
+            or agent_account["status"] != "ACTIVE"
+        ):
+            raise EconomyError("Agent account must be an ACTIVE SRT ASSET account owned by the assigned agent.")
+        if budget_account is None or (
+            budget_account["owner_type"] not in {"ORGANIZATION", "GOVERNMENT", "SYSTEM"}
+            or budget_account["account_type"] != "ASSET"
+            or budget_account["status"] != "ACTIVE"
+        ):
+            raise EconomyError("Reward budget must be an ACTIVE organizational ASSET account.")
+        if (
+            budget_account["owner_type"] == "ORGANIZATION"
+            and budget_account["owner_id"] != item["organization_id"]
+        ):
+            raise EconomyError("An organization may fund only reward contracts for its own work items.")
+        if (
+            budget_account["owner_type"] == "SYSTEM"
+            and budget_account["owner_id"] not in {"SIMULATOR-DEVELOPMENT-BUDGET", "TREASURY"}
+        ):
+            raise EconomyError("SYSTEM reward funding must use the designated development budget or treasury account.")
+
+        reserved_minor = self._development_reward_reserved.get(budget_account_id, 0)
+        balance_minor = ledger.balances_minor.get(budget_account_id, 0)
+        available_minor = balance_minor - reserved_minor
+        if amount_minor > available_minor:
+            raise EconomyError(
+                f"Insufficient unreserved development budget: requested {amount_minor}, available {max(available_minor, 0)}."
+            )
+
+        contract_id = _reward_contract_id(work_item_id)
+        contract = {
+            "contract_id": contract_id,
+            "work_item_id": work_item_id,
+            "organization_id": item["organization_id"],
+            "agent_id": agent_id,
+            "agent_account_id": agent_account_id,
+            "budget_account_id": budget_account_id,
+            "amount_minor": amount_minor,
+            "acceptance_criteria": acceptance_criteria,
+            "approval_reference": approval_reference,
+            "approved_by": "OWNER",
+        }
+        event = self.engine.record_domain_event(
+            "economy.development_reward_contract_approved",
+            {"contract": contract},
+        )
+        return {
+            "created": True,
+            "status": "CONTRACT_APPROVED",
+            **contract,
+            "amount_srt": _format_srt(amount_minor),
+            "event_id": event.event_id,
+            "funds_reserved": True,
+            "work_item_started": False,
+        }
+
+    def pay_development_reward(
+        self,
+        work_item_id: str,
+        owner_secret: str,
+    ) -> dict[str, Any]:
+        self._verify_owner_secret(owner_secret)
+        work_item_id = _require_identifier(work_item_id, "work_item_id")
+        accounts, transactions, entries, ledger = self._load_snapshot()
+        contract = self._development_reward_contracts.get(work_item_id)
+        if contract is None:
+            raise EconomyError(f"No approved development reward contract exists for {work_item_id}.")
+        if work_item_id in self._development_reward_paid:
+            return {
+                "paid": True,
+                "idempotent_replay": True,
+                "status": "PAID",
+                "transaction_id": contract["transaction_id"],
+                "amount_minor": contract["amount_minor"],
+                "amount_srt": _format_srt(contract["amount_minor"]),
+            }
+
+        from .companies import CompanySimulator
+
+        company = CompanySimulator(self.engine)
+        item = next(
+            (work for work in company.list_work_items() if work["work_item_id"] == work_item_id),
+            None,
+        )
+        if item is None or item["status"] != "ACCEPTED":
+            raise EconomyError("A development reward can be paid only after the work item is accepted.")
+        if item.get("assignee_id") != contract["agent_id"] or item.get("reviewer_id") != "OWNER":
+            raise EconomyError("The accepted work item must match the contracted agent and owner reviewer.")
+
+        acceptance_event = next(
+            (
+                event for event in reversed(self.engine.state["domain_events"])
+                if event["event_type"] == "company.work_item_reviewed"
+                and event["payload"].get("work_item_id") == work_item_id
+                and event["payload"].get("decision") == "ACCEPTED"
+                and event["payload"].get("reviewer_id") == "OWNER"
+            ),
+            None,
+        )
+        if acceptance_event is None:
+            raise EconomyError("Owner acceptance event for the contracted work item is missing.")
+
+        budget_balance = ledger.balances_minor.get(contract["budget_account_id"], 0)
+        reserved_minor = self._development_reward_reserved.get(contract["budget_account_id"], 0)
+        if budget_balance < reserved_minor:
+            if work_item_id not in self._development_reward_waiting:
+                self.engine.record_domain_event(
+                    "economy.development_reward_waiting_for_funds",
+                    {
+                        "work_item_id": work_item_id,
+                        "contract_id": contract["contract_id"],
+                        "acceptance_event_id": acceptance_event["event_id"],
+                        "required_minor": contract["amount_minor"],
+                        "available_budget_minor": max(budget_balance, 0),
+                    },
+                )
+            return {
+                "paid": False,
+                "status": "ACCEPTED_AWAITING_FUNDS",
+                "work_item_id": work_item_id,
+                "contract_id": contract["contract_id"],
+                "amount_minor": contract["amount_minor"],
+                "amount_srt": _format_srt(contract["amount_minor"]),
+                "available_budget_minor": max(budget_balance, 0),
+            }
+
+        account_index = {account["account_id"]: account for account in accounts}
+        recipient = account_index.get(contract["agent_account_id"])
+        budget = account_index.get(contract["budget_account_id"])
+        if recipient is None or recipient["status"] != "ACTIVE" or recipient["account_type"] != "ASSET":
+            raise EconomyError("Development reward recipient account is no longer active.")
+        if budget is None or budget["status"] != "ACTIVE" or budget["account_type"] != "ASSET":
+            raise EconomyError("Development reward budget account is no longer active.")
+
+        amount_minor = contract["amount_minor"]
+        timestamp = utc_iso(self.engine.simulation_time)
+        transaction_id = f"TXN-{len(transactions) + 1:08d}"
+        entry_number = len(entries) + 1
+        transaction = {
+            "transaction_id": transaction_id,
+            "operation_id": _reward_operation_id(contract["contract_id"]),
+            "actor_id": "OWNER",
+            "timestamp": timestamp,
+            "transaction_type": "DEVELOPMENT_REWARD",
+            "status": "POSTED",
+            "reference": work_item_id,
+            "description": f"Development reward {contract['contract_id']} for {work_item_id}",
+            "reverses_transaction_id": "",
+        }
+        posted_entries = [
+            {
+                "entry_id": f"ENT-{entry_number:08d}",
+                "transaction_id": transaction_id,
+                "account_id": contract["agent_account_id"],
+                "side": "DEBIT",
+                "amount_minor": str(amount_minor),
+            },
+            {
+                "entry_id": f"ENT-{entry_number + 1:08d}",
+                "transaction_id": transaction_id,
+                "account_id": contract["budget_account_id"],
+                "side": "CREDIT",
+                "amount_minor": str(amount_minor),
+            },
+        ]
+        prospective_files = {
+            ACCOUNTS_PATH: _csv_content(ACCOUNT_FIELDS, accounts),
+            TRANSACTIONS_PATH: _csv_content(
+                TRANSACTION_FIELDS, transactions + [transaction],
+            ),
+            JOURNAL_PATH: _csv_content(
+                JOURNAL_FIELDS, entries + posted_entries,
+            ),
+        }
+        try:
+            validate_economy_ledger(prospective_files)
+        except LedgerValidationError as exc:
+            raise EconomyError(str(exc)) from exc
+
+        event = self.engine.record_domain_event(
+            "economy.development_reward_paid",
+            {
+                "work_item_id": work_item_id,
+                "contract_id": contract["contract_id"],
+                "contract_event_id": contract["event_id"],
+                "acceptance_event_id": acceptance_event["event_id"],
+                "paid_by": "OWNER",
+                "transaction": transaction,
+                "entries": posted_entries,
+            },
+        )
+        return {
+            "paid": True,
+            "idempotent_replay": False,
+            "status": "PAID",
+            "work_item_id": work_item_id,
+            "contract_id": contract["contract_id"],
+            "transaction_id": transaction_id,
+            "amount_minor": amount_minor,
+            "amount_srt": _format_srt(amount_minor),
+            "budget_account_id": contract["budget_account_id"],
+            "agent_account_id": contract["agent_account_id"],
             "event_id": event.event_id,
         }
