@@ -206,6 +206,20 @@ class CommunicationServiceTests(unittest.TestCase):
         with self.assertRaisesRegex(CommunicationError, "not runtime-verified"):
             AgentMailbox(self.service, "CANDIDATE-D")
 
+    def test_common_credentials_are_rejected_in_subject_and_body(self):
+        with self.assertRaisesRegex(CommunicationError, "appears to contain a credential"):
+            self.mailbox_a.send(
+                ["AGENT-B"],
+                "password=not-for-mail",
+                "Please review the report.",
+            )
+        with self.assertRaisesRegex(CommunicationError, "appears to contain a credential"):
+            self.mailbox_a.send(
+                ["AGENT-B"],
+                "Credential reminder",
+                "Authorization header: Bearer abc123",
+            )
+
     def test_internal_messages_cannot_cross_organization_boundaries(self):
         with self.assertRaisesRegex(CommunicationError, "must belong"):
             self.service.send(
