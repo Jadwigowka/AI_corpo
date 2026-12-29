@@ -197,6 +197,34 @@ class PayrollSimulatorTests(unittest.TestCase):
                 "OWNER-APPROVAL-SALARY-DUPLICATE", self.owner_secret,
             )
 
+    def test_salary_policy_for_another_employee_is_frozen_after_batch_starts(self):
+        self.economy.open_account(
+            "PAYROLL-EMPLOYEE-001", "AGENT", "AGENT-001", "OWNER",
+        )
+        self.economy.transfer(
+            "ACME-PAYROLL",
+            "PAYROLL-EMPLOYEE-001",
+            100,
+            "OWNER",
+            "PAYROLL-START-GUARD-001",
+            "PAYROLL-ACME-001-2026-01",
+            "Monthly salary for AGENT-001, period 2026-01.",
+            owner_secret=self.owner_secret,
+            transaction_type="PAYROLL",
+        )
+        with self.assertRaisesRegex(
+            SimulationError,
+            "cannot be changed after payroll payments for this organization",
+        ):
+            self.payroll.set_salary(
+                "ACME-001",
+                "AGENT-002",
+                1750,
+                "2026-01",
+                "OWNER-APPROVAL-SALARY-LOCKED-002",
+                self.owner_secret,
+            )
+
     def test_partial_batch_can_be_resumed_without_double_payment(self):
         self._set_standard_salaries()
         original_transfer = self.payroll.economy.transfer
