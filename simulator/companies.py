@@ -29,6 +29,13 @@ class CompanySimulator:
         return entity
 
     def _project_work_state(self) -> dict[str, Any]:
+        if any(
+            event["event_type"] == "company.customer_order_settled"
+            for event in self.engine.state["domain_events"]
+        ):
+            from .economy import EconomySimulator
+
+            EconomySimulator(self.engine)
         state: dict[str, Any] = {
             "projects": {},
             "milestones": {},
@@ -4128,6 +4135,7 @@ class CompanySimulator:
         *,
         requested_by: str = "OWNER",
         due_at: str | None = None,
+        buyer_account_id: str | None = None,
     ) -> dict[str, Any]:
         self._organization(organization_id)
         product = self._get_product(product_id)
@@ -4162,6 +4170,36 @@ class CompanySimulator:
             "updated_at": now,
             "history": [{"status": "REQUESTED", "at": now, "actor_id": requested_by}],
         }
+        if buyer_account_id is not None:
+            from .economy import EconomySimulator
+
+            buyer_account_id = str(buyer_account_id).strip()
+            economy = EconomySimulator(self.engine)
+            price = economy.get_product_price(product_id)
+            if price is None:
+                raise SimulationError("This product has no SRT sale price.")
+            report = economy.report()
+            buyer_account = next(
+                (account for account in report["accounts"] if account["account_id"] == buyer_account_id),
+                None,
+            )
+            if buyer_account is None or (
+                buyer_account["status"] != "ACTIVE"
+                or buyer_account["account_type"] != "ASSET"
+            ):
+                raise SimulationError("Priced customer orders require an ACTIVE SRT buyer asset account.")
+            total_price_minor = price["unit_price_minor"] * quantity
+            if total_price_minor <= 0 or total_price_minor > 2**63 - 1:
+                raise SimulationError("Priced customer order total is outside the supported SRT range.")
+            order.update({
+                "buyer_account_id": buyer_account_id,
+                "buyer_owner_type": buyer_account["owner_type"],
+                "buyer_owner_id": buyer_account["owner_id"],
+                "seller_account_id": price["seller_account_id"],
+                "unit_price_minor": price["unit_price_minor"],
+                "total_price_minor": total_price_minor,
+                "currency": "SRT",
+            })
         self.engine.record_domain_event("company.customer_order_created", {"order": order})
         return deepcopy(self._get_customer_order(order_id))
 
@@ -4199,6 +4237,7 @@ class CompanySimulator:
         *,
         actor_id: str = "OWNER",
         delivery_note: str = "",
+        owner_secret: str | None = None,
     ) -> dict[str, Any]:
         order = self._get_customer_order(order_id)
         if order["status"] != "ACCEPTED":
@@ -4206,10 +4245,23 @@ class CompanySimulator:
         product = self._get_product(order["product_id"])
         if product.get("stock_reserved", 0) < order["quantity"] or product.get("stock_quantity", 0) < order["quantity"]:
             raise SimulationError("Reserved finished stock is inconsistent; delivery was blocked.")
-        self.engine.record_domain_event(
-            "company.customer_order_delivered",
-            {"order_id": order_id, "actor_id": actor_id, "delivery_note": delivery_note.strip()},
-        )
+        if order.get("buyer_account_id"):
+            from .economy import EconomyError, EconomySimulator
+
+            try:
+                EconomySimulator(self.engine).settle_customer_order(
+                    order_id,
+                    owner_secret or "",
+                    actor_id=actor_id,
+                    delivery_note=delivery_note,
+                )
+            except EconomyError as exc:
+                raise SimulationError(str(exc)) from exc
+        else:
+            self.engine.record_domain_event(
+                "company.customer_order_delivered",
+                {"order_id": order_id, "actor_id": actor_id, "delivery_note": delivery_note.strip()},
+            )
         return deepcopy(self._get_customer_order(order_id))
 
     def cancel_customer_order(
