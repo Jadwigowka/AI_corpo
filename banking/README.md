@@ -48,6 +48,16 @@ python -m simulator --sandbox-economy-repay-loan LOAN-001 21000 PAYMENT-001
 python -m simulator --sandbox-banking-report
 ```
 
+## Raport płynności
+
+`python -m simulator --sandbox-banking-report` pokazuje osobno gotówkę banku, zobowiązania depozytowe, roszczenia klientów i portfel kredytowy. Diagnostyczne wskaźniki:
+
+- `cash_to_deposits_coverage_bps` — gotówka banku podzielona przez zobowiązania depozytowe (10000 = 100%).
+- `deposit_liquidity_shortfall_minor` — dodatnia różnica, gdy zobowiązania depozytowe przekraczają gotówkę.
+- `loan_to_deposits_ratio_bps` — pozostały kapitał kredytów w relacji do depozytów.
+- `deposit_liquidity_status` — `COVERED`, `SHORTFALL` albo `NO_DEPOSIT_LIABILITIES`.
+
+To wskaźniki opisowe sandboxa, nie ustawowe wymagania rezerwowe, rating banku ani automatyczna blokada działalności. Raport obejmuje gotówkę rozpoznaną przez rachunki powiązane z depozytami i kredytami; nie jest pełnym sprawozdaniem bankowym ani modelem adekwatności kapitałowej.
 ## Ograniczenia
 
 - Depozyty nie są jeszcze oprocentowane; nie ma lokat terminowych ani automatycznego naliczania odsetek od sald.
