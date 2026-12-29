@@ -1768,6 +1768,57 @@ class EconomySimulatorTests(unittest.TestCase):
 
 
 
+
+    def _prepare_bank_capital(self, investor_funding_minor=5000):
+        self._seed_test_capital(10000)
+        self.economy.open_account(
+            "CAPITAL-BANK-CASH",
+            "BANK",
+            "CAPITAL-BANK-001",
+            "OWNER",
+        )
+        self.economy.open_account(
+            "CAPITAL-BANK-EQUITY",
+            "BANK",
+            "CAPITAL-BANK-001",
+            "OWNER",
+            account_type="EQUITY",
+        )
+        self.economy.open_account(
+            "CAPITAL-INVESTOR-CASH",
+            "ORGANIZATION",
+            "CAPITAL-INVESTOR-ORG",
+            "OWNER",
+        )
+        self.economy.open_account(
+            "CAPITAL-INVESTMENT-ASSET",
+            "ORGANIZATION",
+            "CAPITAL-INVESTOR-ORG",
+            "OWNER",
+        )
+        if investor_funding_minor:
+            self.economy.transfer(
+                "RESERVE-001",
+                "CAPITAL-INVESTOR-CASH",
+                investor_funding_minor,
+                "OWNER",
+                "OP-FUND-CAPITAL-INVESTOR-001",
+                "TEST-FUND-CAPITAL-INVESTOR",
+                owner_secret=self.owner_secret,
+            )
+        return self.economy.create_bank_capital_account(
+            "BANK-CAPITAL-REL-001",
+            "CAPITAL-BANK-001",
+            "CAPITAL-BANK-CASH",
+            "CAPITAL-BANK-EQUITY",
+            "ORGANIZATION",
+            "CAPITAL-INVESTOR-ORG",
+            "CAPITAL-INVESTOR-CASH",
+            "CAPITAL-INVESTMENT-ASSET",
+            "BANK-CAPITAL-APPROVAL-001",
+            self.owner_secret,
+        )
+
     def _prepare_bank_deposit_account(self, bank_cash_minor=3000, customer_cash_minor=1000):
         self._seed_test_capital(10000)
         self.economy.open_account(
@@ -2710,6 +2761,118 @@ class EconomySimulatorTests(unittest.TestCase):
         self.assertEqual(bank_short["deposit_liquidity_shortfall_minor"], 200)
         self.assertEqual(bank_short["cash_to_deposits_coverage_bps"], 5000)
         self.assertTrue(report_short["official_world_modified"] is False)
+
+
+    def test_bank_capital_contribution_funds_cash_and_equity_with_balanced_entries(self):
+        relationship = self._prepare_bank_capital(5000)
+        self.assertTrue(relationship["created"])
+        self.assertTrue(relationship["owner_approved"])
+        self.assertEqual(relationship["capital_contributed_minor"], 0)
+
+        contribution = self.economy.contribute_bank_capital(
+            "BANK-CAPITAL-REL-001",
+            2000,
+            "CAPITAL-CONTRIBUTION-001",
+            self.owner_secret,
+        )
+        self.assertTrue(contribution["paid"])
+        self.assertEqual(contribution["amount_minor"], 2000)
+        report = self.economy.report()
+        balances = {
+            item["account_id"]: item["balance_minor"] for item in report["accounts"]
+        }
+        self.assertEqual(balances["CAPITAL-BANK-CASH"], 2000)
+        self.assertEqual(balances["CAPITAL-BANK-EQUITY"], 2000)
+        self.assertEqual(balances["CAPITAL-INVESTOR-CASH"], 3000)
+        self.assertEqual(balances["CAPITAL-INVESTMENT-ASSET"], 2000)
+        self.assertEqual(report["bank_capital_accounts"][0]["capital_contributed_minor"], 2000)
+        self.assertEqual(report["transactions"][-1]["transaction_type"], "BANK_CAPITAL_CONTRIBUTION")
+
+        bank_report = self.economy.banking_report()
+        bank = next(
+            item for item in bank_report["banks"]
+            if item["bank_id"] == "CAPITAL-BANK-001"
+        )
+        self.assertEqual(bank["equity_minor"], 2000)
+        self.assertEqual(bank["capital_contributed_minor"], 2000)
+        self.assertEqual(bank["investor_capital_assets_minor"], 2000)
+
+        repeated = self.economy.contribute_bank_capital(
+            "BANK-CAPITAL-REL-001",
+            2000,
+            "CAPITAL-CONTRIBUTION-001",
+            self.owner_secret,
+        )
+        self.assertTrue(repeated["paid"])
+        self.assertTrue(repeated["idempotent_replay"])
+        self.assertEqual(
+            {
+                item["account_id"]: item["balance_minor"]
+                for item in self.economy.report()["accounts"]
+            },
+            balances,
+        )
+
+        replayed = SimulationEngine(self.root, self.database, sandbox=True)
+        replay_economy = EconomySimulator(replayed)
+        replay_report = replay_economy.report()
+        replay_balances = {
+            item["account_id"]: item["balance_minor"]
+            for item in replay_report["accounts"]
+        }
+        self.assertEqual(replay_balances, balances)
+        self.assertEqual(
+            replay_report["bank_capital_accounts"][0]["capital_contributed_minor"],
+            2000,
+        )
+        self.assertTrue(replayed.audit()["ok"])
+
+    def test_bank_capital_accounts_cannot_be_changed_by_generic_transfer(self):
+        self._prepare_bank_capital(1000)
+        with self.assertRaisesRegex(EconomyError, "only through signed capital contribution"):
+            self.economy.transfer(
+                "CAPITAL-BANK-EQUITY",
+                "RESERVE-001",
+                1,
+                "OWNER",
+                "OP-BYPASS-BANK-EQUITY-001",
+                "TRY-TO-CHANGE-BANK-EQUITY",
+                owner_secret=self.owner_secret,
+            )
+        with self.assertRaisesRegex(EconomyError, "only through signed capital contribution"):
+            self.economy.transfer(
+                "CAPITAL-INVESTMENT-ASSET",
+                "RESERVE-001",
+                1,
+                "OWNER",
+                "OP-BYPASS-INVESTOR-CAPITAL-ASSET-001",
+                "TRY-TO-CHANGE-INVESTOR-CAPITAL-ASSET",
+                owner_secret=self.owner_secret,
+            )
+
+    def test_bank_capital_contribution_rejects_insufficient_investor_cash(self):
+        self._prepare_bank_capital(100)
+        before = self.engine.state["sequence"]
+        with self.assertRaisesRegex(EconomyError, "Investor does not have enough SRT cash"):
+            self.economy.contribute_bank_capital(
+                "BANK-CAPITAL-REL-001",
+                101,
+                "CAPITAL-CONTRIBUTION-TOO-LARGE",
+                self.owner_secret,
+            )
+        self.assertEqual(self.engine.state["sequence"], before)
+        self.assertEqual(self.economy.banking_report()["banks"][0]["equity_minor"], 0)
+
+    def test_bank_capital_relationship_requires_owner_authentication(self):
+        self._prepare_bank_capital(500)
+        with self.assertRaisesRegex(EconomyError, "Owner authorization failed"):
+            self.economy.contribute_bank_capital(
+                "BANK-CAPITAL-REL-001",
+                100,
+                "CAPITAL-CONTRIBUTION-UNAUTHORIZED",
+                "incorrect-bank-capital-owner-secret",
+            )
+        self.assertEqual(self.economy.banking_report()["banks"][0]["equity_minor"], 0)
 
 if __name__ == "__main__":
     unittest.main()
