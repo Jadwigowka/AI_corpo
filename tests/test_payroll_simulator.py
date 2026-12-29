@@ -4,6 +4,7 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from simulator.economy import EconomyError, EconomySimulator
 from simulator.engine import SimulationEngine, SimulationError
@@ -275,6 +276,172 @@ class PayrollSimulatorTests(unittest.TestCase):
         )
         with self.assertRaisesRegex(EconomyError, "active SRT asset accounts"):
             self.economy._load_snapshot()
+
+
+    def test_owner_approved_withholding_splits_gross_salary_and_replays(self):
+        self.economy.open_account(
+            "PUBLIC-PAYROLL-TAX", "GOVERNMENT", "GOVERNMENT", "OWNER",
+        )
+        with patch.object(
+            EconomySimulator,
+            "_require_active_tax_law",
+            return_value={"publication_reference": "GAZETTE-PAYROLL-TAX-001"},
+        ):
+            policy = self.payroll.set_withholding_policy(
+                "PAYROLL-TAX-ACME-2026-01",
+                "ACME-001",
+                1000,
+                "2026-01",
+                "PUBLIC-PAYROLL-TAX",
+                "LAW-PAYROLL-TAX-001",
+                "OWNER-PAYROLL-TAX-APPROVAL-001",
+                self.owner_secret,
+            )
+            self.assertTrue(policy["owner_approved"])
+            self._set_standard_salaries()
+
+            preview = self.payroll.preview(
+                "ACME-001", "2026-01", "ACME-PAYROLL",
+            )
+            self.assertTrue(preview["ready"])
+            self.assertEqual(preview["total_due_minor"], 3000)
+            self.assertEqual(preview["total_net_payable_minor"], 2700)
+            self.assertEqual(preview["total_withheld_minor"], 300)
+            self.assertEqual(preview["payments"][0]["net_payable_minor"], 1125)
+            self.assertEqual(preview["payments"][0]["withheld_minor"], 125)
+
+            result = self.payroll.run(
+                "ACME-001", "2026-01", "ACME-PAYROLL", self.owner_secret,
+            )
+            self.assertEqual(result["total_paid_minor"], 3000)
+            self.assertEqual(result["total_net_paid_minor"], 2700)
+            self.assertEqual(result["total_withheld_minor"], 300)
+            self.assertTrue(all(item["tax_transaction_id"] for item in result["payments"]))
+
+            report = self.economy.report()
+            balances = {
+                item["account_id"]: item["balance_minor"]
+                for item in report["accounts"]
+            }
+            self.assertEqual(balances["ACME-PAYROLL"], 2000)
+            self.assertEqual(balances["PUBLIC-PAYROLL-TAX"], 300)
+            self.assertEqual(balances["PAY-" + self.payroll._payee_account_id("ACME-001", "AGENT-001")[4:]], 0)
+            self.assertEqual(
+                sum(
+                    item["balance_minor"] for item in report["accounts"]
+                    if item["owner_type"] == "AGENT"
+                ),
+                2700,
+            )
+            payroll_report = self.payroll.report()
+            self.assertEqual(payroll_report["total_payroll_withheld_minor"], 300)
+            self.assertEqual(
+                payroll_report["payroll_tax_withholding"]["status"],
+                "CONFIGURED",
+            )
+            with self.assertRaisesRegex(SimulationError, "already completed"):
+                self.payroll.run(
+                    "ACME-001", "2026-01", "ACME-PAYROLL", self.owner_secret,
+                )
+
+            replay = SimulationEngine(
+                self.root, self.root / "sandbox/payroll.sqlite3", sandbox=True,
+            )
+            replay_report = PayrollSimulator(replay).report()
+            self.assertEqual(replay_report["completed_batch_count"], 1)
+            self.assertEqual(replay_report["total_payroll_paid_minor"], 3000)
+            self.assertEqual(replay_report["total_payroll_withheld_minor"], 300)
+            self.assertTrue(replay.audit()["ok"])
+
+    def test_withholding_batch_resumes_after_net_payment_without_double_pay(self):
+        self.economy.open_account(
+            "PUBLIC-PAYROLL-TAX", "GOVERNMENT", "GOVERNMENT", "OWNER",
+        )
+        with patch.object(
+            EconomySimulator,
+            "_require_active_tax_law",
+            return_value={"publication_reference": "GAZETTE-PAYROLL-TAX-002"},
+        ):
+            self.payroll.set_withholding_policy(
+                "PAYROLL-TAX-ACME-2026-01",
+                "ACME-001",
+                1000,
+                "2026-01",
+                "PUBLIC-PAYROLL-TAX",
+                "LAW-PAYROLL-TAX-002",
+                "OWNER-PAYROLL-TAX-APPROVAL-002",
+                self.owner_secret,
+            )
+            self._set_standard_salaries()
+            original_transfer = self.payroll.economy.transfer
+            calls = {"count": 0}
+
+            def interrupt_before_first_withholding(*args, **kwargs):
+                calls["count"] += 1
+                if calls["count"] == 2:
+                    raise SimulationError("simulated interruption before withholding")
+                return original_transfer(*args, **kwargs)
+
+            self.payroll.economy.transfer = interrupt_before_first_withholding
+            with self.assertRaisesRegex(SimulationError, "before withholding"):
+                self.payroll.run(
+                    "ACME-001", "2026-01", "ACME-PAYROLL", self.owner_secret,
+                )
+
+            partial = self.payroll.preview(
+                "ACME-001", "2026-01", "ACME-PAYROLL",
+            )
+            self.assertEqual(partial["already_paid_minor"], 1125)
+            self.assertEqual(partial["remaining_payable_minor"], 1875)
+            self.assertEqual(partial["payments"][0]["already_paid_minor"], 1125)
+
+            self.payroll.economy.transfer = original_transfer
+            resumed = self.payroll.run(
+                "ACME-001", "2026-01", "ACME-PAYROLL", self.owner_secret,
+            )
+            self.assertEqual(resumed["total_paid_minor"], 3000)
+            self.assertTrue(resumed["payments"][0]["idempotent_replay"])
+            self.assertFalse(resumed["payments"][0]["tax_idempotent_replay"])
+            self.assertEqual(self.economy.report()["transaction_count"], 5)
+            self.assertEqual(self.payroll.report()["total_payroll_withheld_minor"], 300)
+
+    def test_withholding_requires_active_tax_law_and_cannot_be_retroactive(self):
+        self.economy.open_account(
+            "PUBLIC-PAYROLL-TAX", "GOVERNMENT", "GOVERNMENT", "OWNER",
+        )
+        with patch.object(
+            EconomySimulator,
+            "_require_active_tax_law",
+            side_effect=EconomyError("No active promulgated TAXATION law."),
+        ):
+            with self.assertRaisesRegex(SimulationError, "active TAXATION law"):
+                self.payroll.set_withholding_policy(
+                    "PAYROLL-TAX-NO-LAW",
+                    "ACME-001",
+                    1000,
+                    "2026-01",
+                    "PUBLIC-PAYROLL-TAX",
+                    "LAW-NOT-ACTIVE",
+                    "OWNER-PAYROLL-TAX-NO-LAW",
+                    self.owner_secret,
+                )
+        with patch.object(
+            EconomySimulator,
+            "_require_active_tax_law",
+            return_value={"publication_reference": "GAZETTE-PAYROLL-TAX-003"},
+        ):
+            with self.assertRaisesRegex(SimulationError, "cannot take effect retroactively"):
+                self.payroll.set_withholding_policy(
+                    "PAYROLL-TAX-RETROACTIVE",
+                    "ACME-001",
+                    1000,
+                    "2025-12",
+                    "PUBLIC-PAYROLL-TAX",
+                    "LAW-PAYROLL-TAX-003",
+                    "OWNER-PAYROLL-TAX-RETROACTIVE",
+                    self.owner_secret,
+                )
+        self.assertEqual(self.payroll.report()["payroll_tax_policy_count"], 0)
 
     def test_payroll_is_not_available_on_the_official_world_engine(self):
         official = SimulationEngine(self.root, self.root / "official.sqlite3", sandbox=False)
