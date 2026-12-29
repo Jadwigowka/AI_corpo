@@ -506,6 +506,23 @@ python -m simulator --sandbox-economy-execute-issuance REQ-001 'EXECUTE APPROVED
 
 Wniosek i zatwierdzenie nie zmieniają salda. Emisja następuje dopiero po osobnym wykonaniu. Polecenia zatwierdzenia, inicjalizacji rachunku obiegu i wykonania pytają interaktywnie o sekret właściciela.
 
+### Handel produktami za SRT
+
+Dla produktu fizycznego ze statusem `AVAILABLE` właściciel może zatwierdzić cenę:
+
+```bash
+python -m simulator --sandbox-economy-set-product-price PRODUCT_ID SELLER_ACCOUNT_ID UNIT_PRICE_MINOR PRICE-APPROVAL-001
+```
+
+Kupujący składa zamówienie z własnym rachunkiem SRT:
+
+```bash
+python -m simulator --sandbox-create-priced-customer-order PRODUCT_ID QUANTITY BUYER BUYER_ACCOUNT_ID
+python -m simulator --sandbox-accept-customer-order ORDER_ID
+python -m simulator --sandbox-deliver-customer-order ORDER_ID
+```
+
+Przy dostawie CLI prosi o sekret właściciela. Jedno podpisane zdarzenie SQLite księguje płatność kupującego i dostawę produktu. Cena i rachunki są zamrożone w zamówieniu. Brak środków lub błędna autoryzacja nie zmienia salda ani stanu zapasu. Raport ekonomiczny pokazuje cennik i historię sprzedaży.
 ### Wynagrodzenia za rozwój
 
 Kontrakt nagrody musi zostać zatwierdzony po przypisaniu agenta, ale przed rozpoczęciem pracy. Kwota jest rezerwowana z konkretnego rachunku budżetu. Agent nie może zmienić przypisania po zatwierdzeniu kontraktu. Akceptacja zadania przez właściciela z lokalnym sekretem automatycznie wywołuje jednorazową wypłatę DEVELOPMENT_REWARD.
