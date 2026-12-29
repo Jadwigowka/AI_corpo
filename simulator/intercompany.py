@@ -160,12 +160,19 @@ class IntercompanySimulator:
                 if kind in {"company.intercompany.shipment_delivered", "company.transport.intercompany_shipment_arrived"} and "trade_order_id" in payload:
                     order = orders.get(payload["trade_order_id"])
                     if order:
-                        order["status"] = "DELIVERED"
+                        if payload.get("payment_status") == "HELD_FREIGHT_ISSUE":
+                            order["status"] = "DELIVERED_WITH_ISSUE"
+                            order["payment_status"] = "HELD_FREIGHT_ISSUE"
+                            order["payment_hold_reason"] = payload.get("payment_hold_reason", "")
+                        else:
+                            order["status"] = "DELIVERED"
+                            if isinstance(payload.get("settlement"), dict):
+                                order["payment_status"] = "SETTLED"
                         order["updated_at"] = event["occurred_at"]
                         order.setdefault("history", []).append({
-                            "status": "DELIVERED", "at": event["occurred_at"],
+                            "status": order["status"], "at": event["occurred_at"],
                             "actor_id": payload.get("actor_id", "OWNER"),
-                            "reason": "",
+                            "reason": payload.get("payment_hold_reason", ""),
                         })
                     key = f'{payload["organization_id"]}:{payload["product_id"]}'
                     record = incoming.setdefault(key, {
