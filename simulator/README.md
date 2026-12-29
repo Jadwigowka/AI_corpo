@@ -537,6 +537,21 @@ python -m simulator --sandbox-banking-report
 Oprocentowanie kredytu jest proste, liczone od pozostałego kapitału; wpłata pokrywa najpierw odsetki, a potem kapitał. Depozyty nie są oprocentowane i nie ma jeszcze lokat, opłat ani rezerw obowiązkowych. Oficjalny świat i bank centralny pozostają nieaktywne.
 
 Raport bankowy pokazuje gotówkę, zobowiązania depozytowe, pokrycie depozytów gotówką (`cash_to_deposits_coverage_bps`) i niedobór płynności. `SHORTFALL` oznacza, że rozpoznana gotówka banku jest niższa od jego powiązanych depozytów. Wskaźniki są diagnostyczne, nie są ustawowymi normami.
+### Rejestr aktów prawnych w sandboxie
+
+Uchwała `PASSED` nie staje się automatycznie ustawą. Właściciel musi ją osobno promulgować, podając identyfikator aktu, kategorię, referencję publikacji i datę wejścia w życie:
+
+```bash
+python -m simulator --sandbox-promulgate-bill BILL_ID LAW_ID CATEGORY PUBLICATION_REFERENCE EFFECTIVE_AT
+python -m simulator --sandbox-laws-report
+python -m simulator --sandbox-law LAW_ID
+python -m simulator --sandbox-repeal-law LAW_ID 'Reason for repeal' REPEAL_REFERENCE
+```
+
+Rejestr przyjmuje wyłącznie projekty z certyfikowanym wynikiem `PASSED`. Treść aktu jest kopią niezmienionego projektu, a zdarzenie promulgacji wskazuje konkretny event certyfikacji parlamentu. Statusy to `SCHEDULED`, `ACTIVE` i `REPEALED`. Uchylenie jest osobnym podpisanym zdarzeniem właściciela.
+
+Rejestr nie stosuje jeszcze skutków ustaw do gospodarki, podatków, budżetu ani firm. Nie aktywuje konstytucji, ministerstw lub rządu i nie wpływa na oficjalny świat.
+ 
 ### Parlament sandboxowy
 
 Po certyfikowanych wyborach można utworzyć skład parlamentu i wydać jednorazowe poświadczenia wybranym przedstawicielom:
