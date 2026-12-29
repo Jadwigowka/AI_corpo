@@ -492,3 +492,22 @@ python -m simulator --sandbox-economy-transfer SOURCE-001 DEST-001 2500 OWNER OP
 ```
 
 Kwoty są podawane w jednostkach minor (100 jednostek minor = 1 SRT). Przelew może wykonać właściciel rachunku źródłowego albo operator sandboxa. Identyfikator operacji jest idempotentny. Zapis jest pojedynczym zdarzeniem SQLite w łańcuchu hashy. Operacje te nie modyfikują oficjalnej konfiguracji świata ani bazy `world.sqlite3`.
+### Emisja SRT w sandboxie
+
+Najpierw skonfiguruj lokalny sekret operatora:
+
+```bash
+python -m simulator --sandbox-configure-owner-auth
+```
+
+Następnie:
+
+```bash
+python -m simulator --sandbox-economy-open-account PUBLIC-TREASURY GOVERNMENT TREASURY OWNER
+python -m simulator --sandbox-economy-init-circulation-account
+python -m simulator --sandbox-economy-request-issuance REQ-001 FINANCE-AGENT-001 PUBLIC-TREASURY 250000 Infrastructure 'Purpose and justification' POLICY-001
+python -m simulator --sandbox-economy-approve-issuance REQ-001 'APPROVE SRT ISSUANCE REQ-001 250000 PUBLIC-TREASURY' OWNER-APPROVAL-001
+python -m simulator --sandbox-economy-execute-issuance REQ-001 'EXECUTE APPROVED SRT ISSUANCE REQ-001'
+```
+
+Polecenia zatwierdzenia, inicjalizacji rachunku obiegu i wykonania pytają interaktywnie o sekret właściciela. Wniosek i zatwierdzenie nie zmieniają salda; środki pojawiają się dopiero po osobnym wykonaniu. Sekret jest hashowany lokalnie w ignorowanym przez Git katalogu `agent_manager_data/security/`. Oficjalny świat pozostaje wyłączony.
