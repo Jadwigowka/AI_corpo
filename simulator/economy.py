@@ -72,6 +72,32 @@ def _sale_operation_id(order_id: str) -> str:
     return f"SALE-{digest}"
 
 
+def _tax_operation_id(policy_id: str, sale_event_id: str) -> str:
+    digest = hashlib.sha256(f"{policy_id}:{sale_event_id}".encode("utf-8")).hexdigest()[:32]
+    return f"TAX-{digest}"
+
+
+def _sales_tax_amount_minor(tax_base_minor: int, rate_bps: int) -> int:
+    if type(tax_base_minor) is not int or tax_base_minor < 0:
+        raise EconomyError("Sales tax base must be a non-negative integer.")
+    if type(rate_bps) is not int or not 0 <= rate_bps <= 10000:
+        raise EconomyError("Sales tax rate must be between 0 and 10000 basis points.")
+    return tax_base_minor * rate_bps // 10000
+
+
+def _sales_tax_policy_for_sale(
+    policies: dict[str, dict[str, Any]],
+    sale: dict[str, Any],
+) -> dict[str, Any] | None:
+    eligible = [
+        policy for policy in policies.values()
+        if policy["event_sequence"] < sale["event_sequence"]
+    ]
+    if not eligible:
+        return None
+    return max(eligible, key=lambda policy: policy["event_sequence"])
+
+
 class EconomyError(SimulationError):
     """Raised when a sandbox economy operation violates ledger rules."""
 
@@ -153,8 +179,10 @@ class EconomySimulator:
         customer_orders: dict[str, dict[str, Any]] = {}
         settled_customer_orders: set[str] = set()
         market_sales: list[dict[str, Any]] = []
+        sales_tax_policies: dict[str, dict[str, Any]] = {}
+        sales_tax_collections: dict[str, dict[str, Any]] = {}
 
-        for event in self.engine.state["domain_events"]:
+        for event_sequence, event in enumerate(self.engine.state["domain_events"], start=1):
             event_type = event["event_type"]
             payload = event["payload"]
 
@@ -314,6 +342,7 @@ class EconomySimulator:
                     "sale_channel": settlement.get("sale_channel", "CUSTOMER"),
                     "transaction_id": transaction["transaction_id"],
                     "event_id": event["event_id"],
+                    "event_sequence": event_sequence,
                     "settled_at": event["occurred_at"],
                 })
             elif event_type == "company.work_item_created":
@@ -401,6 +430,130 @@ class EconomySimulator:
                 }
                 if price.get("currency") != "SRT" or price.get("set_by") != "OWNER":
                     raise EconomyError("Product prices require SRT currency and owner approval.")
+            elif event_type == "economy.sales_tax_policy_set":
+                self._verify_owner_payload_signature(event_type, payload)
+                policy = payload.get("policy")
+                if not isinstance(policy, dict):
+                    raise EconomyError("Stored sales tax policy has an invalid payload.")
+                policy_id = _require_identifier(policy.get("policy_id"), "policy_id")
+                if policy_id in sales_tax_policies:
+                    raise EconomyError(f"Duplicate sales tax policy: {policy_id}")
+                rate_bps = policy.get("rate_bps")
+                if type(rate_bps) is not int or not 0 <= rate_bps <= 10000:
+                    raise EconomyError("Sales tax rate must be an integer from 0 to 10000 basis points.")
+                if policy.get("tax_type") != "SALES_TAX" or policy.get("currency") != "SRT":
+                    raise EconomyError("Only SRT SALES_TAX policies are supported.")
+                if policy.get("approved_by") != "OWNER":
+                    raise EconomyError("Sales tax policies require owner approval.")
+                sales_tax_policies[policy_id] = {
+                    "policy_id": policy_id,
+                    "tax_type": "SALES_TAX",
+                    "rate_bps": rate_bps,
+                    "government_account_id": _require_identifier(
+                        policy.get("government_account_id"), "government_account_id"
+                    ),
+                    "approval_reference": _require_text(
+                        policy.get("approval_reference"), "approval_reference"
+                    ),
+                    "currency": "SRT",
+                    "approved_by": "OWNER",
+                    "event_id": event["event_id"],
+                    "event_sequence": event_sequence,
+                    "effective_at": event["occurred_at"],
+                }
+
+            elif event_type == "economy.sales_tax_collected":
+                self._verify_owner_payload_signature(event_type, payload)
+                sale_event_id = _require_identifier(payload.get("sale_event_id"), "sale_event_id")
+                if sale_event_id in sales_tax_collections:
+                    raise EconomyError(f"Sales tax was collected more than once for sale {sale_event_id}.")
+                sale = next(
+                    (item for item in market_sales if item["event_id"] == sale_event_id),
+                    None,
+                )
+                if sale is None:
+                    raise EconomyError("Sales tax collection references an unknown or unsettled sale.")
+                policy = _sales_tax_policy_for_sale(sales_tax_policies, sale)
+                if policy is None or policy["policy_id"] != payload.get("policy_id"):
+                    raise EconomyError("Sales tax collection does not reference the policy effective for this sale.")
+                expected_base = sale["total_price_minor"]
+                expected_amount = _sales_tax_amount_minor(expected_base, policy["rate_bps"])
+                if expected_amount <= 0:
+                    raise EconomyError("A zero-value sales tax assessment cannot be collected.")
+                if (
+                    payload.get("collected_by") != "OWNER"
+                    or payload.get("tax_base_minor") != expected_base
+                    or payload.get("rate_bps") != policy["rate_bps"]
+                    or payload.get("amount_minor") != expected_amount
+                    or payload.get("seller_account_id") != sale["seller_account_id"]
+                    or payload.get("government_account_id") != policy["government_account_id"]
+                ):
+                    raise EconomyError("Sales tax collection does not match the effective policy and settled sale.")
+                transaction = payload.get("transaction")
+                posted_entries = payload.get("entries")
+                if not isinstance(transaction, dict) or not isinstance(posted_entries, list):
+                    raise EconomyError("Sales tax collection has an invalid journal payload.")
+                expected_entries = sorted([
+                    (sale["seller_account_id"], "CREDIT", str(expected_amount)),
+                    (policy["government_account_id"], "DEBIT", str(expected_amount)),
+                ])
+                actual_entries = []
+                for entry in posted_entries:
+                    if not isinstance(entry, dict):
+                        raise EconomyError("Sales tax journal entry is invalid.")
+                    actual_entries.append((
+                        str(entry.get("account_id", "")),
+                        str(entry.get("side", "")),
+                        str(entry.get("amount_minor", "")),
+                    ))
+                mismatches = []
+                if transaction.get("transaction_type") != "TAX":
+                    mismatches.append("transaction_type")
+                if transaction.get("status") != "POSTED":
+                    mismatches.append("status")
+                if transaction.get("actor_id") != "OWNER":
+                    mismatches.append("actor_id")
+                if transaction.get("operation_id") != _tax_operation_id(policy["policy_id"], sale_event_id):
+                    mismatches.append("operation_id")
+                if transaction.get("reference") != sale_event_id:
+                    mismatches.append("reference")
+                if transaction.get("description") != f"Sales tax {policy['policy_id']} for sale {sale_event_id}":
+                    mismatches.append("description")
+                if transaction.get("timestamp") != event["occurred_at"]:
+                    mismatches.append("timestamp")
+                if transaction.get("reverses_transaction_id"):
+                    mismatches.append("reverses_transaction_id")
+                if len(posted_entries) != 2:
+                    mismatches.append("entry_count")
+                if sorted(actual_entries) != expected_entries:
+                    mismatches.append("journal_entries")
+                if mismatches:
+                    raise EconomyError(
+                        "Sales tax journal does not match its signed assessment: "
+                        + ", ".join(mismatches)
+                    )
+                transactions.append({
+                    field: str(transaction.get(field, ""))
+                    for field in TRANSACTION_FIELDS
+                })
+                for entry in posted_entries:
+                    entries.append({
+                        field: str(entry.get(field, ""))
+                        for field in JOURNAL_FIELDS
+                    })
+                sales_tax_collections[sale_event_id] = {
+                    "sale_event_id": sale_event_id,
+                    "policy_id": policy["policy_id"],
+                    "tax_base_minor": expected_base,
+                    "rate_bps": policy["rate_bps"],
+                    "amount_minor": expected_amount,
+                    "seller_account_id": sale["seller_account_id"],
+                    "government_account_id": policy["government_account_id"],
+                    "transaction_id": transaction["transaction_id"],
+                    "event_id": event["event_id"],
+                    "collected_at": event["occurred_at"],
+                }
+
             elif event_type == "economy.transaction_posted":
                 self._verify_owner_payload_signature(event_type, payload)
                 transaction = payload.get("transaction")
@@ -711,6 +864,30 @@ class EconomySimulator:
                 or circulation["normal_side"] != "CREDIT"
             ):
                 raise EconomyError("Executed issuance requires the canonical circulation liability account.")
+        for policy_id, policy in sales_tax_policies.items():
+            tax_account = account_index.get(policy["government_account_id"])
+            if tax_account is None or (
+                tax_account["owner_type"] != "GOVERNMENT"
+                or tax_account["account_type"] != "ASSET"
+                or tax_account["currency"] != "SRT"
+                or tax_account["status"] != "ACTIVE"
+            ):
+                raise EconomyError(
+                    f"Sales tax policy {policy_id} requires an ACTIVE GOVERNMENT SRT asset account."
+                )
+        for sale_event_id, collection in sales_tax_collections.items():
+            sale = next(
+                (item for item in market_sales if item["event_id"] == sale_event_id),
+                None,
+            )
+            seller = account_index.get(collection["seller_account_id"])
+            if sale is None or seller is None or (
+                seller["owner_type"] != "ORGANIZATION"
+                or seller["owner_id"] != sale["organization_id"]
+                or seller["account_type"] != "ASSET"
+                or seller["status"] != "ACTIVE"
+            ):
+                raise EconomyError("Collected sales tax must debit the active selling organization's SRT asset account.")
         for product_id, price in product_prices.items():
             seller = account_index.get(price["seller_account_id"])
             if seller is None or (
@@ -781,6 +958,34 @@ class EconomySimulator:
         self._customer_orders = customer_orders
         self._settled_customer_orders = settled_customer_orders
         self._market_sales = market_sales
+        self._sales_tax_policies = sales_tax_policies
+        self._sales_tax_collections = sales_tax_collections
+        assessments = []
+        for sale in market_sales:
+            policy = _sales_tax_policy_for_sale(sales_tax_policies, sale)
+            if policy is None:
+                continue
+            tax_amount = _sales_tax_amount_minor(sale["total_price_minor"], policy["rate_bps"])
+            if tax_amount <= 0:
+                continue
+            collection = sales_tax_collections.get(sale["event_id"])
+            assessments.append({
+                "sale_event_id": sale["event_id"],
+                "sale_order_id": sale["order_id"],
+                "organization_id": sale["organization_id"],
+                "seller_account_id": sale["seller_account_id"],
+                "government_account_id": policy["government_account_id"],
+                "policy_id": policy["policy_id"],
+                "tax_base_minor": sale["total_price_minor"],
+                "tax_base_srt": _format_srt(sale["total_price_minor"]),
+                "rate_bps": policy["rate_bps"],
+                "amount_minor": tax_amount,
+                "amount_srt": _format_srt(tax_amount),
+                "status": "PAID" if collection else "DUE",
+                "transaction_id": collection["transaction_id"] if collection else "",
+                "collected_at": collection["collected_at"] if collection else "",
+            })
+        self._sales_tax_assessments = assessments
         return accounts, transactions, entries, report
 
     @property
