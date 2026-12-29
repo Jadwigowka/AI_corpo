@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import uuid
-from datetime import date
+from datetime import date, timedelta
 from collections import Counter, defaultdict
 from copy import deepcopy
 from typing import Any
@@ -43,6 +43,7 @@ class CompanySimulator:
             "employee_trainings": {},
             "position_career_requirements": {},
             "promotion_proposals": {},
+            "performance_reviews": {},
             "daily_cycles": [],
         }
         for event in self.engine.state["domain_events"]:
@@ -362,6 +363,37 @@ class CompanySimulator:
                     proposal["updated_at"] = event["occurred_at"]
                     proposal.setdefault("history", []).append({
                         "status": payload["status"],
+                        "at": event["occurred_at"],
+                        "actor_id": payload["reviewer_id"],
+                    })
+            elif event_type == "company.employee_performance_review_created":
+                review = deepcopy(payload["review"])
+                state["performance_reviews"][review["review_id"]] = review
+            elif event_type == "company.employee_performance_review_submitted":
+                review = state["performance_reviews"].get(payload["review_id"])
+                if review is not None:
+                    review["status"] = "SUBMITTED_FOR_REVIEW"
+                    review["ratings"] = deepcopy(payload["ratings"])
+                    review["evidence"] = deepcopy(payload["evidence"])
+                    review["overall_score"] = payload["overall_score"]
+                    review["evaluator_id"] = payload["evaluator_id"]
+                    review["submitted_at"] = event["occurred_at"]
+                    review["updated_at"] = event["occurred_at"]
+                    review.setdefault("history", []).append({
+                        "status": "SUBMITTED_FOR_REVIEW",
+                        "at": event["occurred_at"],
+                        "actor_id": payload["evaluator_id"],
+                    })
+            elif event_type == "company.employee_performance_review_finalized":
+                review = state["performance_reviews"].get(payload["review_id"])
+                if review is not None:
+                    review["status"] = payload["decision"]
+                    review["reviewer_id"] = payload["reviewer_id"]
+                    review["review_feedback"] = payload.get("feedback", "")
+                    review["reviewed_at"] = event["occurred_at"]
+                    review["updated_at"] = event["occurred_at"]
+                    review.setdefault("history", []).append({
+                        "status": payload["decision"],
                         "at": event["occurred_at"],
                         "actor_id": payload["reviewer_id"],
                     })
@@ -2283,6 +2315,394 @@ class CompanySimulator:
                 ) if decision == "ACCEPTED" else None
             ),
         }
+
+    PERFORMANCE_REVIEW_DIMENSIONS = (
+        "quality", "timeliness", "collaboration", "competency_development",
+    )
+
+    def _parse_performance_period(
+        self, period_start: str, period_end: str,
+    ) -> tuple[date, date, Any, Any]:
+        try:
+            start_day = date.fromisoformat(period_start)
+            end_day = date.fromisoformat(period_end)
+        except (TypeError, ValueError) as exc:
+            raise SimulationError("Performance review dates must use YYYY-MM-DD format.") from exc
+        if start_day.isoformat() != period_start or end_day.isoformat() != period_end:
+            raise SimulationError("Performance review dates must use exact YYYY-MM-DD format.")
+        if end_day < start_day:
+            raise SimulationError("Performance review period end cannot precede its start.")
+        if end_day > self.engine.simulation_time.date():
+            raise SimulationError("Performance review period cannot extend into the future.")
+        start_at = parse_datetime(f"{start_day.isoformat()}T00:00:00Z")
+        end_exclusive = parse_datetime(f"{(end_day + timedelta(days=1)).isoformat()}T00:00:00Z")
+        return start_day, end_day, start_at, end_exclusive
+
+    def _performance_review_employee(
+        self, organization_id: str, employee_id: str,
+    ) -> dict[str, Any]:
+        self._organization(organization_id)
+        employment = self.engine.state["entities"].get(
+            f"employment-{organization_id}-{employee_id}",
+        )
+        if employment is None or employment.get("entity_type") != "employment":
+            raise SimulationError(f"Unknown employee: {employee_id} in {organization_id}.")
+        if employment.get("attributes", {}).get("employment_status") != "active_working_assignment":
+            raise SimulationError("Performance reviews can be created only for active employees.")
+        person = self.engine.state["entities"].get(f"agent-{employee_id}")
+        if person is None or person.get("entity_type") != "person":
+            raise SimulationError("A Society person record is required for a performance review.")
+        return employment
+
+    def _employee_performance_evidence(
+        self,
+        organization_id: str,
+        employee_id: str,
+        start_at: Any,
+        end_exclusive: Any,
+    ) -> dict[str, Any]:
+        assigned_to: dict[str, str] = {}
+        due_dates: dict[str, str | None] = {}
+        assigned_task_ids: set[str] = set()
+        submitted_task_ids: set[str] = set()
+        accepted_task_ids: set[str] = set()
+        on_time_task_ids: set[str] = set()
+        late_task_ids: set[str] = set()
+        rework_events = 0
+        failed_events = 0
+        accepted_with_deadline = 0
+
+        for event in self.engine.state["domain_events"]:
+            event_type = event["event_type"]
+            payload = event["payload"]
+            occurred_at = parse_datetime(event["occurred_at"])
+            work_item_id = payload.get("work_item_id")
+
+            if event_type == "company.work_item_created":
+                work_item = payload["work_item"]
+                if work_item["organization_id"] == organization_id:
+                    due_dates[work_item["work_item_id"]] = work_item.get("due_at")
+                continue
+
+            if work_item_id is None:
+                continue
+            if event_type == "company.work_item_assigned":
+                item = self._project_work_state()["work_items"].get(work_item_id)
+                if item is not None and item["organization_id"] == organization_id:
+                    assigned_to[work_item_id] = payload["assignee_id"]
+                    if (
+                        payload["assignee_id"] == employee_id
+                        and start_at <= occurred_at < end_exclusive
+                    ):
+                        assigned_task_ids.add(work_item_id)
+                continue
+
+            current_assignee = assigned_to.get(work_item_id)
+            if current_assignee != employee_id:
+                continue
+            if not start_at <= occurred_at < end_exclusive:
+                continue
+
+            if event_type == "company.work_item_submitted":
+                if payload.get("actor_id") == employee_id:
+                    submitted_task_ids.add(work_item_id)
+            elif event_type == "company.work_item_reviewed":
+                decision = payload.get("decision")
+                if decision == "ACCEPTED":
+                    accepted_task_ids.add(work_item_id)
+                    due_at = due_dates.get(work_item_id)
+                    if due_at:
+                        accepted_with_deadline += 1
+                        if occurred_at <= parse_datetime(due_at):
+                            on_time_task_ids.add(work_item_id)
+                        else:
+                            late_task_ids.add(work_item_id)
+                elif decision == "CHANGES_REQUESTED":
+                    rework_events += 1
+            elif event_type == "company.work_item_completed":
+                accepted_task_ids.add(work_item_id)
+                due_at = due_dates.get(work_item_id)
+                if due_at:
+                    accepted_with_deadline += 1
+                    if occurred_at <= parse_datetime(due_at):
+                        on_time_task_ids.add(work_item_id)
+                    else:
+                        late_task_ids.add(work_item_id)
+            elif event_type == "company.work_item_failed":
+                if payload.get("actor_id") == employee_id:
+                    failed_events += 1
+
+        accepted_count = len(accepted_task_ids)
+        decision_count = accepted_count + rework_events
+        acceptance_rate = (
+            round(accepted_count * 100 / decision_count, 1)
+            if decision_count else None
+        )
+        on_time_rate = (
+            round(len(on_time_task_ids) * 100 / accepted_with_deadline, 1)
+            if accepted_with_deadline else None
+        )
+
+        previous_levels: dict[str, tuple[int, str]] = {}
+        skill_improvements: dict[str, dict[str, Any]] = {}
+        for event in self.engine.state["domain_events"]:
+            event_type = event["event_type"]
+            payload = event["payload"]
+            profile = None
+            if event_type == "company.employee_skill_profile_set":
+                profile = payload.get("profile")
+            elif event_type == "company.employee_training_reviewed":
+                profile = payload.get("skill_profile")
+            if profile is None or (
+                profile.get("organization_id") != organization_id
+                or profile.get("employee_id") != employee_id
+            ):
+                continue
+
+            occurred_at = parse_datetime(event["occurred_at"])
+            for skill in profile.get("skills", []):
+                key = skill.get("key") or self._normalize_skill_key(skill.get("name", ""))
+                old_level = previous_levels.get(key, (0, ""))[0]
+                level = skill.get("level", 0)
+                if (
+                    start_at <= occurred_at < end_exclusive
+                    and skill.get("verified") is True
+                    and type(level) is int
+                    and level > old_level
+                ):
+                    entry = skill_improvements.setdefault(
+                        key,
+                        {"name": skill.get("name", key), "starting_level": old_level, "latest_level": level},
+                    )
+                    entry["latest_level"] = max(entry["latest_level"], level)
+                previous_levels[key] = (
+                    level if type(level) is int else old_level,
+                    skill.get("name", key),
+                )
+
+        accepted_trainings = [
+            training for training in self.list_employee_trainings(organization_id, employee_id)
+            if training.get("status") == "ACCEPTED"
+            and training.get("reviewed_at")
+            and start_at <= parse_datetime(training["reviewed_at"]) < end_exclusive
+        ]
+        training_level_gain = sum(
+            max(0, training["target_level"] - training["current_level_at_creation"])
+            for training in accepted_trainings
+        )
+        return {
+            "tasks_assigned_in_period": len(assigned_task_ids),
+            "tasks_submitted_in_period": len(submitted_task_ids),
+            "tasks_accepted_in_period": accepted_count,
+            "rework_requests_in_period": rework_events,
+            "failed_attempts_in_period": failed_events,
+            "accepted_on_time": len(on_time_task_ids),
+            "accepted_late": len(late_task_ids),
+            "accepted_with_deadline": accepted_with_deadline,
+            "on_time_rate_pct": on_time_rate,
+            "acceptance_rate_pct": acceptance_rate,
+            "accepted_trainings_in_period": len(accepted_trainings),
+            "training_skill_level_gain": training_level_gain,
+            "verified_skills_improved": [
+                {
+                    "name": item["name"],
+                    "starting_level": item["starting_level"],
+                    "latest_level": item["latest_level"],
+                    "level_gain": item["latest_level"] - item["starting_level"],
+                }
+                for _, item in sorted(skill_improvements.items())
+            ],
+            "collaboration_data_available": False,
+            "collaboration_data_note": (
+                "The simulator does not currently record peer collaboration events; "
+                "this dimension requires documented evaluator judgment."
+            ),
+        }
+
+    def get_employee_performance_evidence(
+        self,
+        organization_id: str,
+        employee_id: str,
+        period_start: str,
+        period_end: str,
+    ) -> dict[str, Any]:
+        self._performance_review_employee(organization_id, employee_id)
+        _, _, start_at, end_exclusive = self._parse_performance_period(
+            period_start, period_end,
+        )
+        return self._employee_performance_evidence(
+            organization_id, employee_id, start_at, end_exclusive,
+        )
+
+    def create_employee_performance_review(
+        self,
+        organization_id: str,
+        employee_id: str,
+        period_start: str,
+        period_end: str,
+        *,
+        created_by: str = "OWNER",
+    ) -> dict[str, Any]:
+        self._performance_review_employee(organization_id, employee_id)
+        start_day, end_day, start_at, end_exclusive = self._parse_performance_period(
+            period_start, period_end,
+        )
+        if not isinstance(created_by, str) or not created_by.strip():
+            raise SimulationError("created_by must be a non-empty actor ID.")
+        for review in self.list_employee_performance_reviews(organization_id, employee_id):
+            if (
+                review["period_start"] == start_day.isoformat()
+                and review["period_end"] == end_day.isoformat()
+                and review["status"] != "REJECTED"
+            ):
+                raise SimulationError("A non-rejected performance review already exists for this period.")
+
+        metrics = self._employee_performance_evidence(
+            organization_id, employee_id, start_at, end_exclusive,
+        )
+        employment = self.engine.state["entities"][
+            f"employment-{organization_id}-{employee_id}"
+        ]
+        person = self.engine.state["entities"][f"agent-{employee_id}"]
+        now = utc_iso(self.engine.simulation_time)
+        review_id = f"performance-review-{uuid.uuid4().hex[:16]}"
+        review = {
+            "review_id": review_id,
+            "organization_id": organization_id,
+            "employee_id": employee_id,
+            "display_name": (
+                person.get("attributes", {}).get("display_name")
+                or person.get("attributes", {}).get("name")
+                or employee_id
+            ),
+            "department": employment["attributes"].get("department", ""),
+            "role": employment["attributes"].get("role", ""),
+            "period_start": start_day.isoformat(),
+            "period_end": end_day.isoformat(),
+            "metrics_snapshot": metrics,
+            "ratings": None,
+            "evidence": {},
+            "overall_score": None,
+            "status": "DRAFT",
+            "created_by": created_by.strip(),
+            "created_at": now,
+            "updated_at": now,
+            "history": [{"status": "DRAFT", "at": now, "actor_id": created_by.strip()}],
+        }
+        self.engine.record_domain_event(
+            "company.employee_performance_review_created", {"review": review},
+        )
+        return deepcopy(self._project_work_state()["performance_reviews"][review_id])
+
+    def _get_employee_performance_review(self, review_id: str) -> dict[str, Any]:
+        review = self._project_work_state()["performance_reviews"].get(review_id)
+        if review is None:
+            raise SimulationError(f"Unknown employee performance review: {review_id}")
+        return review
+
+    def list_employee_performance_reviews(
+        self,
+        organization_id: str | None = None,
+        employee_id: str | None = None,
+        status: str | None = None,
+    ) -> list[dict[str, Any]]:
+        reviews = self._project_work_state()["performance_reviews"].values()
+        results = [
+            deepcopy(review) for review in reviews
+            if (organization_id is None or review["organization_id"] == organization_id)
+            and (employee_id is None or review["employee_id"] == employee_id)
+            and (status is None or review["status"] == status.upper())
+        ]
+        return sorted(
+            results, key=lambda review: (
+                review["period_start"], review["period_end"],
+                review["organization_id"], review["employee_id"], review["review_id"],
+            ),
+        )
+
+    def submit_employee_performance_review(
+        self,
+        review_id: str,
+        ratings: dict[str, Any],
+        evidence: dict[str, Any],
+        *,
+        evaluator_id: str = "OWNER",
+    ) -> dict[str, Any]:
+        review = self._get_employee_performance_review(review_id)
+        if review["status"] != "DRAFT":
+            raise SimulationError("Only draft performance reviews can be submitted.")
+        if not isinstance(evaluator_id, str) or not evaluator_id.strip():
+            raise SimulationError("An evaluator ID is required.")
+        if evaluator_id.strip() == review["employee_id"]:
+            raise SimulationError("Employees cannot evaluate their own performance review.")
+        if not isinstance(ratings, dict) or set(ratings) != set(self.PERFORMANCE_REVIEW_DIMENSIONS):
+            raise SimulationError(
+                "Ratings must contain exactly quality, timeliness, collaboration and competency_development."
+            )
+        for dimension in self.PERFORMANCE_REVIEW_DIMENSIONS:
+            value = ratings[dimension]
+            if type(value) is not int or not 1 <= value <= 5:
+                raise SimulationError(f"Rating {dimension} must be an integer from 1 to 5.")
+        if not isinstance(evidence, dict) or set(evidence) != set(self.PERFORMANCE_REVIEW_DIMENSIONS):
+            raise SimulationError("Evidence must contain a note for each of the four review dimensions.")
+        for dimension in self.PERFORMANCE_REVIEW_DIMENSIONS:
+            note = evidence[dimension]
+            if not isinstance(note, str) or not 8 <= len(note.strip()) <= 1500:
+                raise SimulationError(
+                    f"Evidence for {dimension} must contain 8–1500 characters."
+                )
+
+        overall_score = round(
+            sum(ratings[dimension] for dimension in self.PERFORMANCE_REVIEW_DIMENSIONS)
+            / len(self.PERFORMANCE_REVIEW_DIMENSIONS),
+            2,
+        )
+        self.engine.record_domain_event(
+            "company.employee_performance_review_submitted",
+            {
+                "review_id": review_id,
+                "ratings": {key: ratings[key] for key in self.PERFORMANCE_REVIEW_DIMENSIONS},
+                "evidence": {key: evidence[key].strip() for key in self.PERFORMANCE_REVIEW_DIMENSIONS},
+                "overall_score": overall_score,
+                "evaluator_id": evaluator_id.strip(),
+            },
+        )
+        return deepcopy(self._get_employee_performance_review(review_id))
+
+    def finalize_employee_performance_review(
+        self,
+        review_id: str,
+        decision: str,
+        *,
+        reviewer_id: str = "OWNER",
+        feedback: str = "",
+    ) -> dict[str, Any]:
+        review = self._get_employee_performance_review(review_id)
+        if review["status"] != "SUBMITTED_FOR_REVIEW":
+            raise SimulationError("Only submitted performance reviews can be finalized.")
+        decision = str(decision).upper()
+        if decision not in {"ACCEPTED", "REJECTED"}:
+            raise SimulationError("Performance review decision must be ACCEPTED or REJECTED.")
+        if not isinstance(reviewer_id, str) or not reviewer_id.strip():
+            raise SimulationError("A reviewer ID is required.")
+        if reviewer_id.strip() == review["employee_id"]:
+            raise SimulationError("Employees cannot finalize their own performance review.")
+        if reviewer_id.strip() != "OWNER":
+            raise SimulationError("Only OWNER may accept or reject a performance review.")
+        if reviewer_id.strip() == review["evaluator_id"]:
+            raise SimulationError("The evaluator cannot finalize the same performance review.")
+        if not isinstance(feedback, str) or len(feedback.strip()) > 1000:
+            raise SimulationError("Review feedback must be text of at most 1000 characters.")
+        self.engine.record_domain_event(
+            "company.employee_performance_review_finalized",
+            {
+                "review_id": review_id,
+                "decision": decision,
+                "reviewer_id": reviewer_id.strip(),
+                "feedback": feedback.strip(),
+            },
+        )
+        return deepcopy(self._get_employee_performance_review(review_id))
 
     def set_work_item_required_skills(
         self,
