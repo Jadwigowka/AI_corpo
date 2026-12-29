@@ -10,6 +10,7 @@ from typing import Any
 
 ALLOWED_TYPES = {"DIRECT", "INTERNAL", "OFFICIAL", "PUBLIC", "DEV"}
 ALLOWED_CLASSIFICATIONS = {"PUBLIC", "ORGANIZATION", "PRIVATE"}
+ALLOWED_STATUS_EVENTS = {"DELIVERED", "READ", "REPLIED"}
 MAX_SUBJECT = 180
 MAX_BODY = 12000
 
@@ -19,10 +20,13 @@ class CommunicationError(ValueError):
 
 
 class CommunicationService:
-    """Append-only local mailbox service.
+    """Append-only local mailbox with recipient-scoped delivery/read receipts.
 
-    Messages are deliberately stored outside GitHub. This is logical isolation
-    enforced by the manager, not OS-level encryption or protection from the host.
+    This is a local sandbox mailbox. File permissions and application-level
+    identity checks do not protect message contents from the host OS owner,
+    administrator-operated tooling, backups, or a compromised manager process.
+    It is not end-to-end encrypted and must not be used for confidential,
+    secret, or otherwise sensitive correspondence.
     """
 
     def __init__(self, root: Path, agents: list[dict[str, str]], enabled: bool = False):
@@ -31,29 +35,233 @@ class CommunicationService:
         self.enabled = enabled
         self.mailbox_dir = self.root / "agent_manager_data" / "communication"
         self.mailbox_file = self.mailbox_dir / "messages.jsonl"
+        self.events_file = self.mailbox_dir / "events.jsonl"
+        self._ensure_storage()
 
     @staticmethod
     def _organization(agent: dict[str, str]) -> str:
         return (agent.get("current_organization_id") or "").strip()
 
+    def _ensure_storage(self) -> None:
+        self.mailbox_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
+        resolved = self.mailbox_dir.resolve()
+        if self.root not in resolved.parents:
+            raise CommunicationError("Mailbox storage path escapes the configured root.")
+        try:
+            os.chmod(resolved, 0o700)
+            for path in (self.mailbox_file, self.events_file):
+                if path.exists():
+                    if path.is_symlink() or not path.is_file():
+                        raise CommunicationError("Mailbox storage must use regular files, not links or special files.")
+                    os.chmod(path, 0o600)
+        except OSError as exc:
+            raise CommunicationError(f"Unable to secure local mailbox permissions: {exc}") from exc
+
+    @staticmethod
+    def _timestamp() -> str:
+        return datetime.now(timezone.utc).isoformat()
+
+    def _read_jsonl(self, path: Path) -> list[dict[str, Any]]:
+        if not path.exists():
+            return []
+        try:
+            if path.is_symlink() or not path.is_file():
+                raise CommunicationError("Mailbox storage must use regular files.")
+            with path.open("r", encoding="utf-8") as stream:
+                fcntl.flock(stream.fileno(), fcntl.LOCK_SH)
+                records = []
+                for line_number, line in enumerate(stream, start=1):
+                    if not line.strip():
+                        continue
+                    try:
+                        record = json.loads(line)
+                    except json.JSONDecodeError as exc:
+                        raise CommunicationError(
+                            f"Mailbox log is corrupted at {path.name}:{line_number}."
+                        ) from exc
+                    if not isinstance(record, dict):
+                        raise CommunicationError(
+                            f"Mailbox log contains a non-object record at {path.name}:{line_number}."
+                        )
+                    records.append(record)
+                fcntl.flock(stream.fileno(), fcntl.LOCK_UN)
+                return records
+        except OSError as exc:
+            raise CommunicationError(f"Unable to read mailbox storage: {exc}") from exc
+
+    def _append_jsonl(self, path: Path, payload: dict[str, Any]) -> None:
+        self._ensure_storage()
+        flags = os.O_WRONLY | os.O_APPEND | os.O_CREAT
+        if hasattr(os, "O_NOFOLLOW"):
+            flags |= os.O_NOFOLLOW
+        try:
+            descriptor = os.open(path, flags, 0o600)
+            with os.fdopen(descriptor, "a", encoding="utf-8") as stream:
+                os.fchmod(stream.fileno(), 0o600)
+                fcntl.flock(stream.fileno(), fcntl.LOCK_EX)
+                stream.write(json.dumps(payload, ensure_ascii=False, separators=(",", ":")) + "\n")
+                stream.flush()
+                os.fsync(stream.fileno())
+                fcntl.flock(stream.fileno(), fcntl.LOCK_UN)
+        except OSError as exc:
+            raise CommunicationError(f"Unable to write mailbox storage: {exc}") from exc
+
+    def _record_status_event(
+        self,
+        message_id: str,
+        event_type: str,
+        actor_id: str,
+    ) -> dict[str, Any]:
+        if event_type not in ALLOWED_STATUS_EVENTS:
+            raise CommunicationError("Unsupported mailbox status event.")
+        if not isinstance(actor_id, str) or actor_id not in self.agents:
+            raise CommunicationError("Unknown mailbox event actor.")
+        messages = self._read_jsonl(self.mailbox_file)
+        message = next(
+            (item for item in messages if item.get("message_id") == message_id),
+            None,
+        )
+        if message is None:
+            raise CommunicationError("The message does not exist.")
+
+        recipients = message.get("recipient_ids", [])
+        if event_type in {"DELIVERED", "READ"} and actor_id not in recipients:
+            raise CommunicationError("Only a message recipient may record delivery or read status.")
+        if event_type == "REPLIED":
+            if actor_id != message.get("sender_id") and actor_id not in recipients:
+                raise CommunicationError("Only a conversation participant may record a reply.")
+        event_id = f"{message_id}:{event_type}:{actor_id}"
+
+        self._ensure_storage()
+        flags = os.O_RDWR | os.O_APPEND | os.O_CREAT
+        if hasattr(os, "O_NOFOLLOW"):
+            flags |= os.O_NOFOLLOW
+        try:
+            descriptor = os.open(self.events_file, flags, 0o600)
+            with os.fdopen(descriptor, "a+", encoding="utf-8") as stream:
+                os.fchmod(stream.fileno(), 0o600)
+                fcntl.flock(stream.fileno(), fcntl.LOCK_EX)
+                stream.seek(0)
+                for line_number, line in enumerate(stream, start=1):
+                    if not line.strip():
+                        continue
+                    try:
+                        existing = json.loads(line)
+                    except json.JSONDecodeError as exc:
+                        raise CommunicationError(
+                            f"Mailbox event log is corrupted at events.jsonl:{line_number}."
+                        ) from exc
+                    if existing.get("event_id") == event_id:
+                        fcntl.flock(stream.fileno(), fcntl.LOCK_UN)
+                        return existing
+                event = {
+                    "event_id": event_id,
+                    "message_id": message_id,
+                    "event_type": event_type,
+                    "actor_id": actor_id,
+                    "timestamp": self._timestamp(),
+                }
+                stream.seek(0, os.SEEK_END)
+                stream.write(json.dumps(event, ensure_ascii=False, separators=(",", ":")) + "\n")
+                stream.flush()
+                os.fsync(stream.fileno())
+                fcntl.flock(stream.fileno(), fcntl.LOCK_UN)
+                return event
+        except OSError as exc:
+            raise CommunicationError(f"Unable to update mailbox status: {exc}") from exc
+
+    def _status_index(self) -> dict[str, dict[str, Any]]:
+        index: dict[str, dict[str, Any]] = {}
+        for event in self._read_jsonl(self.events_file):
+            message_id = event.get("message_id")
+            event_type = event.get("event_type")
+            actor_id = event.get("actor_id")
+            timestamp = event.get("timestamp")
+            if (
+                not isinstance(message_id, str)
+                or event_type not in ALLOWED_STATUS_EVENTS
+                or not isinstance(actor_id, str)
+                or not isinstance(timestamp, str)
+            ):
+                raise CommunicationError("Mailbox event log contains an invalid status record.")
+            entry = index.setdefault(message_id, {"recipients": {}, "replies": []})
+            if event_type in {"DELIVERED", "READ"}:
+                recipient = entry["recipients"].setdefault(actor_id, {})
+                key = "delivered_at" if event_type == "DELIVERED" else "read_at"
+                recipient.setdefault(key, timestamp)
+                if event_type == "READ":
+                    recipient.setdefault("delivered_at", timestamp)
+            else:
+                entry["replies"].append({
+                    "actor_id": actor_id,
+                    "timestamp": timestamp,
+                })
+        return index
+
+    @staticmethod
+    def _with_status(
+        message: dict[str, Any],
+        status_index: dict[str, dict[str, Any]],
+    ) -> dict[str, Any]:
+        view = dict(message)
+        entry = status_index.get(
+            message["message_id"],
+            {"recipients": {}, "replies": []},
+        )
+        recipient_status = {}
+        statuses = []
+        for recipient_id in message.get("recipient_ids", []):
+            events = entry["recipients"].get(recipient_id, {})
+            if events.get("read_at"):
+                status = "READ"
+            elif events.get("delivered_at"):
+                status = "DELIVERED"
+            else:
+                status = "SENT"
+            statuses.append(status)
+            recipient_status[recipient_id] = {
+                "status": status,
+                "delivered_at": events.get("delivered_at"),
+                "read_at": events.get("read_at"),
+            }
+
+        replies = entry["replies"]
+        if replies:
+            status = "REPLIED"
+        elif statuses and all(item == "READ" for item in statuses):
+            status = "READ"
+        elif any(item == "READ" for item in statuses):
+            status = "PARTIALLY_READ"
+        elif statuses and all(item == "DELIVERED" for item in statuses):
+            status = "DELIVERED"
+        elif any(item == "DELIVERED" for item in statuses):
+            status = "PARTIALLY_DELIVERED"
+        else:
+            status = "SENT"
+
+        view["status"] = status
+        view["recipient_status"] = recipient_status
+        view["replied_at"] = replies[-1]["timestamp"] if replies else None
+        view["replied_by"] = replies[-1]["actor_id"] if replies else None
+        return view
+
     def _reply_thread(self, sender_id: str, reply_to: str | None) -> str | None:
         if not reply_to:
             return None
-        if not self.mailbox_file.is_file():
+        messages = self._read_jsonl(self.mailbox_file)
+        original = next(
+            (item for item in messages if item.get("message_id") == reply_to),
+            None,
+        )
+        if original is None:
             raise CommunicationError("The message being replied to does not exist.")
-        with self.mailbox_file.open("r", encoding="utf-8") as stream:
-            for line in stream:
-                try:
-                    original = json.loads(line)
-                except json.JSONDecodeError:
-                    continue
-                if original.get("message_id") != reply_to:
-                    continue
-                allowed = sender_id == original.get("sender_id") or sender_id in original.get("recipient_ids", [])
-                if not allowed:
-                    raise CommunicationError("Only the original sender or a recipient may reply to this message.")
-                return original.get("thread_id") or original.get("message_id")
-        raise CommunicationError("The message being replied to does not exist.")
+        allowed = (
+            sender_id == original.get("sender_id")
+            or sender_id in original.get("recipient_ids", [])
+        )
+        if not allowed:
+            raise CommunicationError("Only the original sender or a recipient may reply to this message.")
+        return original.get("thread_id") or original.get("message_id")
 
     def send(
         self,
@@ -68,12 +276,14 @@ class CommunicationService:
     ) -> dict[str, Any]:
         if not self.enabled:
             raise CommunicationError("Communication is disabled. Enable it explicitly in the manager.")
-        if sender_id not in self.agents:
+        if not isinstance(sender_id, str) or sender_id not in self.agents:
             raise CommunicationError("Unknown sender ID.")
         if message_type not in ALLOWED_TYPES:
             raise CommunicationError("Unsupported message type.")
         if classification not in ALLOWED_CLASSIFICATIONS:
             raise CommunicationError("SECRET/CONFIDENTIAL data must not be stored in this mailbox.")
+        if not isinstance(subject, str) or not isinstance(body, str):
+            raise CommunicationError("Subject and body must be text.")
         subject = subject.strip()
         body = body.strip()
         if not subject or len(subject) > MAX_SUBJECT:
@@ -127,15 +337,13 @@ class CommunicationService:
                     raise CommunicationError("OFFICIAL recipients must have a current organization.")
                 classification = "ORGANIZATION"
             elif message_type == "DEV":
-                # DEV is a technical coordination label, not a permission grant.
-                # It is explicitly addressed and stays private by default.
                 classification = "PRIVATE"
 
         thread_id = self._reply_thread(sender_id, reply_to) if reply_to else str(uuid.uuid4())
         message = {
             "message_id": str(uuid.uuid4()),
             "thread_id": thread_id,
-            "timestamp": datetime.now(timezone.utc).isoformat(),
+            "timestamp": self._timestamp(),
             "sender_id": sender_id,
             "sender_organization": self._organization(sender) or None,
             "recipient_ids": recipients,
@@ -145,59 +353,88 @@ class CommunicationService:
             "body": body,
             "classification": classification,
             "status": "SENT",
+            "recipient_status": {},
+            "replied_at": None,
+            "replied_by": None,
             "reply_to": reply_to,
             "attachments": [],
         }
-        self.mailbox_dir.mkdir(parents=True, exist_ok=True)
-        with self.mailbox_file.open("a", encoding="utf-8") as stream:
-            fcntl.flock(stream.fileno(), fcntl.LOCK_EX)
-            stream.write(json.dumps(message, ensure_ascii=False) + "\n")
-            stream.flush()
-            os.fsync(stream.fileno())
-            fcntl.flock(stream.fileno(), fcntl.LOCK_UN)
-        return message
+        self._append_jsonl(self.mailbox_file, message)
+
+        for recipient_id in recipients:
+            self._record_status_event(message["message_id"], "DELIVERED", recipient_id)
+        if reply_to:
+            self._record_status_event(reply_to, "REPLIED", sender_id)
+        return self.get_message(message["message_id"], sender_id)
 
     def inbox(self, agent_id: str) -> list[dict[str, Any]]:
         if agent_id not in self.agents:
             raise CommunicationError("Unknown recipient ID.")
-        if not self.mailbox_file.exists():
-            return []
-        messages: list[dict[str, Any]] = []
-        with self.mailbox_file.open("r", encoding="utf-8") as stream:
-            for line in stream:
-                try:
-                    message = json.loads(line)
-                except json.JSONDecodeError:
-                    continue
-                if agent_id in message.get("recipient_ids", []):
-                    messages.append(message)
-        return messages
+        messages = [
+            item for item in self._read_jsonl(self.mailbox_file)
+            if agent_id in item.get("recipient_ids", [])
+        ]
+        for message in messages:
+            self._record_status_event(message["message_id"], "DELIVERED", agent_id)
+        status_index = self._status_index()
+        return [self._with_status(item, status_index) for item in messages]
 
     def sent(self, agent_id: str) -> list[dict[str, Any]]:
         if agent_id not in self.agents:
             raise CommunicationError("Unknown sender ID.")
-        if not self.mailbox_file.exists():
-            return []
-        result = []
-        with self.mailbox_file.open("r", encoding="utf-8") as stream:
-            for line in stream:
-                try:
-                    message = json.loads(line)
-                except json.JSONDecodeError:
-                    continue
-                if message.get("sender_id") == agent_id:
-                    result.append(message)
-        return result
+        status_index = self._status_index()
+        return [
+            self._with_status(item, status_index)
+            for item in self._read_jsonl(self.mailbox_file)
+            if item.get("sender_id") == agent_id
+        ]
+
+    def get_message(self, message_id: str, actor_id: str) -> dict[str, Any]:
+        if actor_id not in self.agents:
+            raise CommunicationError("Unknown message reader ID.")
+        message = next(
+            (
+                item for item in self._read_jsonl(self.mailbox_file)
+                if item.get("message_id") == message_id
+            ),
+            None,
+        )
+        if message is None:
+            raise CommunicationError("The message does not exist.")
+        if actor_id != message.get("sender_id") and actor_id not in message.get("recipient_ids", []):
+            raise CommunicationError("Only the original sender or a recipient may read this message.")
+        status_index = self._status_index()
+        return self._with_status(message, status_index)
+
+    def mark_read(self, message_id: str, recipient_id: str) -> dict[str, Any]:
+        if recipient_id not in self.agents:
+            raise CommunicationError("Unknown recipient ID.")
+        message = next(
+            (
+                item for item in self._read_jsonl(self.mailbox_file)
+                if item.get("message_id") == message_id
+            ),
+            None,
+        )
+        if message is None:
+            raise CommunicationError("The message does not exist.")
+        if recipient_id not in message.get("recipient_ids", []):
+            raise CommunicationError("Only a message recipient may mark it as read.")
+        self._record_status_event(message_id, "DELIVERED", recipient_id)
+        self._record_status_event(message_id, "READ", recipient_id)
+        return self.get_message(message_id, recipient_id)
 
 
 class AgentMailbox:
-    """Identity-bound facade for a single agent runtime context.
+    """Identity-bound mailbox facade for a single verified agent runtime.
 
-    The caller constructs this object with the authenticated agent ID. Model
-    output must never be allowed to choose or override that ID.
+    The manager runtime must bind the facade to its already authenticated agent
+    identity. Agent/model output must never be allowed to choose or override it.
     """
 
     def __init__(self, service: CommunicationService, authenticated_agent_id: str):
+        if not service.enabled:
+            raise CommunicationError("Communication is disabled.")
         if authenticated_agent_id not in service.agents:
             raise CommunicationError("Unknown authenticated agent ID.")
         if service.agents[authenticated_agent_id].get("runtime_status", "").strip() != "verified":
@@ -227,3 +464,31 @@ class AgentMailbox:
 
     def sent(self) -> list[dict[str, Any]]:
         return self.service.sent(self.agent_id)
+
+    def read(self, message_id: str) -> dict[str, Any]:
+        return self.service.mark_read(message_id, self.agent_id)
+
+    def get(self, message_id: str) -> dict[str, Any]:
+        return self.service.get_message(message_id, self.agent_id)
+
+    def reply(
+        self,
+        original_message_id: str,
+        subject: str,
+        body: str,
+    ) -> dict[str, Any]:
+        original = self.service.get_message(original_message_id, self.agent_id)
+        recipients = (
+            [original["sender_id"]]
+            if self.agent_id in original.get("recipient_ids", [])
+            else original.get("recipient_ids", [])
+        )
+        if not recipients or self.agent_id in recipients:
+            raise CommunicationError("The original message has no eligible reply recipient.")
+        return self.send(
+            recipients,
+            subject,
+            body,
+            message_type="DIRECT",
+            reply_to=original_message_id,
+        )
