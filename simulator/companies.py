@@ -1982,6 +1982,26 @@ class CompanySimulator:
                             f"({available} {resource['unit']} available)"
                         ),
                     })
+            products_below_reorder = 0
+            for product in org_products:
+                reorder_point = product.get("reorder_point")
+                if reorder_point is None:
+                    continue
+                available = max(
+                    0, product.get("stock_quantity", 0) - product.get("stock_reserved", 0)
+                )
+                if available <= reorder_point:
+                    products_below_reorder += 1
+                    alerts.append({
+                        "organization_id": org_id,
+                        "type": "FINISHED_STOCK_REORDER",
+                        "severity": "MEDIUM",
+                        "reference_id": product["product_id"],
+                        "message": (
+                            f"Finished product at or below reorder point: {product['name']} "
+                            f"({available} available; reorder point {reorder_point})"
+                        ),
+                    })
             alerts.sort(
                 key=lambda item: (
                     {"HIGH": 0, "MEDIUM": 1, "INFO": 2}.get(item["severity"], 3),
@@ -2008,6 +2028,7 @@ class CompanySimulator:
                 "projects_by_status": dict(sorted(project_counts.items())),
                 "products_total": len(org_products),
                 "products_by_status": dict(sorted(product_counts.items())),
+                "products_below_reorder_point": products_below_reorder,
                 "customer_orders_total": len(org_customer_orders),
                 "customer_orders_by_status": dict(sorted(customer_order_counts.items())),
                 "finished_stock_units": sum(item.get("stock_quantity", 0) for item in org_products),
@@ -2059,6 +2080,7 @@ class CompanySimulator:
                 "vacancies": sum(item["positions_vacant"] for item in results),
                 "projects": sum(item["projects_total"] for item in results),
                 "products": sum(item["products_total"] for item in results),
+                "products_below_reorder_point": sum(item["products_below_reorder_point"] for item in results),
                 "customer_orders": sum(item["customer_orders_total"] for item in results),
                 "finished_stock_available": sum(item["finished_stock_available"] for item in results),
                 "production_orders": sum(item["production_orders_total"] for item in results),
