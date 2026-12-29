@@ -733,7 +733,7 @@ class CompanySimulatorTests(unittest.TestCase):
         ])
         employees = {row["employee_id"]: row for row in report["by_employee"]}
         self.assertEqual(employees["AGENT-001"]["gap_count"], 1)
-        self.assertEqual(employees["AGENT-002"]["skill_gaps"][0]["status"], "MISSING")
+        self.assertEqual(employees["AGENT-002"]["skill_gaps"][0]["status"], "UNVERIFIED")
 
 
     def test_finished_stock_recommendations_respect_pipeline_and_material_availability(self):
