@@ -2997,3 +2997,125 @@ class EconomySimulator:
             "transaction_id": transaction_id,
             "event_id": event.event_id,
         }
+
+
+    def public_budget_report(self) -> dict[str, Any]:
+        report = self.report()
+        government_accounts = [
+            account for account in report["accounts"]
+            if account["owner_type"] == "GOVERNMENT"
+            and account["account_type"] == "ASSET"
+            and account["currency"] == "SRT"
+        ]
+        reservations = {
+            item["budget_account_id"]: item
+            for item in report["reserved_funds_by_budget"]
+        }
+        public_contracts = report["public_expenditure_contracts"]
+        tax_assessments = report["sales_tax_assessments"]
+
+        budget_rows = []
+        for account in government_accounts:
+            account_id = account["account_id"]
+            reservation = reservations.get(account_id, {})
+            contracts = [
+                item for item in public_contracts
+                if item["budget_account_id"] == account_id
+            ]
+            tax = [
+                item for item in tax_assessments
+                if item["government_account_id"] == account_id
+            ]
+            tax_due = sum(
+                item["amount_minor"] for item in tax if item["status"] == "DUE"
+            )
+            tax_collected = sum(
+                item["amount_minor"] for item in tax if item["status"] == "PAID"
+            )
+            expenditure_committed = sum(
+                item["amount_minor"] for item in contracts if item["status"] == "APPROVED"
+            )
+            expenditure_paid = sum(
+                item["amount_minor"] for item in contracts if item["status"] == "PAID"
+            )
+            reserved_minor = reservation.get("reserved_minor", 0)
+            balance_minor = account["balance_minor"]
+            budget_rows.append({
+                "account_id": account_id,
+                "ministry_or_owner": account["owner_id"],
+                "balance_minor": balance_minor,
+                "balance_srt": _format_srt(balance_minor),
+                "development_reward_reserved_minor": reservation.get(
+                    "development_reward_reserved_minor", 0
+                ),
+                "public_expenditure_reserved_minor": reservation.get(
+                    "public_expenditure_reserved_minor", 0
+                ),
+                "total_reserved_minor": reserved_minor,
+                "total_reserved_srt": _format_srt(reserved_minor),
+                "available_minor": balance_minor - reserved_minor,
+                "available_srt": _format_srt(balance_minor - reserved_minor),
+                "sales_tax_due_minor": tax_due,
+                "sales_tax_due_srt": _format_srt(tax_due),
+                "sales_tax_collected_minor": tax_collected,
+                "sales_tax_collected_srt": _format_srt(tax_collected),
+                "public_expenditure_committed_minor": expenditure_committed,
+                "public_expenditure_paid_minor": expenditure_paid,
+                "public_expenditure_contract_count": len(contracts),
+            })
+
+        by_category: dict[str, dict[str, int]] = {}
+        for contract in public_contracts:
+            summary = by_category.setdefault(
+                contract["category"],
+                {"committed_minor": 0, "paid_minor": 0, "contract_count": 0},
+            )
+            summary["contract_count"] += 1
+            if contract["status"] == "APPROVED":
+                summary["committed_minor"] += contract["amount_minor"]
+            elif contract["status"] == "PAID":
+                summary["paid_minor"] += contract["amount_minor"]
+
+        return {
+            "mode": "SANDBOX",
+            "currency": "SRT",
+            "official_world_modified": False,
+            "government_budget_account_count": len(government_accounts),
+            "government_budget_accounts": budget_rows,
+            "totals": {
+                "balance_minor": sum(item["balance_minor"] for item in budget_rows),
+                "reserved_minor": sum(item["total_reserved_minor"] for item in budget_rows),
+                "available_minor": sum(item["available_minor"] for item in budget_rows),
+                "sales_tax_due_minor": sum(item["sales_tax_due_minor"] for item in budget_rows),
+                "sales_tax_collected_minor": sum(item["sales_tax_collected_minor"] for item in budget_rows),
+                "public_expenditure_committed_minor": sum(
+                    item["public_expenditure_committed_minor"] for item in budget_rows
+                ),
+                "public_expenditure_paid_minor": sum(
+                    item["public_expenditure_paid_minor"] for item in budget_rows
+                ),
+            },
+            "totals_srt": {
+                "balance": _format_srt(sum(item["balance_minor"] for item in budget_rows)),
+                "reserved": _format_srt(sum(item["total_reserved_minor"] for item in budget_rows)),
+                "available": _format_srt(sum(item["available_minor"] for item in budget_rows)),
+                "sales_tax_due": _format_srt(sum(item["sales_tax_due_minor"] for item in budget_rows)),
+                "sales_tax_collected": _format_srt(sum(item["sales_tax_collected_minor"] for item in budget_rows)),
+                "public_expenditure_committed": _format_srt(sum(
+                    item["public_expenditure_committed_minor"] for item in budget_rows
+                )),
+                "public_expenditure_paid": _format_srt(sum(
+                    item["public_expenditure_paid_minor"] for item in budget_rows
+                )),
+            },
+            "expenditure_by_category": [
+                {
+                    "category": category,
+                    **values,
+                    "committed_srt": _format_srt(values["committed_minor"]),
+                    "paid_srt": _format_srt(values["paid_minor"]),
+                }
+                for category, values in sorted(by_category.items())
+            ],
+            "public_expenditure_contracts": public_contracts,
+        }
