@@ -41,6 +41,7 @@ def main() -> int:
     modes.add_argument("--sandbox-economy-execute-issuance", nargs=2, metavar=("REQUEST_ID", "EXECUTION_CONFIRMATION"), help="Execute a previously approved SRT issuance as the local owner operator")
     modes.add_argument("--sandbox-economy-create-reward-contract", nargs=7, metavar=("WORK_ITEM_ID", "AGENT_ID", "AGENT_ACCOUNT_ID", "BUDGET_ACCOUNT_ID", "AMOUNT_MINOR", "ACCEPTANCE_CRITERIA", "APPROVAL_REFERENCE"), help="Approve and reserve a fixed development reward before the assigned agent starts work")
     modes.add_argument("--sandbox-economy-pay-development-reward", metavar="WORK_ITEM_ID", help="Retry an owner-approved reward payout after the contracted task was accepted")
+    modes.add_argument("--sandbox-economy-cancel-reward-contract", nargs=2, metavar=("WORK_ITEM_ID", "REASON"), help="Cancel an unpaid reward contract and release its reserved funds")
     modes.add_argument("--sandbox-run-days", type=int, metavar="DAYS", help="Run deterministic company-day cycles in the isolated sandbox")
     modes.add_argument("--sandbox-list-work-items", action="store_true", help="List sandbox work items")
     modes.add_argument("--sandbox-suggest-work-item-assignees", metavar="WORK_ITEM_ID", help="Suggest verified employees based on skills, department and workload")
@@ -192,6 +193,7 @@ def main() -> int:
         or args.sandbox_economy_execute_issuance is not None
         or args.sandbox_economy_create_reward_contract is not None
         or args.sandbox_economy_pay_development_reward is not None
+        or args.sandbox_economy_cancel_reward_contract is not None
         or args.sandbox_run_days is not None
         or args.sandbox_list_work_items
         or args.sandbox_suggest_work_item_assignees is not None
@@ -397,6 +399,14 @@ def main() -> int:
             result = EconomySimulator(engine).pay_development_reward(
                 args.sandbox_economy_pay_development_reward,
                 owner_secret,
+            )
+        elif args.sandbox_economy_cancel_reward_contract is not None:
+            work_item_id, cancellation_reason = args.sandbox_economy_cancel_reward_contract
+            owner_secret = getpass("Owner authorization secret: ")
+            result = EconomySimulator(engine).cancel_development_reward_contract(
+                work_item_id,
+                owner_secret,
+                cancellation_reason,
             )
         else:
             company = CompanySimulator(engine)
