@@ -132,6 +132,8 @@ class ParliamentSimulator:
                     raise ParliamentError("Parliament seat count does not match the certified election.")
                 term_start = parse_datetime(source.get("term_start"))
                 term_end = parse_datetime(source.get("term_end"))
+                if term_start.isoformat() < parse_datetime(event["occurred_at"]).isoformat():
+                    raise ParliamentError("Parliament term cannot start before its formation event.")
                 if term_end <= term_start:
                     raise ParliamentError("Parliament term end must be after its start.")
                 if not expected_members:
@@ -187,6 +189,7 @@ class ParliamentSimulator:
                 if parliament["member_token_hashes"].get(token_hash) != sponsor_id:
                     raise ParliamentError("Bill sponsor does not hold a valid parliament member token.")
                 self._require_active_term(parliament, event["occurred_at"])
+                self._require_active_term(parliament, event["occurred_at"])
                 state["bills"][bill_id] = {
                     "bill_id": bill_id,
                     "parliament_id": parliament_id,
@@ -223,6 +226,7 @@ class ParliamentSimulator:
                 if event["occurred_at"] < utc_iso(opens_at) or event["occurred_at"] >= utc_iso(closes_at):
                     raise ParliamentError("Bill vote opening event is outside its configured voting period.")
                 bill["vote"] = {
+                    "bill_id": bill_id,
                     "opens_at": utc_iso(opens_at),
                     "closes_at": utc_iso(closes_at),
                     "quorum_bps": quorum_bps,
