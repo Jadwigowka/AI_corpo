@@ -1764,3 +1764,239 @@ class EconomySimulator:
             "event_id": event.event_id,
             "reserved_funds_released": contract["amount_minor"],
         }
+
+
+    def set_product_price(
+        self,
+        product_id: str,
+        seller_account_id: str,
+        unit_price_minor: int,
+        approval_reference: str,
+        owner_secret: str,
+    ) -> dict[str, Any]:
+        self._verify_owner_secret(owner_secret)
+        product_id = _require_identifier(product_id, "product_id")
+        seller_account_id = _require_identifier(seller_account_id, "seller_account_id")
+        unit_price_minor = _require_amount(unit_price_minor)
+        approval_reference = _require_text(approval_reference, "approval_reference")
+
+        from .companies import CompanySimulator
+
+        company = CompanySimulator(self.engine)
+        product = company._get_product(product_id)
+        if product["status"] != "AVAILABLE":
+            raise EconomyError("Only AVAILABLE products can be listed for SRT sale.")
+        organization_id = _require_identifier(product["organization_id"], "organization_id")
+
+        accounts, _, _, _ = self._load_snapshot()
+        seller = next(
+            (item for item in accounts if item["account_id"] == seller_account_id),
+            None,
+        )
+        if seller is None or (
+            seller["owner_type"] != "ORGANIZATION"
+            or seller["owner_id"] != organization_id
+            or seller["account_type"] != "ASSET"
+            or seller["status"] != "ACTIVE"
+        ):
+            raise EconomyError("Seller account must be an ACTIVE SRT asset account owned by the product organization.")
+
+        price = {
+            "product_id": product_id,
+            "organization_id": organization_id,
+            "product_name": str(product["name"]),
+            "seller_account_id": seller_account_id,
+            "unit_price_minor": unit_price_minor,
+            "currency": "SRT",
+            "approval_reference": approval_reference,
+            "set_by": "OWNER",
+        }
+        payload = {"price": price}
+        payload["owner_signature"] = self._sign_owner_payload(
+            "economy.product_price_set",
+            payload,
+            owner_secret,
+        )
+        event = self.engine.record_domain_event(
+            "economy.product_price_set",
+            payload,
+        )
+        return {
+            "set": True,
+            "product_id": product_id,
+            "product_name": product["name"],
+            "organization_id": organization_id,
+            "seller_account_id": seller_account_id,
+            "unit_price_minor": unit_price_minor,
+            "unit_price_srt": _format_srt(unit_price_minor),
+            "currency": "SRT",
+            "approval_reference": approval_reference,
+            "event_id": event.event_id,
+            "owner_approved": True,
+        }
+
+    def get_product_price(self, product_id: str) -> dict[str, Any] | None:
+        product_id = _require_identifier(product_id, "product_id")
+        self._load_snapshot()
+        price = self._product_prices.get(product_id)
+        if price is None:
+            return None
+        return {
+            **price,
+            "unit_price_srt": _format_srt(price["unit_price_minor"]),
+        }
+
+    def settle_customer_order(
+        self,
+        order_id: str,
+        owner_secret: str,
+        *,
+        actor_id: str = "OWNER",
+        delivery_note: str = "",
+    ) -> dict[str, Any]:
+        self._verify_owner_secret(owner_secret)
+        order_id = _require_identifier(order_id, "order_id")
+        if actor_id != "OWNER":
+            raise EconomyError("Only OWNER may authorize an SRT customer sale settlement.")
+        if not isinstance(delivery_note, str):
+            raise EconomyError("delivery_note must be text.")
+
+        from .companies import CompanySimulator
+
+        company = CompanySimulator(self.engine)
+        order = company._get_customer_order(order_id)
+        if order["status"] != "ACCEPTED":
+            raise EconomyError("Only an ACCEPTED customer order can be settled.")
+        if "buyer_account_id" not in order:
+            raise EconomyError("This customer order has no SRT payment terms.")
+        if order_id in self._settled_customer_orders:
+            raise EconomyError(f"Customer order was already settled: {order_id}")
+
+        quantity = order.get("quantity")
+        if isinstance(quantity, bool) or not isinstance(quantity, int) or quantity < 1:
+            raise EconomyError("Customer order quantity must be a positive whole number.")
+        unit_price_minor = _require_amount(order.get("unit_price_minor"))
+        total_price_minor = _require_amount(order.get("total_price_minor"))
+        if unit_price_minor * quantity != total_price_minor:
+            raise EconomyError("Customer order total does not match the frozen unit price and quantity.")
+
+        buyer_account_id = _require_identifier(order.get("buyer_account_id"), "buyer_account_id")
+        seller_account_id = _require_identifier(order.get("seller_account_id"), "seller_account_id")
+        accounts, transactions, entries, ledger = self._load_snapshot()
+        account_index = {item["account_id"]: item for item in accounts}
+        buyer = account_index.get(buyer_account_id)
+        seller = account_index.get(seller_account_id)
+        if buyer is None or (
+            buyer["status"] != "ACTIVE"
+            or buyer["account_type"] != "ASSET"
+            or buyer["owner_type"] != order.get("buyer_owner_type")
+            or buyer["owner_id"] != order.get("buyer_owner_id")
+        ):
+            raise EconomyError("Customer buyer account is not an active account owned by the quoted buyer.")
+        if seller is None or (
+            seller["status"] != "ACTIVE"
+            or seller["account_type"] != "ASSET"
+            or seller["owner_type"] != "ORGANIZATION"
+            or seller["owner_id"] != order["organization_id"]
+        ):
+            raise EconomyError("Customer seller account is not an active asset account owned by the seller organization.")
+
+        reserved_minor = self._development_reward_reserved.get(buyer_account_id, 0)
+        buyer_balance = ledger.balances_minor.get(buyer_account_id, 0)
+        available_minor = buyer_balance - reserved_minor
+        if total_price_minor > available_minor:
+            raise EconomyError(
+                f"Customer lacks available SRT funds: required {total_price_minor}, available {max(available_minor, 0)}."
+            )
+
+        timestamp = _next_transaction_timestamp(self.engine.simulation_time, transactions)
+        transaction_id = f"TXN-{len(transactions) + 1:08d}"
+        entry_number = len(entries) + 1
+        transaction = {
+            "transaction_id": transaction_id,
+            "operation_id": _sale_operation_id(order_id),
+            "actor_id": "OWNER",
+            "timestamp": timestamp,
+            "transaction_type": "INTERNAL_TRANSFER",
+            "status": "POSTED",
+            "reference": order_id,
+            "description": f"Customer sale settlement for {order_id}",
+            "reverses_transaction_id": "",
+        }
+        posted_entries = [
+            {
+                "entry_id": f"ENT-{entry_number:08d}",
+                "transaction_id": transaction_id,
+                "account_id": buyer_account_id,
+                "side": "CREDIT",
+                "amount_minor": str(total_price_minor),
+            },
+            {
+                "entry_id": f"ENT-{entry_number + 1:08d}",
+                "transaction_id": transaction_id,
+                "account_id": seller_account_id,
+                "side": "DEBIT",
+                "amount_minor": str(total_price_minor),
+            },
+        ]
+        prospective_files = {
+            ACCOUNTS_PATH: _csv_content(ACCOUNT_FIELDS, accounts),
+            TRANSACTIONS_PATH: _csv_content(
+                TRANSACTION_FIELDS, transactions + [transaction],
+            ),
+            JOURNAL_PATH: _csv_content(
+                JOURNAL_FIELDS, entries + posted_entries,
+            ),
+        }
+        try:
+            validate_economy_ledger(prospective_files)
+        except LedgerValidationError as exc:
+            raise EconomyError(str(exc)) from exc
+
+        settlement = {
+            "order_id": order_id,
+            "product_id": order["product_id"],
+            "organization_id": order["organization_id"],
+            "buyer_account_id": buyer_account_id,
+            "buyer_owner_type": buyer["owner_type"],
+            "buyer_owner_id": buyer["owner_id"],
+            "seller_account_id": seller_account_id,
+            "quantity": quantity,
+            "unit_price_minor": unit_price_minor,
+            "total_price_minor": total_price_minor,
+            "currency": "SRT",
+        }
+        payload = {
+            "settlement": settlement,
+            "transaction": transaction,
+            "entries": posted_entries,
+            "delivery_note": delivery_note.strip(),
+            "actor_id": "OWNER",
+        }
+        payload["owner_signature"] = self._sign_owner_payload(
+            "company.customer_order_settled",
+            payload,
+            owner_secret,
+        )
+        event = self.engine.record_domain_event(
+            "company.customer_order_settled",
+            payload,
+            occurred_at=timestamp,
+        )
+        return {
+            "settled": True,
+            "delivered": True,
+            "order_id": order_id,
+            "product_id": order["product_id"],
+            "quantity": quantity,
+            "unit_price_minor": unit_price_minor,
+            "unit_price_srt": _format_srt(unit_price_minor),
+            "total_price_minor": total_price_minor,
+            "total_price_srt": _format_srt(total_price_minor),
+            "currency": "SRT",
+            "buyer_account_id": buyer_account_id,
+            "seller_account_id": seller_account_id,
+            "transaction_id": transaction_id,
+            "event_id": event.event_id,
+            "owner_authorized": True,
+        }
