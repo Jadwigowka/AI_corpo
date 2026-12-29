@@ -2077,6 +2077,7 @@ class EconomySimulatorTests(unittest.TestCase):
             "TEST-FUND-MINISTRY-BUDGET",
             owner_secret=self.owner_secret,
         )
+        self.public_finance_law_id = self._create_active_public_finance_law()
         return self.economy
 
     def _create_public_expenditure(self, amount_minor=3000):
@@ -2088,6 +2089,7 @@ class EconomySimulatorTests(unittest.TestCase):
             "EDUCATION",
             "Provide classroom equipment",
             "Deliver and install the approved classroom equipment at the named school.",
+            self.public_finance_law_id,
             "PUBLIC-BUDGET-APPROVAL-001",
             self.owner_secret,
         )
@@ -2246,6 +2248,7 @@ class EconomySimulatorTests(unittest.TestCase):
             "PUBLIC-SUPPLIER-ORG",
             "OWNER",
         )
+        legal_basis_law_id = self._create_active_public_finance_law()
         with self.assertRaisesRegex(EconomyError, "Insufficient unreserved public budget"):
             self.economy.create_public_expenditure_contract(
                 "PUBLIC-EXP-EMPTY",
@@ -2255,6 +2258,7 @@ class EconomySimulatorTests(unittest.TestCase):
                 "EDUCATION",
                 "Empty budget expenditure",
                 "Deliver a measurable public service under the stated contract.",
+                legal_basis_law_id,
                 "PUBLIC-BUDGET-APPROVAL-EMPTY",
                 self.owner_secret,
             )
@@ -2273,6 +2277,7 @@ class EconomySimulatorTests(unittest.TestCase):
             "PUBLIC-SUPPLIER-ORG",
             "OWNER",
         )
+        legal_basis_law_id = self._create_active_public_finance_law()
         with self.assertRaisesRegex(EconomyError, "ACTIVE GOVERNMENT SRT asset account"):
             self.economy.create_public_expenditure_contract(
                 "PUBLIC-EXP-WRONG-BUDGET",
@@ -2282,6 +2287,7 @@ class EconomySimulatorTests(unittest.TestCase):
                 "PROCUREMENT",
                 "Wrong source account",
                 "Deliver a measurable public service under the stated contract.",
+                legal_basis_law_id,
                 "PUBLIC-BUDGET-APPROVAL-WRONG",
                 self.owner_secret,
             )
@@ -2299,6 +2305,7 @@ class EconomySimulatorTests(unittest.TestCase):
             "TREASURY",
             "OWNER",
         )
+        legal_basis_law_id = self._create_active_public_finance_law()
         with self.assertRaisesRegex(EconomyError, "ACTIVE AGENT or ORGANIZATION SRT asset account"):
             self.economy.create_public_expenditure_contract(
                 "PUBLIC-EXP-WRONG-PAYEE",
@@ -2308,6 +2315,7 @@ class EconomySimulatorTests(unittest.TestCase):
                 "PROCUREMENT",
                 "Wrong payee account",
                 "Deliver a measurable public service under the stated contract.",
+                legal_basis_law_id,
                 "PUBLIC-BUDGET-APPROVAL-PAYEE",
                 self.owner_secret,
             )
@@ -2323,6 +2331,7 @@ class EconomySimulatorTests(unittest.TestCase):
                 "EDUCATION",
                 "Unauthorized public expenditure",
                 "Deliver a measurable public service under the stated contract.",
+                self.public_finance_law_id,
                 "PUBLIC-BUDGET-APPROVAL-UNAUTHORIZED",
                 "incorrect-owner-secret-for-public-spending",
             )
