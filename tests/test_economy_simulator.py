@@ -1395,5 +1395,163 @@ class EconomySimulatorTests(unittest.TestCase):
         self.assertEqual(product["stock_reserved"], 1)
         self.assertTrue(self.engine.audit()["ok"])
 
+
+    def _prepare_carrier_intercompany_order(self, buyer_funding_minor=1000):
+        trade, company, product_id, buyer_warehouse = self._prepare_intercompany_market(
+            buyer_funding_minor
+        )
+        logistics = LogisticsSimulator(self.engine)
+        supplier_warehouse = logistics.create_warehouse(
+            "ACME-001",
+            "Supplier shipping warehouse",
+            "Warsaw supplier hub",
+        )
+        logistics.initialize_stock(
+            supplier_warehouse["warehouse_id"],
+            product_id,
+            4,
+        )
+        order = trade.create_order(
+            "BUYER-ORG-001",
+            "ACME-001",
+            product_id,
+            2,
+            buyer_account_id="BUYER-ORG-SRT",
+        )
+        trade.accept_order(order["order_id"])
+        trade_shipment = trade.create_shipment(order["order_id"])
+        transport = TransportSimulator(self.engine)
+        carrier = transport.create_carrier(
+            "BUYER-ORG-001",
+            "Buyer logistics carrier",
+        )
+        vehicle = transport.create_vehicle(
+            carrier["carrier_id"],
+            "Delivery truck",
+            "TRUCK",
+            10,
+        )
+        route = transport.create_route(
+            carrier["carrier_id"],
+            "Warsaw supplier hub",
+            "Buyer logistics hub",
+            300,
+            2,
+        )
+        freight = transport.create_intercompany_freight_shipment(
+            trade_shipment["shipment_id"],
+            carrier["carrier_id"],
+            vehicle["vehicle_id"],
+            route["route_id"],
+        )
+        return trade, company, transport, order, trade_shipment, freight
+
+    def test_external_carrier_arrival_settles_srt_atomically_and_replays(self):
+        trade, company, transport, order, trade_shipment, freight = (
+            self._prepare_carrier_intercompany_order(1000)
+        )
+        transport.dispatch_shipment(freight["shipment_id"])
+        self.engine.advance_time(hours=2)
+
+        before = self.economy.report()
+        before_balances = {
+            item["account_id"]: item["balance_minor"] for item in before["accounts"]
+        }
+        with self.assertRaisesRegex(SimulationError, "Owner authorization secret is required"):
+            transport.arrive_shipment(freight["shipment_id"])
+        self.assertEqual(
+            transport._shipment(freight["shipment_id"])["status"],
+            "IN_TRANSIT",
+        )
+        self.assertEqual(
+            {item["account_id"]: item["balance_minor"] for item in self.economy.report()["accounts"]},
+            before_balances,
+        )
+
+        arrived = transport.arrive_shipment(
+            freight["shipment_id"],
+            note="Carrier confirmed full delivery at buyer warehouse.",
+            owner_secret=self.owner_secret,
+        )
+        self.assertEqual(arrived["status"], "DELIVERED")
+        report = self.economy.report()
+        balances = {
+            item["account_id"]: item["balance_minor"] for item in report["accounts"]
+        }
+        self.assertEqual(balances["BUYER-ORG-SRT"], 500)
+        self.assertEqual(balances["ACME-SELLER"], 500)
+        self.assertEqual(report["market_sales_count"], 1)
+        self.assertEqual(report["market_sales"][0]["sale_channel"], "INTERCOMPANY")
+        self.assertEqual(report["market_sales"][0]["total_price_minor"], 500)
+
+        self.assertEqual(
+            trade._get_order(order["order_id"])["status"],
+            "DELIVERED",
+        )
+        self.assertEqual(
+            company._get_customer_order(order["supplier_order_id"])["payment_status"],
+            "SETTLED",
+        )
+        replayed = SimulationEngine(self.root, self.database, sandbox=True)
+        replay_transport = TransportSimulator(replayed)
+        replay_trade = IntercompanySimulator(replayed)
+        replay_economy = EconomySimulator(replayed)
+        self.assertEqual(
+            replay_transport._shipment(freight["shipment_id"])["status"],
+            "DELIVERED",
+        )
+        self.assertEqual(
+            replay_trade._get_order(order["order_id"])["status"],
+            "DELIVERED",
+        )
+        self.assertEqual(replay_economy.report()["market_sales_count"], 1)
+        self.assertTrue(replayed.audit()["ok"])
+
+    def test_external_carrier_damage_holds_intercompany_payment_without_overcharging(self):
+        trade, company, transport, order, trade_shipment, freight = (
+            self._prepare_carrier_intercompany_order(1000)
+        )
+        transport.dispatch_shipment(freight["shipment_id"])
+        self.engine.advance_time(hours=2)
+        transport.report_incident(
+            freight["shipment_id"],
+            damaged_quantity=1,
+            lost_quantity=0,
+            note="One unit arrived damaged and requires a carrier claim.",
+        )
+        before = self.economy.report()
+        before_balances = {
+            item["account_id"]: item["balance_minor"] for item in before["accounts"]
+        }
+
+        arrived = transport.arrive_shipment(freight["shipment_id"])
+        self.assertEqual(arrived["status"], "DELIVERED_WITH_ISSUE")
+        self.assertEqual(
+            trade._get_order(order["order_id"])["status"],
+            "DELIVERED_WITH_ISSUE",
+        )
+        supplier_order = company._get_customer_order(order["supplier_order_id"])
+        self.assertEqual(supplier_order["status"], "DELIVERED_WITH_ISSUE")
+        self.assertEqual(supplier_order["payment_status"], "HELD_FREIGHT_ISSUE")
+        after = self.economy.report()
+        after_balances = {
+            item["account_id"]: item["balance_minor"] for item in after["accounts"]
+        }
+        self.assertEqual(after_balances, before_balances)
+        self.assertEqual(after["market_sales_count"], 0)
+
+        replayed = SimulationEngine(self.root, self.database, sandbox=True)
+        replay_trade = IntercompanySimulator(replayed)
+        replay_company = CompanySimulator(replayed)
+        replay_economy = EconomySimulator(replayed)
+        self.assertEqual(
+            replay_trade._get_order(order["order_id"])["status"],
+            "DELIVERED_WITH_ISSUE",
+        )
+        replayed_supplier_order = replay_company._get_customer_order(order["supplier_order_id"])
+        self.assertEqual(replayed_supplier_order["payment_status"], "HELD_FREIGHT_ISSUE")
+        self.assertEqual(replay_economy.report()["market_sales_count"], 0)
+        self.assertTrue(replayed.audit()["ok"])
+
 if __name__ == "__main__":
     unittest.main()
