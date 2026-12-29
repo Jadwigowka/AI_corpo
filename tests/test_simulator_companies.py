@@ -738,6 +738,7 @@ class CompanySimulatorTests(unittest.TestCase):
 
     def test_skill_training_recommendations_are_read_only_and_separate_verification_from_training(self):
         item = self.create_item()
+        self.engine.state["entities"]["employment-ACME-001-AGENT-001"]["attributes"]["department"] = "HR"
         self.company.set_work_item_required_skills(item["work_item_id"], [
             {"name": "Python", "min_level": 3},
             {"name": "SQL", "min_level": 2},
