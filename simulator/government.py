@@ -544,6 +544,9 @@ class GovernmentSimulator:
                     "approved_at": "",
                     "approval_event_id": "",
                     "rejection_reason": "",
+                    "agent_assignment_created": False,
+                    "financial_operation_created": False,
+                    "execution_status": "NOT_STARTED",
                 }
 
             elif kind == "government.ministry_directive_approved":
@@ -796,9 +799,30 @@ class GovernmentSimulator:
         return result
 
     def report(self) -> dict[str, Any]:
-        governments = [
-            self.get_government(government_id)
-            for government_id in self._load_state()["governments"]
+        state = self._load_state()
+        now = self.engine.simulation_time
+        governments = []
+        for source in state["governments"].values():
+            government = dict(source)
+            if (
+                government["status"] == "ACTIVE"
+                and now >= parse_datetime(government["term_end"])
+            ):
+                government["status"] = "EXPIRED"
+            governments.append(government)
+        directives = list(state["directives"].values())
+        ministries = [
+            {
+                **ministry,
+                "government_status": government["status"],
+                "directive_count": sum(
+                    item["government_id"] == government["government_id"]
+                    and item["portfolio"] == ministry["portfolio"]
+                    for item in directives
+                ),
+            }
+            for government in governments
+            for ministry in government["ministries"].values()
         ]
         return {
             "sandbox": True,
@@ -807,21 +831,18 @@ class GovernmentSimulator:
             "active_government_count": sum(item["status"] == "ACTIVE" for item in governments),
             "pending_government_count": sum(item["status"] in {"PROPOSED", "CONFIDENCE_VOTING"} for item in governments),
             "governments": governments,
-            "ministry_count": sum(len(item["ministries"]) for item in governments),
-            "ministries": [
-                {
-                    **ministry,
-                    "government_status": government["status"],
-                }
-                for government in governments
-                for ministry in government["ministries"].values()
-            ],
-            "ministry_directive_count": len(self._load_state()["directives"]),
+            "ministry_count": len(ministries),
+            "ministries": ministries,
+            "ministry_directive_count": len(directives),
             "pending_ministry_directive_count": sum(
                 item["status"] in {"PROPOSED", "APPROVED_AWAITING_AGENT_ASSIGNMENT"}
-                for item in self._load_state()["directives"].values()
+                for item in directives
             ),
-            "ministry_directives": list(self._load_state()["directives"].values()),
+            "approved_ministry_directive_count": sum(
+                item["status"] == "APPROVED_AWAITING_AGENT_ASSIGNMENT"
+                for item in directives
+            ),
+            "ministry_directives": directives,
             "member_tokens_stored_in_plaintext": False,
             "owner_secrets_stored_in_events": False,
         }
