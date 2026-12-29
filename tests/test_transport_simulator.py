@@ -443,3 +443,97 @@ class TransportSimulatorTests(unittest.TestCase):
         self.assertEqual((replay_supplier_item["quantity"], replay_supplier_item["damaged_quantity"]), (3, 1))
         replay_buyer_item = replay_logistics.warehouse_inventory(buyer_warehouse["warehouse_id"])["items"][0]
         self.assertEqual((replay_buyer_item["quantity"], replay_buyer_item["damaged_quantity"]), (1, 1))
+
+
+    def test_intercompany_arrival_blocks_until_physical_cargo_fits_capacity(self):
+        from simulator.companies import CompanySimulator
+        from simulator.intercompany import IntercompanySimulator
+        from simulator.logistics import LogisticsSimulator
+        from simulator.store import StoreError
+
+        self.engine.create_entity("org-CAP-001", "organization", {
+            "organization_id": "CAP-001", "name": "Capacity Buyer",
+            "type": "CORPORATION", "status": "EXISTING",
+            "agents_enabled": "false", "financial_operations_enabled": "false",
+        }, status="EXISTING")
+        company = CompanySimulator(self.engine)
+        product = company.create_product(
+            "LOG-001", "Compact pump", "PHYSICAL_PRODUCT",
+            "Physical pumps for receiving capacity validation.",
+        )
+        for status in ("PLANNING", "DEVELOPMENT", "PROTOTYPE"):
+            company.change_product_status(product["product_id"], status)
+        material = company.create_resource(
+            "LOG-001", "Pump alloy", "MATERIAL", "pcs", quantity=2,
+        )
+        company.set_product_recipe(product["product_id"], [{
+            "resource_id": material["resource_id"], "quantity_per_unit": 1,
+        }])
+        production = company.create_production_order(product["product_id"], 2)
+        company.start_production_order(production["production_order_id"])
+        company.complete_production_order(production["production_order_id"])
+        company.change_product_status(
+            product["product_id"], "AVAILABLE", release_note="Released for capacity test.",
+        )
+
+        logistics = LogisticsSimulator(self.engine)
+        supplier_warehouse = logistics.create_warehouse("LOG-001", "Capacity source", "Warsaw")
+        buyer_warehouse = logistics.create_warehouse(
+            "CAP-001", "Capacity destination", "Gdansk", capacity_units=1,
+        )
+        logistics.initialize_stock(supplier_warehouse["warehouse_id"], product["product_id"], 2)
+        trade = IntercompanySimulator(self.engine)
+        order = trade.create_order("CAP-001", "LOG-001", product["product_id"], 2)
+        trade.accept_order(order["order_id"])
+        trade_shipment = trade.create_shipment(order["order_id"])
+        freight = self.transport.create_intercompany_freight_shipment(
+            trade_shipment["shipment_id"], self.carrier["carrier_id"],
+            self.vehicle["vehicle_id"], self.route["route_id"],
+        )
+        self.transport.dispatch_shipment(freight["shipment_id"])
+        self.engine.advance_time(hours=2)
+
+        count_before_blocked_arrival = self.engine.store.count()
+        original_append = self.engine.store.append
+
+        def fail_append(*args, **kwargs):
+            raise StoreError("capacity failure must not append")
+
+        with self.assertRaisesRegex(SimulationError, "Buyer warehouse capacity"):
+            self.transport.arrive_shipment(freight["shipment_id"])
+        self.assertEqual(self.engine.store.count(), count_before_blocked_arrival)
+        self.assertEqual(self.transport._shipment(freight["shipment_id"])["status"], "IN_TRANSIT")
+        self.assertEqual(trade._get_shipment(trade_shipment["shipment_id"])["status"], "IN_TRANSIT")
+        self.assertEqual(logistics.warehouse_inventory(buyer_warehouse["warehouse_id"])["items"], [])
+        self.assertEqual(company._get_product(product["product_id"])["stock_quantity"], 2)
+
+        self.transport.report_incident(
+            freight["shipment_id"], lost_quantity=1, note="One pump was lost in transit.",
+        )
+        count_before_arrival = self.engine.store.count()
+        self.engine.store.append = fail_append
+        try:
+            with self.assertRaisesRegex(SimulationError, "capacity failure must not append"):
+                self.transport.arrive_shipment(freight["shipment_id"])
+        finally:
+            self.engine.store.append = original_append
+
+        self.assertEqual(self.engine.store.count(), count_before_arrival)
+        self.assertEqual(self.transport._shipment(freight["shipment_id"])["status"], "IN_TRANSIT")
+        arrived = self.transport.arrive_shipment(freight["shipment_id"])
+        self.assertEqual(arrived["status"], "DELIVERED_WITH_ISSUE")
+        received = logistics.warehouse_inventory(buyer_warehouse["warehouse_id"])["items"][0]
+        self.assertEqual((received["quantity"], received["available_quantity"]), (1, 1))
+        self.assertEqual(company._get_product(product["product_id"])["stock_quantity"], 0)
+        self.assertEqual(trade.incoming_inventory("CAP-001")[0]["quantity_received"], 1)
+
+        replay = SimulationEngine(
+            self.root, self.root / "sandbox/transport.sqlite3", sandbox=True,
+        )
+        replay_logistics = LogisticsSimulator(replay)
+        replay_trade = IntercompanySimulator(replay)
+        replay_transport = TransportSimulator(replay)
+        replay_received = replay_logistics.warehouse_inventory(buyer_warehouse["warehouse_id"])["items"][0]
+        self.assertEqual(replay_received["quantity"], 1)
+        self.assertEqual(replay_trade.incoming_inventory("CAP-001")[0]["quantity_received"], 1)
+        self.assertEqual(replay_transport._shipment(freight["shipment_id"])["status"], "DELIVERED_WITH_ISSUE")
