@@ -287,6 +287,18 @@ python -m simulator --sandbox-list-production-orders
 
 W GUI zakładka **Produkcja** pokazuje rekomendacje i pozwala ustawić progi dla produktu wybranego w zakładce **Produkty i usługi** oraz utworzyć sugerowane zlecenie. Utworzone zlecenie pozostaje w statusie `RESERVED`; rozpoczęcie i ukończenie wymagają osobnych operacji operatora. System nie kupuje materiałów, nie uruchamia produkcji samodzielnie i nie wykonuje płatności.
 
+## Raport efektywności działów — sandbox
+
+Raport `get_department_efficiency_report` jest odczytowy i wymaga zamkniętego okresu. Pokazuje per dział i pracownik liczbę przydzielonych, przesłanych i zaakceptowanych zadań, poprawki, nieudane próby oraz terminowość. Dodatkowo prezentuje liczbę aktualnie zweryfikowanych kompetencji i udział aktywnych pracowników z co najmniej jedną taką kompetencją.
+
+Raport pokazuje także bieżący backlog i zaległe zadania jako migawkę na moment odczytu. W przeciwieństwie do metryk wykonania nie są one ograniczone do wybranego okresu. Pokrycie kompetencji nie dowodzi ich wykorzystania w zadaniach. Nie jest wyliczany zbiorczy wynik produktywności: liczby zależą od wolumenu i trudności zadań.
+
+CLI:
+```bash
+python -m simulator --sandbox-department-efficiency-report ALL 2026-01-01 2026-01-31
+python -m simulator --sandbox-department-efficiency-report ACME-001 2026-01-01 2026-01-31
+```
+
 ## Raport współpracy — sandbox
 
 Raport współpracy agreguje ręcznie udokumentowane zdarzenia w zamkniętym okresie. Pokazuje wyniki dla całej korporacji lub jednej organizacji, z podziałem na działy i pracowników: liczbę zdarzeń, liczbę osób z udokumentowaną aktywnością oraz liczniki przekazań, próśb i odpowiedzi, recenzji oraz wspólnych wkładów. Każde zdarzenie obejmuje dwie osoby, dlatego raport korporacyjny liczy zdarzenie raz, a liczniki per pracownik mogą sumować się do dwukrotności liczby zdarzeń.
