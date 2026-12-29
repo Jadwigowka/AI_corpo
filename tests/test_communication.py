@@ -145,7 +145,7 @@ class CommunicationServiceTests(unittest.TestCase):
             AgentMailbox(self.service, "CANDIDATE-D")
 
     def test_internal_messages_cannot_cross_organization_boundaries(self):
-        with self.assertRaisesRegex(CommunicationError, "cannot belong"):
+        with self.assertRaisesRegex(CommunicationError, "must belong"):
             self.service.send(
                 sender_id="AGENT-A",
                 recipient_ids=["AGENT-C"],
