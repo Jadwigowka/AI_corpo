@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from typing import Any
 import tkinter as tk
 from datetime import timedelta
 from pathlib import Path
