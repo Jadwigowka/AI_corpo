@@ -787,6 +787,7 @@ class CompanySimulatorTests(unittest.TestCase):
 
     def test_skill_training_recommendations_include_matching_program_template(self):
         item = self.create_item()
+        self.engine.state["entities"]["employment-ACME-001-AGENT-001"]["attributes"]["department"] = "HR"
         self.company.set_work_item_required_skills(item["work_item_id"], [
             {"name": "Python", "min_level": 2},
         ])
