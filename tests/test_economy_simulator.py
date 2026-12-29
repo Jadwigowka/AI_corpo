@@ -208,6 +208,7 @@ class EconomySimulatorTests(unittest.TestCase):
             self.economy.transfer(
                 "RESERVE-001", "AGENT-001-SRT", 100, "AGENT-002",
                 "OP-UNAUTHORIZED-001", "APPROVAL-TEST-005",
+                owner_secret=self.owner_secret,
             )
         self.assertEqual(self.engine.store.count(), before)
 
@@ -422,6 +423,42 @@ class EconomySimulatorTests(unittest.TestCase):
         self.assertEqual(balances["SRT-CIRCULATION"], 777)
         self.assertEqual(report["issuance_requests"][0]["status"], "EXECUTED")
         self.assertTrue(replayed.audit()["ok"])
+
+
+    def test_owner_auth_credential_is_hashed_and_not_stored_as_plaintext(self):
+        content = self.economy.owner_auth_path.read_text(encoding="utf-8")
+        self.assertNotIn(self.owner_secret, content)
+        credential = json.loads(content)
+        self.assertEqual(credential["algorithm"], "scrypt")
+        self.assertEqual(credential["version"], 1)
+
+    def test_srt_transfer_fails_without_owner_secret_even_for_a_named_account_owner(self):
+        source = self.economy.open_account(
+            "SOURCE-OWNER-001", "AGENT", "AGENT-001", "AGENT-001"
+        )
+        self.economy.open_account(
+            "DESTINATION-001", "AGENT", "AGENT-002", "OWNER"
+        )
+        with self.assertRaisesRegex(EconomyError, "Owner authorization secret is required"):
+            self.economy.transfer(
+                "SOURCE-OWNER-001",
+                "DESTINATION-001",
+                1,
+                "AGENT-001",
+                "OP-TRANSFER-NO-OWNER-SECRET",
+                "APPROVAL-TEST-OWNER-SECRET",
+            )
+
+    def test_wrong_owner_secret_cannot_approve_or_execute_issuance(self):
+        proposal = self._prepare_issuance(250)
+        with self.assertRaisesRegex(EconomyError, "Owner authorization failed"):
+            self.economy.approve_issuance(
+                "ISSUANCE-REQ-001",
+                "incorrect-owner-secret-value",
+                proposal["owner_approval_phrase"],
+                "OWNER-APPROVAL-001",
+            )
+        self.assertEqual(self.economy.report()["issuance_requests"][0]["status"], "PROPOSED")
 
 if __name__ == "__main__":
     unittest.main()
