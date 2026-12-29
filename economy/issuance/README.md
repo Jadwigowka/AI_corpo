@@ -19,7 +19,7 @@ Statusy `REJECTED`, `CANCELLED` i `FAILED` są zaplanowane, ale nie mają jeszcz
    ```bash
    python -m simulator --sandbox-configure-owner-auth
    ```
-   Hash scrypt i sól trafiają do ignorowanego przez Git pliku `agent_manager_data/security/owner_auth.json`. Sekret nie jest zapisywany jawnie ani wysyłany do agentów.
+   Sól i pochodny klucz scrypt trafiają do ignorowanego przez Git pliku `agent_manager_data/security/owner_auth.json` (uprawnienia `0600`). Zdarzenia zatwierdzenia i wykonania są podpisywane HMAC-SHA256 z powiązaniem do świata, typu i pełnego payloadu; replay bez poprawnego podpisu jest odrzucany. Sekret nie jest zapisywany jawnie ani wysyłany do agentów.
 
 2. Operator tworzy zerowy rachunek beneficjenta, a właściciel inicjalizuje techniczny rachunek podaży:
    ```bash
