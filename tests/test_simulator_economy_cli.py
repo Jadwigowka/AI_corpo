@@ -356,5 +356,203 @@ class EconomyCliTests(unittest.TestCase):
         self.assertEqual(balances["DEV-BUDGET"], 400)
         self.assertFalse(report["official_world_modified"])
 
+
+    def test_cli_srt_customer_order_price_delivery_and_sale_report(self):
+        owner_secret = "cli-market-owner-secret-long-enough"
+        code, configure_output = self.run_cli(
+            "--sandbox-configure-owner-auth",
+            owner_passwords=[owner_secret, owner_secret],
+        )
+        self.assertEqual(code, 0, configure_output)
+
+        engine = SimulationEngine(
+            self.root,
+            self.root / "agent_manager_data/simulator/sandbox.sqlite3",
+            sandbox=True,
+        )
+        economy = EconomySimulator(engine)
+        reserve = {
+            "account_id": "MARKET-RESERVE",
+            "owner_type": "SYSTEM",
+            "owner_id": "TREASURY",
+            "currency": "SRT",
+            "account_type": "ASSET",
+            "normal_side": "DEBIT",
+            "status": "ACTIVE",
+            "closed_at": "",
+        }
+        seller = {
+            "account_id": "SELLER-CLI",
+            "owner_type": "ORGANIZATION",
+            "owner_id": "ACME-CLI",
+            "currency": "SRT",
+            "account_type": "ASSET",
+            "normal_side": "DEBIT",
+            "status": "ACTIVE",
+            "closed_at": "",
+        }
+        buyer = {
+            "account_id": "BUYER-CLI",
+            "owner_type": "AGENT",
+            "owner_id": "BUYER-CLI",
+            "currency": "SRT",
+            "account_type": "ASSET",
+            "normal_side": "DEBIT",
+            "status": "ACTIVE",
+            "closed_at": "",
+        }
+        equity = {
+            "account_id": "MARKET-EQUITY",
+            "owner_type": "SYSTEM",
+            "owner_id": "TREASURY-EQUITY",
+            "currency": "SRT",
+            "account_type": "EQUITY",
+            "normal_side": "CREDIT",
+            "status": "ACTIVE",
+            "closed_at": "",
+        }
+        for account in (reserve, seller, buyer, equity):
+            engine.record_domain_event(
+                "economy.account_opened",
+                {"account": account, "actor_id": "OWNER"},
+            )
+        opening_transaction = {
+            "transaction_id": "TXN-MARKET-FUND-001",
+            "operation_id": "OP-MARKET-FUND-001",
+            "actor_id": "OWNER",
+            "timestamp": "2026-01-01T00:00:00.000000Z",
+            "transaction_type": "INTERNAL_TRANSFER",
+            "status": "POSTED",
+            "reference": "MARKET-TEST-OPENING",
+            "description": "Test-only SRT market opening funds.",
+            "reverses_transaction_id": "",
+        }
+        opening_entries = [
+            {
+                "entry_id": "ENT-MARKET-FUND-001",
+                "transaction_id": opening_transaction["transaction_id"],
+                "account_id": "MARKET-RESERVE",
+                "side": "DEBIT",
+                "amount_minor": "5000",
+            },
+            {
+                "entry_id": "ENT-MARKET-FUND-002",
+                "transaction_id": opening_transaction["transaction_id"],
+                "account_id": "MARKET-EQUITY",
+                "side": "CREDIT",
+                "amount_minor": "5000",
+            },
+        ]
+        opening_payload = {
+            "transaction": opening_transaction,
+            "entries": opening_entries,
+        }
+        opening_payload["owner_signature"] = economy._sign_owner_payload(
+            "economy.transaction_posted",
+            opening_payload,
+            owner_secret,
+        )
+        engine.record_domain_event(
+            "economy.transaction_posted",
+            opening_payload,
+        )
+        economy = EconomySimulator(engine)
+        economy.transfer(
+            "MARKET-RESERVE",
+            "BUYER-CLI",
+            2000,
+            "OWNER",
+            "OP-MARKET-BUYER-FUND-001",
+            "MARKET-TEST-BUYER-FUND",
+            owner_secret=owner_secret,
+        )
+        engine.create_entity("org-ACME-CLI", "organization", {
+            "organization_id": "ACME-CLI",
+            "name": "CLI Market Company",
+            "type": "CORPORATION",
+            "status": "EXISTING",
+            "agents_enabled": "true",
+            "financial_operations_enabled": "false",
+        }, status="EXISTING")
+
+        company = CompanySimulator(engine)
+        product = company.create_product(
+            "ACME-CLI",
+            "CLI Physical Widget",
+            "PHYSICAL_PRODUCT",
+            "Physical widget created for the SRT market CLI integration test.",
+        )
+        company.change_product_status(product["product_id"], "PLANNING")
+        company.change_product_status(product["product_id"], "DEVELOPMENT")
+        company.change_product_status(product["product_id"], "PROTOTYPE")
+        material = company.create_resource(
+            "ACME-CLI",
+            "Widget material",
+            "MATERIAL",
+            "pcs",
+            quantity=2,
+        )
+        company.set_product_recipe(product["product_id"], [{
+            "resource_id": material["resource_id"],
+            "quantity_per_unit": 1,
+        }])
+        production = company.create_production_order(product["product_id"], 2)
+        company.start_production_order(production["production_order_id"])
+        company.complete_production_order(production["production_order_id"])
+        company.change_product_status(
+            product["product_id"],
+            "AVAILABLE",
+            release_note="Released for the CLI market settlement test.",
+        )
+
+        code, price_output = self.run_cli(
+            "--sandbox-economy-set-product-price",
+            product["product_id"],
+            "SELLER-CLI",
+            "350",
+            "PRICE-CLI-APPROVAL-001",
+            owner_passwords=[owner_secret],
+        )
+        self.assertEqual(code, 0, price_output)
+        self.assertEqual(json.loads(price_output)["unit_price_minor"], 350)
+
+        code, order_output = self.run_cli(
+            "--sandbox-create-priced-customer-order",
+            product["product_id"],
+            "2",
+            "CLI Buyer",
+            "BUYER-CLI",
+        )
+        self.assertEqual(code, 0, order_output)
+        order = json.loads(order_output)
+        self.assertEqual(order["total_price_minor"], 700)
+        self.assertEqual(order["unit_price_minor"], 350)
+
+        code, accept_output = self.run_cli(
+            "--sandbox-accept-customer-order",
+            order["order_id"],
+        )
+        self.assertEqual(code, 0, accept_output)
+
+        code, deliver_output = self.run_cli(
+            "--sandbox-deliver-customer-order",
+            order["order_id"],
+            owner_passwords=[owner_secret],
+        )
+        self.assertEqual(code, 0, deliver_output)
+        delivered = json.loads(deliver_output)
+        self.assertEqual(delivered["status"], "DELIVERED")
+        self.assertEqual(delivered["settlement"]["total_price_minor"], 700)
+
+        code, report_output = self.run_cli("--sandbox-economy-report")
+        self.assertEqual(code, 0, report_output)
+        report = json.loads(report_output)
+        balances = {item["account_id"]: item["balance_minor"] for item in report["accounts"]}
+        self.assertEqual(balances["BUYER-CLI"], 1300)
+        self.assertEqual(balances["SELLER-CLI"], 700)
+        self.assertEqual(report["market_sales_count"], 1)
+        self.assertEqual(report["market_sales_total_minor"], 700)
+        self.assertFalse(report["official_world_modified"])
+
 if __name__ == "__main__":
     unittest.main()
