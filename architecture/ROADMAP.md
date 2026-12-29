@@ -75,7 +75,8 @@ Nie rozpoczynać równolegle wielu etapów. Najpierw zakończyć i zweryfikować
 - [x] Atomowe zdarzenia wysyłki i przyjęcia przesunięcia oraz odtwarzanie stanu magazynowego.
 - [x] GUI i CLI dla magazynów i przesunięć.
 - [x] Integracja stanów lokalizacyjnych z rezerwacją, dostawą i anulowaniem zamówień klientów.
-- [ ] Integracja stanów lokalizacyjnych z produkcją, zamówieniami międzyfirmowymi i zwrotami.
+- [x] Atomowe przyjęcie ukończonej produkcji do wskazanego lub domyślnego magazynu.
+- [ ] Integracja stanów lokalizacyjnych z zamówieniami międzyfirmowymi i zwrotami.
 - [ ] Przewoźnicy, pojazdy, trasy, czas transportu, opóźnienia i szkody.
 - [ ] Osobna, bezpieczna implementacja gospodarki; bez uruchamiania SRT na tym etapie.
 
