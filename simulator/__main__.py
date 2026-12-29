@@ -39,6 +39,11 @@ def main() -> int:
     modes.add_argument("--sandbox-start-employee-training", metavar="TRAINING_ID", help="Start a planned employee training")
     modes.add_argument("--sandbox-submit-employee-training", nargs=3, metavar=("TRAINING_ID", "EMPLOYEE_ID", "EVIDENCE"), help="Submit completed training evidence for review")
     modes.add_argument("--sandbox-review-employee-training", nargs=2, metavar=("TRAINING_ID", "DECISION"), help="Review employee training: ACCEPTED or REJECTED")
+    modes.add_argument("--sandbox-list-performance-reviews", action="store_true", help="List sandbox employee performance reviews")
+    modes.add_argument("--sandbox-get-performance-evidence", nargs=4, metavar=("ORG_ID", "EMPLOYEE_ID", "PERIOD_START", "PERIOD_END"), help="Calculate read-only performance evidence for a period")
+    modes.add_argument("--sandbox-create-performance-review", nargs=4, metavar=("ORG_ID", "EMPLOYEE_ID", "PERIOD_START", "PERIOD_END"), help="Create a performance review with an evidence snapshot")
+    modes.add_argument("--sandbox-submit-performance-review", nargs=4, metavar=("REVIEW_ID", "RATINGS_JSON", "EVIDENCE_JSON", "EVALUATOR_ID"), help="Submit four scored dimensions and evidence notes")
+    modes.add_argument("--sandbox-finalize-performance-review", nargs=2, metavar=("REVIEW_ID", "DECISION"), help="Accept or reject a submitted performance review")
     modes.add_argument("--sandbox-list-promotion-positions", action="store_true", help="List sandbox positions and career-policy status")
     modes.add_argument("--sandbox-list-position-career-requirements", action="store_true", help="List configured sandbox career requirements")
     modes.add_argument("--sandbox-set-position-career-requirements", nargs=2, metavar=("POSITION_ENTITY_ID", "REQUIREMENTS_JSON"), help="Configure promotion criteria for a vacant position")
@@ -146,6 +151,7 @@ def main() -> int:
     parser.add_argument("--reason", default="Cancelled in the controlled company sandbox.")
     parser.add_argument("--training-feedback", default="", help="Reviewer feedback for an employee training")
     parser.add_argument("--promotion-feedback", default="", help="Reviewer feedback for a promotion proposal")
+    parser.add_argument("--performance-review-feedback", default="", help="Owner feedback when finalizing a performance review")
     args = parser.parse_args()
 
     sandbox_mode = (
@@ -161,6 +167,11 @@ def main() -> int:
         or args.sandbox_start_employee_training is not None
         or args.sandbox_submit_employee_training is not None
         or args.sandbox_review_employee_training is not None
+        or args.sandbox_list_performance_reviews
+        or args.sandbox_get_performance_evidence is not None
+        or args.sandbox_create_performance_review is not None
+        or args.sandbox_submit_performance_review is not None
+        or args.sandbox_finalize_performance_review is not None
         or args.sandbox_list_promotion_positions
         or args.sandbox_list_position_career_requirements
         or args.sandbox_set_position_career_requirements is not None
@@ -303,6 +314,30 @@ def main() -> int:
                 training_id, decision = args.sandbox_review_employee_training
                 result = company.review_employee_training(
                     training_id, decision, reviewer_id="OWNER", feedback=args.training_feedback,
+                )
+            elif args.sandbox_list_performance_reviews:
+                result = {"performance_reviews": company.list_employee_performance_reviews()}
+            elif args.sandbox_get_performance_evidence is not None:
+                organization_id, employee_id, period_start, period_end = args.sandbox_get_performance_evidence
+                result = company.get_employee_performance_evidence(
+                    organization_id, employee_id, period_start, period_end,
+                )
+            elif args.sandbox_create_performance_review is not None:
+                organization_id, employee_id, period_start, period_end = args.sandbox_create_performance_review
+                result = company.create_employee_performance_review(
+                    organization_id, employee_id, period_start, period_end,
+                )
+            elif args.sandbox_submit_performance_review is not None:
+                review_id, ratings_json, evidence_json, evaluator_id = args.sandbox_submit_performance_review
+                result = company.submit_employee_performance_review(
+                    review_id, json.loads(ratings_json), json.loads(evidence_json),
+                    evaluator_id=evaluator_id,
+                )
+            elif args.sandbox_finalize_performance_review is not None:
+                review_id, decision = args.sandbox_finalize_performance_review
+                result = company.finalize_employee_performance_review(
+                    review_id, decision, reviewer_id="OWNER",
+                    feedback=args.performance_review_feedback,
                 )
             elif args.sandbox_list_promotion_positions:
                 result = {"promotion_positions": company.list_promotion_positions()}
