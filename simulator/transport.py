@@ -244,6 +244,8 @@ class TransportSimulator:
             transfer = logistics._transfer(item["reference_id"])
             if transfer["status"] != "PREPARING":
                 raise SimulationError("The linked warehouse transfer is not awaiting dispatch.")
+            if transfer.get("transport_shipment_id") != shipment_id:
+                raise SimulationError("The warehouse transfer is linked to a different freight shipment.")
             if transfer["quantity"] != item["quantity"]:
                 raise SimulationError("Freight quantity must match the linked warehouse transfer.")
             event_type = "company.transport.warehouse_transfer_dispatched"
@@ -313,6 +315,8 @@ class TransportSimulator:
             transfer = logistics._transfer(item["reference_id"])
             if transfer["status"] != "IN_TRANSIT":
                 raise SimulationError("The linked warehouse transfer is not in transit.")
+            if transfer.get("transport_shipment_id") != shipment_id:
+                raise SimulationError("The warehouse transfer is linked to a different freight shipment.")
             received_quantity = item["quantity"] - item["damaged_quantity"] - item["lost_quantity"]
             event_type = "company.transport.warehouse_transfer_arrived"
             payload = {
