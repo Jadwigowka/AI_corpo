@@ -953,5 +953,172 @@ class EconomyCliTests(unittest.TestCase):
         self.assertEqual(balances["BORROWER-CASH-CLI"], 0)
         self.assertEqual(balances["BORROWER-PAYABLE-CLI"], 0)
 
+
+    def test_cli_bank_deposit_account_deposit_withdrawal_and_report(self):
+        owner_secret = "cli-bank-deposit-owner-secret-long"
+        code, configure_output = self.run_cli(
+            "--sandbox-configure-owner-auth",
+            owner_passwords=[owner_secret, owner_secret],
+        )
+        self.assertEqual(code, 0, configure_output)
+
+        engine = SimulationEngine(
+            self.root,
+            self.root / "agent_manager_data/simulator/sandbox.sqlite3",
+            sandbox=True,
+        )
+        economy = EconomySimulator(engine)
+        account_specs = (
+            ("PUBLIC-RESERVE", "SYSTEM", "TREASURY", "ASSET", "DEBIT"),
+            ("BANK-CASH", "BANK", "BANK-001", "ASSET", "DEBIT"),
+            ("BANK-DEPOSITS", "BANK", "BANK-001", "LIABILITY", "CREDIT"),
+            ("CUSTOMER-CASH", "AGENT", "CUSTOMER-001", "ASSET", "DEBIT"),
+            ("CUSTOMER-DEPOSIT", "AGENT", "CUSTOMER-001", "ASSET", "DEBIT"),
+            ("PUBLIC-EQUITY", "SYSTEM", "TREASURY-EQUITY", "EQUITY", "CREDIT"),
+        )
+        for account_id, owner_type, owner_id, account_type, normal_side in account_specs:
+            if account_type == "ASSET":
+                economy.open_account(account_id, owner_type, owner_id, "OWNER")
+            else:
+                engine.record_domain_event(
+                    "economy.account_opened",
+                    {
+                        "account": {
+                            "account_id": account_id,
+                            "owner_type": owner_type,
+                            "owner_id": owner_id,
+                            "currency": "SRT",
+                            "account_type": account_type,
+                            "normal_side": normal_side,
+                            "status": "ACTIVE",
+                            "closed_at": "",
+                        },
+                        "actor_id": "OWNER",
+                    },
+                )
+
+        opening_transaction = {
+            "transaction_id": "TXN-BANK-DEPOSIT-OPENING-001",
+            "operation_id": "OP-BANK-DEPOSIT-OPENING-001",
+            "actor_id": "OWNER",
+            "timestamp": "2026-01-01T00:00:00.000000Z",
+            "transaction_type": "INTERNAL_TRANSFER",
+            "status": "POSTED",
+            "reference": "BANK-DEPOSIT-CLI-FIXTURE",
+            "description": "Test-only funding for bank deposit CLI test.",
+            "reverses_transaction_id": "",
+        }
+        opening_entries = [
+            {
+                "entry_id": "ENT-BANK-DEPOSIT-OPENING-001",
+                "transaction_id": opening_transaction["transaction_id"],
+                "account_id": "PUBLIC-RESERVE",
+                "side": "DEBIT",
+                "amount_minor": "5000",
+            },
+            {
+                "entry_id": "ENT-BANK-DEPOSIT-OPENING-002",
+                "transaction_id": opening_transaction["transaction_id"],
+                "account_id": "PUBLIC-EQUITY",
+                "side": "CREDIT",
+                "amount_minor": "5000",
+            },
+        ]
+        opening_payload = {
+            "transaction": opening_transaction,
+            "entries": opening_entries,
+        }
+        opening_payload["owner_signature"] = economy._sign_owner_payload(
+            "economy.transaction_posted",
+            opening_payload,
+            owner_secret,
+        )
+        engine.record_domain_event(
+            "economy.transaction_posted",
+            opening_payload,
+        )
+        economy = EconomySimulator(engine)
+        economy.transfer(
+            "PUBLIC-RESERVE",
+            "BANK-CASH",
+            3000,
+            "OWNER",
+            "OP-FUND-DEPOSIT-BANK-CLI-001",
+            "TEST-FUND-DEPOSIT-BANK-CLI",
+            owner_secret=owner_secret,
+        )
+        economy.transfer(
+            "PUBLIC-RESERVE",
+            "CUSTOMER-CASH",
+            1000,
+            "OWNER",
+            "OP-FUND-DEPOSIT-CUSTOMER-CLI-001",
+            "TEST-FUND-DEPOSIT-CUSTOMER-CLI",
+            owner_secret=owner_secret,
+        )
+
+        code, open_output = self.run_cli(
+            "--sandbox-economy-open-bank-deposit-account",
+            "CUSTOMER-DEPOSIT-CLI-001",
+            "BANK-001",
+            "BANK-CASH",
+            "BANK-DEPOSITS",
+            "AGENT",
+            "CUSTOMER-001",
+            "CUSTOMER-CASH",
+            "CUSTOMER-DEPOSIT",
+            "DEPOSIT-CLI-APPROVAL-001",
+            owner_passwords=[owner_secret],
+        )
+        self.assertEqual(code, 0, open_output)
+        self.assertTrue(json.loads(open_output)["created"])
+
+        code, deposit_output = self.run_cli(
+            "--sandbox-economy-deposit",
+            "CUSTOMER-DEPOSIT-CLI-001",
+            "400",
+            "DEPOSIT-CLI-PAYMENT-001",
+            owner_passwords=[owner_secret],
+        )
+        self.assertEqual(code, 0, deposit_output)
+        self.assertEqual(json.loads(deposit_output)["balance_minor"], 400)
+
+        code, withdrawal_output = self.run_cli(
+            "--sandbox-economy-withdraw",
+            "CUSTOMER-DEPOSIT-CLI-001",
+            "150",
+            "WITHDRAW-CLI-PAYMENT-001",
+            owner_passwords=[owner_secret],
+        )
+        self.assertEqual(code, 0, withdrawal_output)
+        self.assertEqual(json.loads(withdrawal_output)["balance_minor"], 250)
+
+        code, report_output = self.run_cli("--sandbox-banking-report")
+        self.assertEqual(code, 0, report_output)
+        bank_report = json.loads(report_output)
+        self.assertEqual(bank_report["bank_count"], 1)
+        self.assertEqual(bank_report["deposit_account_count"], 1)
+        bank = bank_report["banks"][0]
+        self.assertEqual(bank["bank_id"], "BANK-001")
+        self.assertEqual(bank["deposit_account_count"], 1)
+        self.assertEqual(bank["customer_deposit_claims_minor"], 250)
+        self.assertEqual(bank["deposit_liability_minor"], 250)
+        deposit_account = bank["deposit_accounts"][0]
+        self.assertEqual(deposit_account["balance_minor"], 250)
+        self.assertEqual(deposit_account["payment_count"], 2)
+        self.assertFalse(bank_report["official_world_modified"])
+
+        code, economy_report_output = self.run_cli("--sandbox-economy-report")
+        self.assertEqual(code, 0, economy_report_output)
+        economy_report = json.loads(economy_report_output)
+        balances = {
+            item["account_id"]: item["balance_minor"]
+            for item in economy_report["accounts"]
+        }
+        self.assertEqual(balances["BANK-CASH"], 3250)
+        self.assertEqual(balances["BANK-DEPOSITS"], 250)
+        self.assertEqual(balances["CUSTOMER-CASH"], 750)
+        self.assertEqual(balances["CUSTOMER-DEPOSIT"], 250)
+
 if __name__ == "__main__":
     unittest.main()
