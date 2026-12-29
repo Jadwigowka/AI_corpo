@@ -447,6 +447,8 @@ Katalog jest odczytowy i nie zapisuje postępu ani nie uruchamia kursów. Obecny
 
 CLI:
 ```bash
+python -m simulator --sandbox-training-program-catalog
+python -m simulator --sandbox-training-program-catalog Python
 python -m simulator --sandbox-skill-training-recommendations
 ```
 
