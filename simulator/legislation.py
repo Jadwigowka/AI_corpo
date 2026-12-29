@@ -81,16 +81,28 @@ class LegislationSimulator:
             raise LegislationError(str(exc)) from exc
 
     @staticmethod
-    def _status(law: dict[str, Any], now: str) -> str:
+    def _status(
+        law: dict[str, Any],
+        now: str,
+        event_sequence: int | None = None,
+    ) -> str:
+        repeal_sequence = law.get("repeal_event_sequence")
         if law["repealed_at"]:
-            return "REPEALED"
+            if event_sequence is not None and repeal_sequence is not None:
+                if event_sequence >= repeal_sequence:
+                    return "REPEALED"
+            elif now >= law["repealed_at"]:
+                return "REPEALED"
         if now >= law["effective_at"]:
             return "ACTIVE"
         return "SCHEDULED"
 
     def _load_state(self) -> dict[str, Any]:
         state = {"laws": {}, "bill_ids": set()}
-        for event in self.engine.state["domain_events"]:
+        for event_sequence, event in enumerate(
+            self.engine.state["domain_events"],
+            start=1,
+        ):
             event_type = event["event_type"]
             payload = event["payload"]
             if event_type in _OWNER_EVENTS:
@@ -145,6 +157,7 @@ class LegislationSimulator:
                     "repeal_reason": "",
                     "repeal_reference": "",
                     "event_id": event["event_id"],
+                    "event_sequence": event_sequence,
                 }
                 state["bill_ids"].add(bill_id)
 
@@ -156,6 +169,7 @@ class LegislationSimulator:
                 if law["repealed_at"]:
                     raise LegislationError(f"Legal act is already repealed: {law_id}")
                 law["repealed_at"] = event["occurred_at"]
+                law["repeal_event_sequence"] = event_sequence
                 law["repeal_reason"] = _text(payload.get("reason"), "repeal reason", 12, 1000)
                 law["repeal_reference"] = _text(
                     payload.get("repeal_reference"), "repeal_reference", 3, 160
@@ -268,6 +282,7 @@ class LegislationSimulator:
         law_id: str,
         *,
         at: str | None = None,
+        event_sequence: int | None = None,
     ) -> dict[str, Any]:
         law_id = _identifier(law_id, "law_id")
         law = self._load_state()["laws"].get(law_id)
@@ -276,9 +291,14 @@ class LegislationSimulator:
         at_time = utc_iso(parse_datetime(at)) if at is not None else utc_iso(
             self.engine.simulation_time
         )
+        if event_sequence is not None and (
+            type(event_sequence) is not int or event_sequence < law["event_sequence"]
+        ):
+            raise LegislationError("Legal act had not yet been promulgated at the requested event sequence.")
         result = dict(law)
-        result["status"] = self._status(law, at_time)
+        result["status"] = self._status(law, at_time, event_sequence)
         result["status_at"] = at_time
+        result["status_event_sequence"] = event_sequence
         return result
 
     def report(self) -> dict[str, Any]:
