@@ -172,6 +172,8 @@ class EconomySimulator:
                     "quantity": order.get("quantity"),
                     "buyer": str(order.get("buyer", "")),
                     "buyer_account_id": order.get("buyer_account_id"),
+                    "buyer_owner_type": order.get("buyer_owner_type"),
+                    "buyer_owner_id": order.get("buyer_owner_id"),
                     "seller_account_id": order.get("seller_account_id"),
                     "unit_price_minor": order.get("unit_price_minor"),
                     "total_price_minor": order.get("total_price_minor"),
@@ -696,6 +698,11 @@ class EconomySimulator:
             seller = account_index.get(order["seller_account_id"])
             if buyer is None or buyer["status"] != "ACTIVE" or buyer["account_type"] != "ASSET":
                 raise EconomyError(f"Customer order {order_id} has no active SRT buyer asset account.")
+            if (
+                order["buyer_owner_type"] != buyer["owner_type"]
+                or order["buyer_owner_id"] != buyer["owner_id"]
+            ):
+                raise EconomyError(f"Customer order {order_id} buyer account ownership changed after order creation.")
             if seller is None or (
                 seller["owner_type"] != "ORGANIZATION"
                 or seller["owner_id"] != order["organization_id"]
