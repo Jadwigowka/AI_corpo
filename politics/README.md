@@ -103,6 +103,20 @@ Rejestr nie zmienia automatycznie podatków, księgi SRT, budżetów ani reguł 
 Po utworzeniu parlamentu właściciel może zaproponować gabinet złożony wyłącznie z wybranych posłów. Silnik wylicza partie koalicyjne z mandatów premiera i ministrów, blokuje powtórzenie portfolio oraz wielokrotne przypisanie tej samej osoby. Gabinet staje się `ACTIVE` tylko po certyfikowanym głosowaniu nad wotum zaufania.
 
 Szczegóły komend i ograniczeń opisuje `government/README.md`. Głosowanie korzysta z istniejących tokenów członków parlamentu i wymaga quorum oraz progu poparcia. Samo utworzenie gabinetu nie daje ministrom dostępu do rachunków, nie obsadza zespołów i nie wykonuje ustaw.
+## Wotum nieufności i dymisja gabinetu
+
+Aktywny gabinet może zostać poddany osobnemu głosowaniu nad wotum nieufności. Otwarcie motion wymaga lokalnej autoryzacji właściciela; głosują wyłącznie wybrani parlamentarzyści, używając jednorazowych tokenów członkowskich. Głosowanie zapisuje kworum, próg większości, otwarcie i zamknięcie oraz certyfikowany wynik.
+
+```bash
+python -m simulator --sandbox-government-open-no-confidence-vote GOV-001 MOTION-001 OPENS_AT CLOSES_AT QUORUM_BPS PASSAGE_BPS
+python -m simulator --sandbox-government-cast-no-confidence-vote GOV-001 MOTION-001 FOR
+python -m simulator --sandbox-step-days 1
+python -m simulator --sandbox-government-close-no-confidence-vote GOV-001 MOTION-001
+python -m simulator --sandbox-government-certify-no-confidence-vote GOV-001 MOTION-001
+python -m simulator --sandbox-government-report
+```
+
+Przyjęte wotum zapisuje gabinet jako `DISMISSED`; odrzucone zachowuje status `ACTIVE`. Po dymisji w tej samej kadencji można zgłosić nowy gabinet, który musi ponownie uzyskać wotum zaufania. Wniosek o głosowanie jest obecnie otwierany przez właściciela; parlamentarzyści nie mają jeszcze samodzielnej procedury inicjowania motion.
 ## Granice zaufania i ograniczenia
 
 - Token jest jednorazowy i przypisany do jednych wyborów. Zgubionego tokenu nie da się odzyskać z dziennika.
