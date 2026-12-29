@@ -34,7 +34,8 @@ def main() -> int:
     modes.add_argument("--sandbox-configure-owner-auth", action="store_true", help="Configure the local owner secret for treasury and issuance approvals")
     modes.add_argument("--sandbox-economy-report", action="store_true", help="Show SRT accounts and balances in the isolated sandbox")
     modes.add_argument("--sandbox-public-budget-report", action="store_true", help="Show government SRT budget balances, reservations, tax receipts and expenditures")
-    modes.add_argument("--sandbox-economy-open-account", nargs=4, metavar=("ACCOUNT_ID", "OWNER_TYPE", "OWNER_ID", "ACTOR_ID"), help="Open a zero-balance SRT account in the isolated sandbox")
+    modes.add_argument("--sandbox-economy-open-account", nargs=4, metavar=("ACCOUNT_ID", "OWNER_TYPE", "OWNER_ID", "ACTOR_ID"), help="Open a zero-balance SRT asset account in the isolated sandbox")
+    modes.add_argument("--sandbox-economy-open-account-typed", nargs=5, metavar=("ACCOUNT_ID", "OWNER_TYPE", "OWNER_ID", "ACCOUNT_TYPE", "ACTOR_ID"), help="Open a typed SRT account (ASSET, LIABILITY, EQUITY, REVENUE or EXPENSE)")
     modes.add_argument("--sandbox-economy-transfer", nargs=5, metavar=("SOURCE_ID", "DESTINATION_ID", "AMOUNT_MINOR", "ACTOR_ID", "OPERATION_ID"), help="Transfer existing SRT funds in the isolated sandbox")
     modes.add_argument("--sandbox-economy-init-circulation-account", action="store_true", help="Create the zero-balance central-bank circulation liability account")
     modes.add_argument("--sandbox-economy-request-issuance", nargs=7, metavar=("REQUEST_ID", "REQUESTER_ID", "BENEFICIARY_ACCOUNT_ID", "AMOUNT_MINOR", "PURPOSE", "JUSTIFICATION", "REFERENCE"), help="Submit an SRT issuance proposal; does not create money")
@@ -196,6 +197,7 @@ def main() -> int:
         or args.sandbox_economy_report
         or args.sandbox_public_budget_report
         or args.sandbox_economy_open_account is not None
+        or args.sandbox_economy_open_account_typed is not None
         or args.sandbox_economy_transfer is not None
         or args.sandbox_economy_init_circulation_account
         or args.sandbox_economy_request_issuance is not None
@@ -351,6 +353,15 @@ def main() -> int:
             result = EconomySimulator(engine).report()
         elif args.sandbox_public_budget_report:
             result = EconomySimulator(engine).public_budget_report()
+        elif args.sandbox_economy_open_account_typed is not None:
+            account_id, owner_type, owner_id, account_type, actor_id = args.sandbox_economy_open_account_typed
+            result = EconomySimulator(engine).open_account(
+                account_id,
+                owner_type,
+                owner_id,
+                actor_id,
+                account_type=account_type,
+            )
         elif args.sandbox_economy_open_account is not None:
             account_id, owner_type, owner_id, actor_id = args.sandbox_economy_open_account
             result = EconomySimulator(engine).open_account(
