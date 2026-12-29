@@ -1936,6 +1936,14 @@ class EconomySimulator:
                 deposit["customer_deposit_asset_account_id"],
             )
         }
+        self._protected_bank_capital_accounts = {
+            account_id
+            for capital in bank_capital_accounts.values()
+            for account_id in (
+                capital["bank_equity_account_id"],
+                capital["investor_investment_asset_account_id"],
+            )
+        }
         assessments = []
         for sale in market_sales:
             policy = _sales_tax_policy_for_sale(sales_tax_policies, sale)
@@ -2197,6 +2205,32 @@ class EconomySimulator:
                 )
                 for deposit in self._bank_deposit_accounts.values()
             ),
+            "bank_capital_accounts": [
+                {
+                    **capital,
+                    "equity_balance_minor": ledger.balances_minor.get(
+                        capital["bank_equity_account_id"], 0
+                    ),
+                    "equity_balance_srt": _format_srt(
+                        ledger.balances_minor.get(
+                            capital["bank_equity_account_id"], 0
+                        )
+                    ),
+                    "investor_investment_balance_minor": ledger.balances_minor.get(
+                        capital["investor_investment_asset_account_id"], 0
+                    ),
+                    "investor_investment_balance_srt": _format_srt(
+                        ledger.balances_minor.get(
+                            capital["investor_investment_asset_account_id"], 0
+                        )
+                    ),
+                    "contribution_count": len(capital["contributions"]),
+                    "capital_contributed_minor": sum(
+                        item["amount_minor"] for item in capital["contributions"]
+                    ),
+                }
+                for capital in self._bank_capital_accounts.values()
+            ],
             "bank_loans": [
                 {
                     **loan,
@@ -2397,12 +2431,20 @@ class EconomySimulator:
 
         accounts, transactions, entries, ledger = self._load_snapshot()
         protected_deposit_accounts = self._protected_bank_deposit_accounts
+        protected_capital_accounts = self._protected_bank_capital_accounts
         if (
             source_account_id in protected_deposit_accounts
             or destination_account_id in protected_deposit_accounts
         ):
             raise EconomyError(
                 "Bank deposit asset and liability accounts can be changed only through bank deposit/withdrawal operations."
+            )
+        if (
+            source_account_id in protected_capital_accounts
+            or destination_account_id in protected_capital_accounts
+        ):
+            raise EconomyError(
+                "Bank equity and investor investment accounts can be changed only through signed capital contribution operations."
             )
         existing = next(
             (item for item in transactions if item["operation_id"] == operation_id),
@@ -4888,3 +4930,240 @@ class EconomySimulator:
             owner_secret,
             action="WITHDRAWAL",
         )
+
+
+    def create_bank_capital_account(
+        self,
+        capital_account_id: str,
+        bank_id: str,
+        bank_cash_account_id: str,
+        bank_equity_account_id: str,
+        investor_owner_type: str,
+        investor_owner_id: str,
+        investor_cash_account_id: str,
+        investor_investment_asset_account_id: str,
+        approval_reference: str,
+        owner_secret: str,
+    ) -> dict[str, Any]:
+        self._verify_owner_secret(owner_secret)
+        capital_account_id = _require_identifier(
+            capital_account_id, "capital_account_id"
+        )
+        bank_id = _require_identifier(bank_id, "bank_id")
+        investor_owner_type = str(investor_owner_type).strip().upper()
+        if investor_owner_type not in {"AGENT", "ORGANIZATION", "GOVERNMENT"}:
+            raise EconomyError("Bank capital investors must be agents, organizations or government.")
+        investor_owner_id = _require_identifier(investor_owner_id, "investor_owner_id")
+        approval_reference = _require_text(approval_reference, "approval_reference")
+        account_fields = {
+            "bank_cash_account_id": _require_identifier(
+                bank_cash_account_id, "bank_cash_account_id"
+            ),
+            "bank_equity_account_id": _require_identifier(
+                bank_equity_account_id, "bank_equity_account_id"
+            ),
+            "investor_cash_account_id": _require_identifier(
+                investor_cash_account_id, "investor_cash_account_id"
+            ),
+            "investor_investment_asset_account_id": _require_identifier(
+                investor_investment_asset_account_id, "investor_investment_asset_account_id"
+            ),
+        }
+        if len(set(account_fields.values())) != 4:
+            raise EconomyError("Bank capital relationship requires four distinct ledger accounts.")
+
+        accounts, _, _, _ = self._load_snapshot()
+        if capital_account_id in self._bank_capital_accounts:
+            raise EconomyError(f"Bank capital relationship already exists: {capital_account_id}")
+        if any(
+            capital["investor_investment_asset_account_id"]
+            == investor_investment_asset_account_id
+            for capital in self._bank_capital_accounts.values()
+        ):
+            raise EconomyError("Investor bank investment asset account is already linked to another capital relationship.")
+        account_index = {item["account_id"]: item for item in accounts}
+        expected_accounts = (
+            ("bank_cash_account_id", "BANK", bank_id, "ASSET", "bank cash"),
+            ("bank_equity_account_id", "BANK", bank_id, "EQUITY", "bank equity"),
+            ("investor_cash_account_id", investor_owner_type, investor_owner_id, "ASSET", "investor cash"),
+            ("investor_investment_asset_account_id", investor_owner_type, investor_owner_id, "ASSET", "investor bank investment"),
+        )
+        for field, owner_type, owner_id, account_type, label in expected_accounts:
+            account = account_index.get(account_fields[field])
+            if account is None or (
+                account["owner_type"] != owner_type
+                or account["owner_id"] != owner_id
+                or account["account_type"] != account_type
+                or account["currency"] != "SRT"
+                or account["status"] != "ACTIVE"
+            ):
+                raise EconomyError(
+                    f"Bank capital relationship requires an ACTIVE SRT {account_type} account for {label} owned by {owner_type} {owner_id}."
+                )
+
+        capital = {
+            "capital_account_id": capital_account_id,
+            "bank_id": bank_id,
+            **account_fields,
+            "investor_owner_type": investor_owner_type,
+            "investor_owner_id": investor_owner_id,
+            "approval_reference": approval_reference,
+            "opened_by": "OWNER",
+        }
+        payload = {"capital_account": capital}
+        payload["owner_signature"] = self._sign_owner_payload(
+            "economy.bank_capital_account_opened",
+            payload,
+            owner_secret,
+        )
+        event = self.engine.record_domain_event(
+            "economy.bank_capital_account_opened",
+            payload,
+        )
+        return {
+            "created": True,
+            "capital_account_id": capital_account_id,
+            "bank_id": bank_id,
+            "investor_owner_type": investor_owner_type,
+            "investor_owner_id": investor_owner_id,
+            "approval_reference": approval_reference,
+            "approval_event_id": event.event_id,
+            "capital_contributed_minor": 0,
+            "owner_approved": True,
+        }
+
+    def contribute_bank_capital(
+        self,
+        capital_account_id: str,
+        amount_minor: int,
+        contribution_reference: str,
+        owner_secret: str,
+    ) -> dict[str, Any]:
+        self._verify_owner_secret(owner_secret)
+        capital_account_id = _require_identifier(
+            capital_account_id, "capital_account_id"
+        )
+        amount_minor = _require_amount(amount_minor)
+        contribution_reference = _require_identifier(
+            contribution_reference, "contribution_reference"
+        )
+        accounts, transactions, entries, ledger = self._load_snapshot()
+        capital = self._bank_capital_accounts.get(capital_account_id)
+        if capital is None or capital["status"] != "ACTIVE":
+            raise EconomyError("Bank capital contribution requires an active capital relationship.")
+        existing = next(
+            (
+                item for item in capital["contributions"]
+                if item["contribution_reference"] == contribution_reference
+            ),
+            None,
+        )
+        if existing is not None:
+            if existing["amount_minor"] != amount_minor:
+                raise EconomyError("Contribution reference was already used for a different amount.")
+            return {
+                "created": False,
+                "paid": True,
+                "idempotent_replay": True,
+                "capital_account_id": capital_account_id,
+                "contribution_reference": contribution_reference,
+                "amount_minor": amount_minor,
+                "amount_srt": _format_srt(amount_minor),
+                "transaction_id": existing["transaction_id"],
+                "capital_contributed_minor": sum(
+                    item["amount_minor"] for item in capital["contributions"]
+                ),
+            }
+
+        investor_cash_balance = ledger.balances_minor.get(
+            capital["investor_cash_account_id"], 0
+        )
+        if investor_cash_balance < amount_minor:
+            raise EconomyError("Investor does not have enough SRT cash for the bank capital contribution.")
+
+        operation_id = _bank_capital_operation_id(
+            capital_account_id, contribution_reference
+        )
+        if any(item["operation_id"] == operation_id for item in transactions):
+            raise EconomyError("Bank capital contribution operation_id already exists without its event.")
+
+        timestamp = _next_transaction_timestamp(self.engine.simulation_time, transactions)
+        transaction_id = f"TXN-{len(transactions) + 1:08d}"
+        entry_number = len(entries) + 1
+        transaction = {
+            "transaction_id": transaction_id,
+            "operation_id": operation_id,
+            "actor_id": "OWNER",
+            "timestamp": timestamp,
+            "transaction_type": "BANK_CAPITAL_CONTRIBUTION",
+            "status": "POSTED",
+            "reference": capital_account_id,
+            "description": (
+                f"Bank capital contribution {capital_account_id}: {contribution_reference}"
+            ),
+            "reverses_transaction_id": "",
+        }
+        posting = [
+            (capital["bank_cash_account_id"], "DEBIT"),
+            (capital["investor_cash_account_id"], "CREDIT"),
+            (capital["investor_investment_asset_account_id"], "DEBIT"),
+            (capital["bank_equity_account_id"], "CREDIT"),
+        ]
+        posted_entries = [
+            {
+                "entry_id": f"ENT-{entry_number + index:08d}",
+                "transaction_id": transaction_id,
+                "account_id": account_id,
+                "side": side,
+                "amount_minor": str(amount_minor),
+            }
+            for index, (account_id, side) in enumerate(posting)
+        ]
+        prospective_files = {
+            ACCOUNTS_PATH: _csv_content(ACCOUNT_FIELDS, accounts),
+            TRANSACTIONS_PATH: _csv_content(
+                TRANSACTION_FIELDS, transactions + [transaction],
+            ),
+            JOURNAL_PATH: _csv_content(
+                JOURNAL_FIELDS, entries + posted_entries,
+            ),
+        }
+        try:
+            validate_economy_ledger(prospective_files)
+        except LedgerValidationError as exc:
+            raise EconomyError(str(exc)) from exc
+
+        payload = {
+            "capital_account_id": capital_account_id,
+            "contribution_reference": contribution_reference,
+            "amount_minor": amount_minor,
+            "contributed_by": "OWNER",
+            "transaction": transaction,
+            "entries": posted_entries,
+        }
+        payload["owner_signature"] = self._sign_owner_payload(
+            "economy.bank_capital_contribution_posted",
+            payload,
+            owner_secret,
+        )
+        event = self.engine.record_domain_event(
+            "economy.bank_capital_contribution_posted",
+            payload,
+            occurred_at=timestamp,
+        )
+        total_contributed = (
+            sum(item["amount_minor"] for item in capital["contributions"])
+            + amount_minor
+        )
+        return {
+            "created": True,
+            "paid": True,
+            "idempotent_replay": False,
+            "capital_account_id": capital_account_id,
+            "contribution_reference": contribution_reference,
+            "amount_minor": amount_minor,
+            "amount_srt": _format_srt(amount_minor),
+            "capital_contributed_minor": total_contributed,
+            "transaction_id": transaction_id,
+            "event_id": event.event_id,
+        }
