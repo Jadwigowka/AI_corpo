@@ -1481,6 +1481,7 @@ class CompanySimulatorTests(unittest.TestCase):
         self.company.review_employee_training(
             training["training_id"], "ACCEPTED", reviewer_id="OWNER",
         )
+        self.engine.advance_time(days=1)
 
         evidence = self.company.get_employee_performance_evidence(
             "ACME-001", "AGENT-001", "2026-01-01", "2026-01-01",
@@ -1511,6 +1512,7 @@ class CompanySimulatorTests(unittest.TestCase):
             "Completed the work and attached test evidence for review.",
         )
         self.company.review_work_item(task["work_item_id"], "ACCEPTED", reviewer_id="OWNER")
+        self.engine.advance_time(days=1)
 
         before_employment = dict(
             self.engine.state["entities"]["employment-ACME-001-AGENT-001"]["attributes"],
@@ -1612,10 +1614,11 @@ class CompanySimulatorTests(unittest.TestCase):
             self.company.create_employee_performance_review(
                 "ACME-001", "AGENT-001", "2026-01-02", "2026-01-01",
             )
-        with self.assertRaisesRegex(SimulationError, "future"):
+        with self.assertRaisesRegex(SimulationError, "must be closed"):
             self.company.create_employee_performance_review(
                 "ACME-001", "AGENT-001", "2026-01-01", "2026-01-02",
             )
+        self.engine.advance_time(days=1)
 
         review = self.company.create_employee_performance_review(
             "ACME-001", "AGENT-001", "2026-01-01", "2026-01-01",
