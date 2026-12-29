@@ -534,6 +534,13 @@ class EconomySimulator:
                     raise EconomyError("Only SRT SALES_TAX policies are supported.")
                 if policy.get("approved_by") != "OWNER":
                     raise EconomyError("Sales tax policies require owner approval.")
+                legal_basis_law_id = _require_identifier(
+                    policy.get("legal_basis_law_id"), "legal_basis_law_id"
+                )
+                self._require_active_tax_law(
+                    legal_basis_law_id,
+                    event["occurred_at"],
+                )
                 sales_tax_policies[policy_id] = {
                     "policy_id": policy_id,
                     "tax_type": "SALES_TAX",
@@ -544,6 +551,7 @@ class EconomySimulator:
                     "approval_reference": _require_text(
                         policy.get("approval_reference"), "approval_reference"
                     ),
+                    "legal_basis_law_id": legal_basis_law_id,
                     "currency": "SRT",
                     "approved_by": "OWNER",
                     "event_id": event["event_id"],
@@ -1953,6 +1961,15 @@ class EconomySimulator:
         assessments = []
         for sale in market_sales:
             policy = _sales_tax_policy_for_sale(sales_tax_policies, sale)
+            if policy is None:
+                continue
+            try:
+                self._require_active_tax_law(
+                    policy["legal_basis_law_id"],
+                    sale["settled_at"],
+                )
+            except EconomyError:
+                policy = None
             if policy is None:
                 continue
             tax_amount = _sales_tax_amount_minor(sale["total_price_minor"], policy["rate_bps"])
@@ -3431,11 +3448,37 @@ class EconomySimulator:
         }
 
 
+    def _require_active_tax_law(
+        self,
+        legal_basis_law_id: str,
+        at: str,
+    ) -> dict[str, Any]:
+        legal_basis_law_id = _require_identifier(
+            legal_basis_law_id, "legal_basis_law_id"
+        )
+        from .legislation import LegislationError, LegislationSimulator
+
+        try:
+            law = LegislationSimulator(self.engine).get_law(
+                legal_basis_law_id,
+                at=at,
+            )
+        except LegislationError as exc:
+            raise EconomyError(
+                f"Sales tax requires an active promulgated TAXATION law: {exc}"
+            ) from exc
+        if law["category"] != "TAXATION" or law["status"] != "ACTIVE":
+            raise EconomyError(
+                "Sales tax requires an ACTIVE legal act in category TAXATION at the relevant time."
+            )
+        return law
+
     def set_sales_tax_policy(
         self,
         policy_id: str,
         rate_bps: int,
         government_account_id: str,
+        legal_basis_law_id: str,
         approval_reference: str,
         owner_secret: str,
     ) -> dict[str, Any]:
@@ -3446,9 +3489,16 @@ class EconomySimulator:
         government_account_id = _require_identifier(
             government_account_id, "government_account_id"
         )
+        legal_basis_law_id = _require_identifier(
+            legal_basis_law_id, "legal_basis_law_id"
+        )
         approval_reference = _require_text(approval_reference, "approval_reference")
 
         accounts, _, _, _ = self._load_snapshot()
+        legal_basis = self._require_active_tax_law(
+            legal_basis_law_id,
+            utc_iso(self.engine.simulation_time),
+        )
         if policy_id in self._sales_tax_policies:
             raise EconomyError(f"Sales tax policy already exists: {policy_id}")
         tax_account = next(
@@ -3471,6 +3521,8 @@ class EconomySimulator:
             "rate_bps": rate_bps,
             "government_account_id": government_account_id,
             "approval_reference": approval_reference,
+            "legal_basis_law_id": legal_basis_law_id,
+            "legal_basis_publication_reference": legal_basis["publication_reference"],
             "currency": "SRT",
             "approved_by": "OWNER",
         }
@@ -3491,6 +3543,8 @@ class EconomySimulator:
             "rate_bps": rate_bps,
             "rate_percent": rate_bps / 100,
             "government_account_id": government_account_id,
+            "legal_basis_law_id": legal_basis_law_id,
+            "legal_basis_publication_reference": legal_basis["publication_reference"],
             "approval_reference": approval_reference,
             "effective_after_event_id": event.event_id,
             "event_id": event.event_id,
