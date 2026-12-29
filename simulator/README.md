@@ -494,6 +494,33 @@ python -m simulator --sandbox-economy-transfer SOURCE-001 DEST-001 2500 OWNER OP
 
 Kwoty podaje się w jednostkach minor (100 jednostek minor = 1 SRT). Wszystkie operacje są wyłącznie sandboxowe i nie modyfikują WORLD_CONFIG.json ani world.sqlite3.
 
+### Bankowość SRT — depozyty i kredyty
+
+Bankowość działa wyłącznie w sandboxie. Najpierw otwórz typowane rachunki banku i klienta; bank potrzebuje gotówki `ASSET` i zobowiązania depozytowego `LIABILITY`, klient gotówki i roszczenia depozytowego `ASSET`:
+
+```bash
+python -m simulator --sandbox-economy-open-account-typed BANK-CASH BANK BANK-001 ASSET OWNER
+python -m simulator --sandbox-economy-open-account-typed BANK-DEPOSITS BANK BANK-001 LIABILITY OWNER
+python -m simulator --sandbox-economy-open-account CUSTOMER-CASH AGENT AGENT-001 OWNER
+python -m simulator --sandbox-economy-open-account CUSTOMER-DEPOSIT AGENT AGENT-001 OWNER
+python -m simulator --sandbox-economy-open-bank-deposit-account DEP-001 BANK-001 BANK-CASH BANK-DEPOSITS AGENT AGENT-001 CUSTOMER-CASH CUSTOMER-DEPOSIT DEP-APPROVAL-001
+python -m simulator --sandbox-economy-deposit DEP-001 5000 DEPOSIT-REF-001
+python -m simulator --sandbox-economy-withdraw DEP-001 1500 WITHDRAW-REF-001
+python -m simulator --sandbox-banking-report
+```
+
+Wpłata i wypłata wymagają sekretu właściciela. Cztery wpisy dziennika zachowują zgodność między gotówką banku, gotówką klienta, roszczeniem depozytowym klienta i zobowiązaniem banku. Zwykły przelew nie może modyfikować dwóch rachunków depozytowych. Wypłata jest blokowana przez brak gotówki banku lub za małe saldo klienta.
+
+Kredyt wymaga sześciu typowanych rachunków i wcześniej sfinansowanej gotówki banku:
+
+```bash
+python -m simulator --sandbox-economy-create-loan-contract LOAN-001 BANK-001 BANK-CASH BANK-LOAN-PORTFOLIO BANK-INTEREST-REVENUE AGENT AGENT-001 BORROWER-CASH BORROWER-LOAN-PAYABLE BORROWER-INTEREST-EXPENSE 20000 1000 365 LOAN-APPROVAL-001
+python -m simulator --sandbox-economy-disburse-loan LOAN-001
+python -m simulator --sandbox-economy-repay-loan LOAN-001 21000 PAYMENT-001
+python -m simulator --sandbox-banking-report
+```
+
+Oprocentowanie kredytu jest proste, liczone od pozostałego kapitału; wpłata pokrywa najpierw odsetki, a potem kapitał. Depozyty nie są oprocentowane i nie ma jeszcze lokat, opłat ani rezerw obowiązkowych. Oficjalny świat i bank centralny pozostają nieaktywne.
 ### Emisja SRT w sandboxie
 
 ```bash
