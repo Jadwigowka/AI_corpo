@@ -29,7 +29,7 @@ Dostępne funkcje:
 - katalog produktów i usług z cyklem od pomysłu do prototypu i wydania;
 - rejestr zasobów rzeczowych, rezerwacje, częściowe zużycie i zwolnienie;
 - receptury produktów fizycznych z wersjonowaniem;
-- zlecenia produkcyjne rezerwujące wszystkie składniki atomowo;
+- zlecenia produkcyjne rezerwujące wszystkie składniki atomowo, z atomowym przyjęciem gotowego produktu do wybranego lub domyślnego magazynu;
 - rozpoczęcie, ukończenie i anulowanie produkcji; ukończenie zużywa materiały i zwiększa stan produktu;
 - raporty ilości dostępnych i zarezerwowanych zasobów, poziomów uzupełnienia oraz wielkości produkcji;
 - zamówienia klientów dla dostępnych produktów fizycznych, rezerwacja gotowego stanu, dostawa i anulowanie bez obsługi płatności;\n- backend zamówień międzyfirmowych: akceptacja lub odrzucenie przez dostawcę, rezerwacja towaru, przygotowanie i wysyłka, potwierdzenie odbioru oraz ewidencja ilości przyjętej przez kupującego;
