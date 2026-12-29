@@ -287,6 +287,20 @@ python -m simulator --sandbox-list-production-orders
 
 W GUI zakładka **Produkcja** pokazuje rekomendacje i pozwala ustawić progi dla produktu wybranego w zakładce **Produkty i usługi** oraz utworzyć sugerowane zlecenie. Utworzone zlecenie pozostaje w statusie `RESERVED`; rozpoczęcie i ukończenie wymagają osobnych operacji operatora. System nie kupuje materiałów, nie uruchamia produkcji samodzielnie i nie wykonuje płatności.
 
+## Analiza luk kompetencyjnych — sandbox
+
+Raport `get_skill_gap_report` porównuje wymagania kompetencyjne zadań otwartych (`OPEN`, `ASSIGNED`, `FAILED`, `CHANGES_REQUESTED`) z aktualnymi profilami aktywnych pracowników w tym samym dziale. Pokazuje wymagane kompetencje, najwyższy wymagany poziom, liczbę osób spełniających wymaganie oraz braki: brak wpisu, brak weryfikacji albo zbyt niski poziom. Zawiera widok działów i pracowników.
+
+Kwalifikacja wymaga zweryfikowanej kompetencji na poziomie co najmniej równym najwyższemu poziomowi wymaganemu przez otwarte zadania danego działu. Brak wpisu w profilu nie dowodzi braku rzeczywistej umiejętności. Raport nie przydziela zadań, nie tworzy szkoleń i nie zmienia profili, HR ani runtime. Jest odczytowy.
+
+CLI:
+```bash
+python -m simulator --sandbox-skill-gap-report
+python -m simulator --sandbox-skill-gap-report ACME-001
+```
+
+W GUI zakładka **Zadania** → **Luki kompetencyjne** pokazuje podsumowanie działów, kompetencje i indywidualne braki pracowników.
+
 ## Raport efektywności działów — sandbox
 
 Raport `get_department_efficiency_report` jest odczytowy i wymaga zamkniętego okresu. Pokazuje per dział i pracownik liczbę przydzielonych, przesłanych i zaakceptowanych zadań, poprawki, nieudane próby oraz terminowość. Dodatkowo prezentuje liczbę aktualnie zweryfikowanych kompetencji i udział aktywnych pracowników z co najmniej jedną taką kompetencją.
