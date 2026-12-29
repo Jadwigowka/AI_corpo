@@ -286,3 +286,14 @@ python -m simulator --sandbox-list-production-orders
 ```
 
 W GUI zakładka **Produkcja** pokazuje rekomendacje i pozwala ustawić progi dla produktu wybranego w zakładce **Produkty i usługi** oraz utworzyć sugerowane zlecenie. Utworzone zlecenie pozostaje w statusie `RESERVED`; rozpoczęcie i ukończenie wymagają osobnych operacji operatora. System nie kupuje materiałów, nie uruchamia produkcji samodzielnie i nie wykonuje płatności.
+
+## Wydajność pracy i działów — sandbox
+
+Raport firmy wylicza wskaźniki operacyjne z historii zadań:
+- bieżące przydzielone zadania, zadania zaakceptowane, nieudane i oczekujące na ocenę;
+- liczbę prób zakończonych błędem oraz liczbę próśb o poprawki;
+- zaległe zadania, akceptacje terminowe i spóźnione;
+- średni czas od utworzenia zadania do akceptacji;
+- zestawienia analogicznych wartości na poziomie działów.
+
+Wskaźniki są odczytowe i odtwarzane z dziennika zdarzeń. Nie tworzą ocen pracowniczych, nie zmieniają zatrudnienia, nie przypisują automatycznie zadań i nie wpływają na wynagrodzenia. W GUI znajduje się osobna zakładka **Wydajność**.
