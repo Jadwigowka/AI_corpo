@@ -40,6 +40,8 @@ def main() -> int:
     modes.add_argument("--sandbox-submit-employee-training", nargs=3, metavar=("TRAINING_ID", "EMPLOYEE_ID", "EVIDENCE"), help="Submit completed training evidence for review")
     modes.add_argument("--sandbox-review-employee-training", nargs=2, metavar=("TRAINING_ID", "DECISION"), help="Review employee training: ACCEPTED or REJECTED")
     modes.add_argument("--sandbox-list-performance-reviews", action="store_true", help="List sandbox employee performance reviews")
+    modes.add_argument("--sandbox-list-collaboration-events", action="store_true", help="List documented collaboration events in the sandbox")
+    modes.add_argument("--sandbox-record-collaboration-event", nargs=5, metavar=("WORK_ITEM_ID", "EVENT_TYPE", "ACTOR_ID", "OTHER_EMPLOYEE_ID", "EVIDENCE"), help="Record a documented collaboration event; does not change task assignment")
     modes.add_argument("--sandbox-get-performance-evidence", nargs=4, metavar=("ORG_ID", "EMPLOYEE_ID", "PERIOD_START", "PERIOD_END"), help="Calculate read-only performance evidence for a period")
     modes.add_argument("--sandbox-create-performance-review", nargs=4, metavar=("ORG_ID", "EMPLOYEE_ID", "PERIOD_START", "PERIOD_END"), help="Create a performance review with an evidence snapshot")
     modes.add_argument("--sandbox-submit-performance-review", nargs=4, metavar=("REVIEW_ID", "RATINGS_JSON", "EVIDENCE_JSON", "EVALUATOR_ID"), help="Submit four scored dimensions and evidence notes")
@@ -168,6 +170,8 @@ def main() -> int:
         or args.sandbox_submit_employee_training is not None
         or args.sandbox_review_employee_training is not None
         or args.sandbox_list_performance_reviews
+        or args.sandbox_list_collaboration_events
+        or args.sandbox_record_collaboration_event is not None
         or args.sandbox_get_performance_evidence is not None
         or args.sandbox_create_performance_review is not None
         or args.sandbox_submit_performance_review is not None
@@ -314,6 +318,13 @@ def main() -> int:
                 training_id, decision = args.sandbox_review_employee_training
                 result = company.review_employee_training(
                     training_id, decision, reviewer_id="OWNER", feedback=args.training_feedback,
+                )
+            elif args.sandbox_list_collaboration_events:
+                result = {"collaboration_events": company.list_employee_collaboration_events()}
+            elif args.sandbox_record_collaboration_event is not None:
+                work_item_id, event_type, actor_id, other_employee_id, evidence = args.sandbox_record_collaboration_event
+                result = company.record_employee_collaboration_event(
+                    work_item_id, event_type, actor_id, other_employee_id, evidence,
                 )
             elif args.sandbox_list_performance_reviews:
                 result = {"performance_reviews": company.list_employee_performance_reviews()}
