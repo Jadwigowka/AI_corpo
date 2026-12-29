@@ -5,7 +5,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from simulator.economy import EconomySimulator
+from simulator.economy import EconomyError, EconomySimulator
 from simulator.engine import SimulationEngine, SimulationError
 from simulator.payroll import PayrollSimulator
 
@@ -170,7 +170,7 @@ class PayrollSimulatorTests(unittest.TestCase):
                 "ACME-001", "AGENT-003", 1000, "2026-01",
                 "OWNER-APPROVAL-SALARY-003", self.owner_secret,
             )
-        with self.assertRaisesRegex(Exception, "Owner authorization failed"):
+        with self.assertRaisesRegex(EconomyError, "Owner authorization failed"):
             self.payroll.set_salary(
                 "ACME-001", "AGENT-001", 1000, "2026-01",
                 "OWNER-APPROVAL-SALARY-001", "wrong-owner-secret",
@@ -188,6 +188,45 @@ class PayrollSimulatorTests(unittest.TestCase):
                 "ACME-001", "AGENT-001", 1200, "2026-02",
                 "OWNER-APPROVAL-SALARY-DUPLICATE", self.owner_secret,
             )
+
+    def test_partial_batch_can_be_resumed_without_double_payment(self):
+        self._set_standard_salaries()
+        original_transfer = self.payroll.economy.transfer
+        calls = {"count": 0}
+
+        def fail_second_transfer(*args, **kwargs):
+            calls["count"] += 1
+            if calls["count"] == 2:
+                raise SimulationError("simulated interruption after first salary")
+            return original_transfer(*args, **kwargs)
+
+        self.payroll.economy.transfer = fail_second_transfer
+        with self.assertRaisesRegex(SimulationError, "simulated interruption"):
+            self.payroll.run(
+                "ACME-001", "2026-01", "ACME-PAYROLL", self.owner_secret,
+            )
+
+        partial = self.payroll.preview("ACME-001", "2026-01", "ACME-PAYROLL")
+        self.assertEqual(partial["already_paid_minor"], 1250)
+        self.assertEqual(partial["remaining_payable_minor"], 1750)
+        self.assertFalse(partial["batch_already_completed"])
+
+        self.payroll.economy.transfer = original_transfer
+        resumed = self.payroll.run(
+            "ACME-001", "2026-01", "ACME-PAYROLL", self.owner_secret,
+        )
+        self.assertEqual(resumed["total_paid_minor"], 3000)
+        self.assertTrue(resumed["payments"][0]["idempotent_replay"])
+        self.assertFalse(resumed["payments"][1]["idempotent_replay"])
+        self.assertEqual(self.economy.report()["transaction_count"], 3)
+        self.assertEqual(self.payroll.report()["completed_batch_count"], 1)
+
+        replay = SimulationEngine(
+            self.root, self.root / "sandbox/payroll.sqlite3", sandbox=True,
+        )
+        replay_report = PayrollSimulator(replay).report()
+        self.assertEqual(replay_report["completed_batch_count"], 1)
+        self.assertEqual(replay_report["total_payroll_paid_minor"], 3000)
 
     def test_payroll_is_not_available_on_the_official_world_engine(self):
         official = SimulationEngine(self.root, self.root / "official.sqlite3", sandbox=False)
