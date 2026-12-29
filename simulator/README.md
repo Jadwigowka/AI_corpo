@@ -478,3 +478,17 @@ python -m simulator --sandbox-suggest-work-item-assignees WORK_ITEM_ID
 ```
 
 W GUI zakładka **Zadania firmowe** zawiera przyciski **Profil kompetencji**, **Wymagane kompetencje** i **Podpowiedz pracownika**. Profile są aktualizowane ręcznie; rekomendacja nie zapisuje żadnego zdarzenia i nie zmienia przydziału. Po obejrzeniu rankingu operator może jawnie zatwierdzić przydział. Nie jest uruchamiany runtime agenta, a profil kompetencji nie modyfikuje HR ani danych tożsamości Society.
+
+## Ekonomia SRT — działający zakres sandboxa
+
+Księga gospodarcza działa obecnie w izolowanym sandboxie. `simulator/economy.py` obsługuje otwieranie rachunków aktywów SRT i przelewy między rachunkami. Każdy nowy rachunek ma saldo zero. Nie ma jeszcze zasilania rachunków, emisji SRT, podatków, kredytów ani wypłat wynagrodzeń.
+
+Polecenia:
+
+```bash
+python -m simulator --sandbox-economy-report
+python -m simulator --sandbox-economy-open-account AGENT-001-SRT AGENT AGENT-001 OWNER
+python -m simulator --sandbox-economy-transfer SOURCE-001 DEST-001 2500 OWNER OP-TRANSFER-001 --economy-reference APPROVAL-001
+```
+
+Kwoty są podawane w jednostkach minor (100 jednostek minor = 1 SRT). Przelew może wykonać właściciel rachunku źródłowego albo operator sandboxa. Identyfikator operacji jest idempotentny. Zapis jest pojedynczym zdarzeniem SQLite w łańcuchu hashy. Operacje te nie modyfikują oficjalnej konfiguracji świata ani bazy `world.sqlite3`.
