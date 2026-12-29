@@ -23,6 +23,7 @@ class LogisticsSimulator:
         transfers: dict[str, dict[str, Any]] = {}
         stock: dict[str, dict[str, int]] = {}
         movements: list[dict[str, Any]] = []
+        customer_reservations: dict[str, dict[str, Any]] = {}
         for event in self.engine.state["domain_events"]:
             kind = event["event_type"]
             payload = event["payload"]
@@ -93,7 +94,37 @@ class LogisticsSimulator:
                         "actor_id": payload.get("actor_id", "OWNER"),
                         "note": payload.get("reason", ""),
                     })
-        return {"warehouses": warehouses, "transfers": transfers, "stock": stock, "movements": movements}
+            elif kind == "company.customer_order_accepted":
+                allocations = deepcopy(payload.get("warehouse_allocations", []))
+                if allocations:
+                    customer_reservations[payload["order_id"]] = {
+                        "status": "RESERVED", "allocations": allocations,
+                    }
+            elif kind == "company.customer_order_delivered":
+                reservation = customer_reservations.get(payload["order_id"])
+                if reservation and reservation["status"] == "RESERVED":
+                    for allocation in reservation["allocations"]:
+                        warehouse_id = allocation["warehouse_id"]
+                        product_id = allocation["product_id"]
+                        quantity = allocation["quantity"]
+                        stock.setdefault(warehouse_id, {})[product_id] = (
+                            stock.setdefault(warehouse_id, {}).get(product_id, 0) - quantity
+                        )
+                        movements.append({
+                            "movement_id": event["event_id"], "movement_type": "CUSTOMER_ORDER_DISPATCHED",
+                            "warehouse_id": warehouse_id, "product_id": product_id,
+                            "quantity": -quantity, "at": event["occurred_at"],
+                            "reference_id": payload["order_id"],
+                        })
+                    reservation["status"] = "DELIVERED"
+            elif kind == "company.customer_order_cancelled":
+                reservation = customer_reservations.get(payload["order_id"])
+                if reservation and reservation["status"] == "RESERVED":
+                    reservation["status"] = "CANCELLED"
+        return {
+            "warehouses": warehouses, "transfers": transfers, "stock": stock,
+            "movements": movements, "customer_reservations": customer_reservations,
+        }
 
     def create_warehouse(
         self, organization_id: str, name: str, location: str, *,
@@ -183,9 +214,11 @@ class LogisticsSimulator:
         entries = []
         for product_id, quantity in sorted(state["stock"].get(warehouse_id, {}).items()):
             product = self.companies._get_product(product_id)
+            reserved = self._reserved_customer_quantity(state, warehouse_id, product_id)
             entries.append({
                 "product_id": product_id, "product_name": product["name"],
-                "quantity": quantity,
+                "quantity": quantity, "reserved_quantity": reserved,
+                "available_quantity": quantity - reserved,
             })
         return {"warehouse": deepcopy(warehouse), "items": entries}
 
@@ -198,13 +231,63 @@ class LogisticsSimulator:
                 continue
             for product_id, quantity in quantities.items():
                 product = self.companies._get_product(product_id)
+                reserved = self._reserved_customer_quantity(state, warehouse_id, product_id)
                 rows.append({
                     "warehouse_id": warehouse_id, "warehouse_name": warehouse["name"],
                     "organization_id": warehouse["organization_id"],
                     "product_id": product_id, "product_name": product["name"],
-                    "quantity": quantity,
+                    "quantity": quantity, "reserved_quantity": reserved,
+                    "available_quantity": quantity - reserved,
                 })
         return sorted(rows, key=lambda row: (row["organization_id"], row["warehouse_name"], row["product_name"]))
+
+    @staticmethod
+    def _reserved_customer_quantity(state: dict[str, Any], warehouse_id: str, product_id: str) -> int:
+        return sum(
+            allocation["quantity"]
+            for reservation in state.get("customer_reservations", {}).values()
+            if reservation["status"] == "RESERVED"
+            for allocation in reservation["allocations"]
+            if allocation["warehouse_id"] == warehouse_id and allocation["product_id"] == product_id
+        )
+
+    def allocate_customer_order(self, order: dict[str, Any]) -> list[dict[str, Any]]:
+        """Build a deterministic FIFO location reservation for an accepted customer order."""
+        state = self._state()
+        organization_id = order["organization_id"]
+        product_id = order["product_id"]
+        warehouses = sorted(
+            (
+                warehouse for warehouse in state["warehouses"].values()
+                if warehouse["organization_id"] == organization_id and warehouse["status"] == "ACTIVE"
+            ),
+            key=lambda item: (item["created_at"], item["warehouse_id"]),
+        )
+        if not warehouses:
+            return []
+        remaining = order["quantity"]
+        allocations: list[dict[str, Any]] = []
+        for warehouse in warehouses:
+            on_hand = state["stock"].get(warehouse["warehouse_id"], {}).get(product_id, 0)
+            reserved = self._reserved_customer_quantity(state, warehouse["warehouse_id"], product_id)
+            available = on_hand - reserved
+            if available <= 0:
+                continue
+            amount = min(available, remaining)
+            allocations.append({
+                "warehouse_id": warehouse["warehouse_id"],
+                "product_id": product_id,
+                "quantity": amount,
+            })
+            remaining -= amount
+            if remaining == 0:
+                break
+        if remaining:
+            available_total = order["quantity"] - remaining
+            raise SimulationError(
+                f"Insufficient warehouse stock: {available_total} of {order['quantity']} units available."
+            )
+        return allocations
 
     def create_transfer(
         self, source_warehouse_id: str, destination_warehouse_id: str,
