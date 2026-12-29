@@ -454,6 +454,7 @@ python -m simulator --sandbox-training-program-catalog Python
 python -m simulator --sandbox-skill-training-recommendations
 python -m simulator --sandbox-complete-employee-training-module TRAINING_ID EMPLOYEE_ID MODULE_ID "Opis dowodu wykonania ćwiczenia"
 python -m simulator --sandbox-assess-employee-training TRAINING_ID
+python -m simulator --sandbox-training-review-checklist TRAINING_ID
 ```
 
 ## Rekomendacje przydziału zadań — sandbox
