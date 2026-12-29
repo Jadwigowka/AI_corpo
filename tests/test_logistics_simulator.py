@@ -150,7 +150,7 @@ class LogisticsSimulatorTests(unittest.TestCase):
         self.assertEqual(inventory["quantity"], 2)
         self.assertEqual(inventory["reserved_quantity"], 0)
         self.assertEqual(inventory["available_quantity"], 2)
-        self.assertEqual(self.company._get_product(self.product_id)["stock_quantity"], 2)
+        self.assertEqual(self.company._get_product(self.product_id)["stock_quantity"], 4)
 
         replay = SimulationEngine(self.root, self.root / "sandbox/logistics.sqlite3", sandbox=True)
         replay_logistics = LogisticsSimulator(replay)
@@ -176,6 +176,53 @@ class LogisticsSimulatorTests(unittest.TestCase):
         with self.assertRaisesRegex(SimulationError, "Insufficient warehouse stock"):
             self.company.accept_customer_order(order["order_id"])
         self.assertEqual(self.company._get_customer_order(order["order_id"])["status"], "REQUESTED")
+
+    def test_customer_orders_and_internal_transfers_share_reservation_limits(self):
+        order = self.company.create_customer_order(
+            "ACME-001", self.product_id, 5, "Customer with reserved stock",
+        )
+        self.company.accept_customer_order(order["order_id"])
+        with self.assertRaisesRegex(SimulationError, "Only 3 units"):
+            self.logistics.create_transfer(
+                self.source["warehouse_id"], self.destination["warehouse_id"],
+                self.product_id, 4, reason="Must respect customer reservation.",
+            )
+
+        self.company.cancel_customer_order(order["order_id"], "Customer released reserved stock.")
+        transfer = self.logistics.create_transfer(
+            self.source["warehouse_id"], self.destination["warehouse_id"],
+            self.product_id, 5, reason="Transfer reservation before customer order.",
+        )
+        next_order = self.company.create_customer_order(
+            "ACME-001", self.product_id, 4, "Customer after transfer reservation",
+        )
+        with self.assertRaisesRegex(SimulationError, "Insufficient warehouse stock"):
+            self.company.accept_customer_order(next_order["order_id"])
+        self.assertEqual(self.company._get_customer_order(next_order["order_id"])["status"], "REQUESTED")
+        self.logistics.cancel_transfer(transfer["transfer_id"], "Release transfer reservation.")
+
+    def test_customer_order_acceptance_append_failure_is_atomic(self):
+        order = self.company.create_customer_order(
+            "ACME-001", self.product_id, 4, "Atomicity customer",
+        )
+        count_before = self.engine.store.count()
+        original_append = self.engine.store.append
+
+        def fail_append(*args, **kwargs):
+            raise StoreError("simulated acceptance interruption")
+
+        self.engine.store.append = fail_append
+        try:
+            with self.assertRaises(SimulationError):
+                self.company.accept_customer_order(order["order_id"])
+        finally:
+            self.engine.store.append = original_append
+
+        self.assertEqual(self.engine.store.count(), count_before)
+        self.assertEqual(self.company._get_customer_order(order["order_id"])["status"], "REQUESTED")
+        inventory = self.logistics.warehouse_inventory(self.source["warehouse_id"])["items"][0]
+        self.assertEqual(inventory["reserved_quantity"], 0)
+        self.assertEqual(self.company._get_product(self.product_id)["stock_reserved"], 0)
 
     def test_dispatch_append_failure_does_not_remove_source_stock(self):
         transfer = self.logistics.create_transfer(
