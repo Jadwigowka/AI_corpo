@@ -58,13 +58,13 @@ To techniczny mechanizm sandboxowy. Promulgacja ustawy nie aktywuje podatków of
 
 ### Wydatki publiczne i kontrakty budżetowe w sandboxie
 
-Wydatki wymagają aktywnego rachunku budżetowego typu `GOVERNMENT` i realnego salda SRT. Najpierw środki publiczne muszą trafić na rachunek ministerstwa z istniejącego, sfinansowanego rachunku skarbu lub wpływów podatkowych. Następnie właściciel zatwierdza kontrakt i rezerwuje kwotę:
+Wydatki wymagają aktywnego, promulgowanego aktu kategorii `PUBLIC_FINANCE`, aktywnego rachunku budżetowego typu `GOVERNMENT` i realnego salda SRT. Najpierw ustawa musi przejść głosowanie parlamentu i zostać osobno ogłoszona. Następnie środki publiczne muszą trafić na rachunek ministerstwa z istniejącego, sfinansowanego rachunku skarbu lub wpływów podatkowych. Właściciel zatwierdza kontrakt i rezerwuje kwotę:
 
 ```bash
 python -m simulator --sandbox-economy-open-account MINISTRY-EDUCATION GOVERNMENT MINISTRY-EDUCATION OWNER
 python -m simulator --sandbox-economy-transfer PUBLIC-TREASURY MINISTRY-EDUCATION 100000 OWNER OP-FUND-EDUCATION-001
 python -m simulator --sandbox-economy-open-account SCHOOL-SUPPLIER ORGANIZATION SCHOOL-SUPPLIER-ORG OWNER
-python -m simulator --sandbox-economy-create-public-expenditure PUB-EXP-001 MINISTRY-EDUCATION SCHOOL-SUPPLIER 25000 EDUCATION 'Classroom equipment' 'Deliver and install the approved equipment at the school.' APPROVAL-EDU-001
+python -m simulator --sandbox-economy-create-public-expenditure PUB-EXP-001 MINISTRY-EDUCATION SCHOOL-SUPPLIER 25000 EDUCATION 'Classroom equipment' 'Deliver and install the approved equipment at the school.' LAW-PUBLIC-FINANCE-001 APPROVAL-EDU-001
 python -m simulator --sandbox-economy-report
 ```
 
@@ -83,7 +83,7 @@ Pobranie sekretu właściciela odbywa się interaktywnie. Transakcja `PUBLIC_EXP
 python -m simulator --sandbox-economy-cancel-public-expenditure PUB-EXP-001 'Procurement cancelled before delivery'
 ```
 
-Wspólny rejestr rezerwacji chroni środki obiecane zarówno w kontraktach publicznych, jak i w nagrodach rozwojowych. Transfer, podatek lub inna wypłata nie może wykorzystać już zarezerwowanych pieniędzy.
+Uchylenie aktu `PUBLIC_FINANCE` blokuje tworzenie nowych kontraktów na tej podstawie. Zobowiązania zatwierdzone przed uchyleniem pozostają należne i mogą zostać opłacone po odbiorze rezultatu. Wspólny rejestr rezerwacji chroni środki obiecane zarówno w kontraktach publicznych, jak i w nagrodach rozwojowych. Transfer, podatek lub inna wypłata nie może wykorzystać już zarezerwowanych pieniędzy.
 
 To mechanizm techniczny sandboxa, nie uchwalony budżet państwa. Nie obsadza urzędów, nie wydaje poleceń instytucjom rządowym i nie uruchamia oficjalnych finansów.
 
