@@ -717,5 +717,99 @@ class GovernmentSimulatorTests(unittest.TestCase):
             "REJECTED",
         )
 
+
+    def test_repealed_law_cannot_be_used_to_approve_a_pending_ministry_directive(self):
+        _formed, tokens = self._create_elected_parliament()
+        self._create_active_public_administration_law(tokens)
+        self._activate_government_at_current_time(tokens)
+        directive = self.government.propose_ministry_directive(
+            "GOV-MINISTRY-001",
+            "FINANCE",
+            "DIRECTIVE-REPEALED-LAW",
+            "Quarterly public budget review",
+            "Prepare a quarterly report of approved budgets and explain variances against the enacted legal and budget framework.",
+            "Government treasury",
+            "LAW-MINISTRY-ADMIN",
+            "FINANCE-REQUEST-REPEALED",
+            tokens["C-A2"],
+        )
+        LegislationSimulator(self.engine).repeal_law(
+            "LAW-MINISTRY-ADMIN",
+            "The act is withdrawn before the ministry directive receives approval.",
+            "REPEAL-MINISTRY-DIRECTIVE-001",
+            self.owner_secret,
+        )
+        with self.assertRaisesRegex(GovernmentError, "ACTIVE promulgated legal basis"):
+            self.government.approve_ministry_directive(
+                directive["directive_id"],
+                "OWNER-MINISTRY-APPROVAL-REPEALED",
+                self.owner_secret,
+            )
+        self.assertEqual(
+            self.government.get_ministry_directive(directive["directive_id"])["status"],
+            "PROPOSED",
+        )
+
+    def test_cabinet_dismissal_suspends_unexecuted_ministry_directives(self):
+        _formed, tokens = self._create_elected_parliament()
+        self._create_active_public_administration_law(tokens)
+        self._activate_government_at_current_time(tokens)
+        directive = self.government.propose_ministry_directive(
+            "GOV-MINISTRY-001",
+            "JUSTICE",
+            "DIRECTIVE-SUSPENDED-ON-DISMISSAL",
+            "Court service performance review",
+            "Prepare a documented review of service access, court backlog statistics and compliance with the active public administration act.",
+            "Justice administration",
+            "LAW-MINISTRY-ADMIN",
+            "JUSTICE-REQUEST-SUSPENSION",
+            tokens["C-B1"],
+        )
+        opening = self.engine.simulation_time
+        closing = opening + timedelta(days=1)
+        self.government.open_no_confidence_vote(
+            "GOV-MINISTRY-001",
+            "NO-CONFIDENCE-MINISTRY-001",
+            opening.isoformat(),
+            closing.isoformat(),
+            5000,
+            5001,
+            self.owner_secret,
+        )
+        for member_id, choice in (
+            ("C-A1", "FOR"),
+            ("C-A2", "FOR"),
+            ("C-B1", "FOR"),
+            ("C-B2", "AGAINST"),
+        ):
+            self.government.cast_no_confidence_vote(
+                "GOV-MINISTRY-001",
+                "NO-CONFIDENCE-MINISTRY-001",
+                tokens[member_id],
+                choice,
+            )
+        self.engine.advance_time(days=1)
+        self.government.close_no_confidence_vote(
+            "GOV-MINISTRY-001",
+            "NO-CONFIDENCE-MINISTRY-001",
+            self.owner_secret,
+        )
+        self.government.certify_no_confidence_vote(
+            "GOV-MINISTRY-001",
+            "NO-CONFIDENCE-MINISTRY-001",
+            self.owner_secret,
+        )
+        self.assertEqual(
+            self.government.get_ministry_directive(directive["directive_id"])["status"],
+            "SUSPENDED_GOVERNMENT_DISMISSED",
+        )
+        replayed = SimulationEngine(self.root, self.database, sandbox=True)
+        replay_government = GovernmentSimulator(replayed)
+        self.assertEqual(
+            replay_government.get_ministry_directive(directive["directive_id"])["status"],
+            "SUSPENDED_GOVERNMENT_DISMISSED",
+        )
+        self.assertTrue(replayed.audit()["ok"])
+
 if __name__ == "__main__":
     unittest.main()
