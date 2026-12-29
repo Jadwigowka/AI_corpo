@@ -609,12 +609,12 @@ W sandboxie można otworzyć rachunek ministerstwa, zasilić go z istniejących 
 python -m simulator --sandbox-economy-open-account MINISTRY-EDUCATION GOVERNMENT MINISTRY-EDUCATION OWNER
 python -m simulator --sandbox-economy-transfer PUBLIC-TREASURY MINISTRY-EDUCATION 100000 OWNER OP-FUND-EDUCATION-001
 python -m simulator --sandbox-economy-open-account SCHOOL-SUPPLIER ORGANIZATION SCHOOL-SUPPLIER-ORG OWNER
-python -m simulator --sandbox-economy-create-public-expenditure PUB-EXP-001 MINISTRY-EDUCATION SCHOOL-SUPPLIER 25000 EDUCATION 'Classroom equipment' 'Deliver and install the approved equipment at the school.' APPROVAL-EDU-001
+python -m simulator --sandbox-economy-create-public-expenditure PUB-EXP-001 MINISTRY-EDUCATION SCHOOL-SUPPLIER 25000 EDUCATION 'Classroom equipment' 'Deliver and install the approved equipment at the school.' LAW-PUBLIC-FINANCE-001 APPROVAL-EDU-001
 python -m simulator --sandbox-economy-report
 python -m simulator --sandbox-economy-pay-public-expenditure PUB-EXP-001 ACCEPTANCE-EDU-RECEIPT-001
 ```
 
-Kontrakt rezerwuje środki, ale ich nie wypłaca. Wypłata wymaga lokalnego sekretu właściciela i referencji odbioru. Anulowanie przed wypłatą zwalnia rezerwację przez `--sandbox-economy-cancel-public-expenditure CONTRACT_ID REASON`. Wydatki używają transakcji `PUBLIC_EXPENDITURE`; beneficjentem może być aktywna organizacja lub agent, a źródłem wyłącznie aktywny rachunek SRT `GOVERNMENT`.
+Nowy kontrakt wymaga aktywnego aktu `PUBLIC_FINANCE`; po uchyleniu podstawy prawnej kolejne kontrakty są blokowane, ale zatwierdzone wcześniej zobowiązania pozostają należne. Kontrakt rezerwuje środki, ale ich nie wypłaca. Wypłata wymaga lokalnego sekretu właściciela i referencji odbioru. Anulowanie przed wypłatą zwalnia rezerwację przez `--sandbox-economy-cancel-public-expenditure CONTRACT_ID REASON`. Wydatki używają transakcji `PUBLIC_EXPENDITURE`; beneficjentem może być aktywna organizacja lub agent, a źródłem wyłącznie aktywny rachunek SRT `GOVERNMENT`.
 
 Wszystkie operacje pozostają wyłącznie w `sandbox.sqlite3`; nie tworzą urzędników, nie uruchamiają administracji i nie zmieniają oficjalnego budżetu ani świata.
 
