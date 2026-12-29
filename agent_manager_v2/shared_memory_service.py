@@ -22,7 +22,11 @@ class SharedMemoryService:
         "ECONOMY", "RELATIONSHIP", "OTHER",
     }
     CREDIBILITIES = {"CONFIRMED", "REPORTED", "DISPUTED", "RETRACTED"}
-    _SECRET_MARKERS = (\n        "api_key=", "api_key:", "bearer ", "password=", "password:",\n        "token=", "token:", "secret=", "client_secret=",\n        "authorization:", "-----begin private key",\n    )
+    _SECRET_MARKERS = (
+        "api_key=", "api_key:", "bearer ", "password=", "password:",
+        "token=", "token:", "secret=", "client_secret=",
+        "authorization:", "-----begin private key",
+    )
     _ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{1,63}$")
 
     def __init__(self, root: Path):
