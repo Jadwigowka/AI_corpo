@@ -375,6 +375,16 @@ class TransportSimulatorTests(unittest.TestCase):
                 return_shipment["shipment_id"], self.carrier["carrier_id"],
                 self.vehicle["vehicle_id"], wrong_return_route["route_id"],
             )
+        cancelled_return_freight = self.transport.create_intercompany_return_freight_shipment(
+            return_shipment["shipment_id"], self.carrier["carrier_id"],
+            self.vehicle["vehicle_id"], return_route["route_id"],
+        )
+        self.transport.cancel_shipment(
+            cancelled_return_freight["shipment_id"], "Reverse carrier was changed.",
+        )
+        self.assertNotIn(
+            "transport_shipment_id", trade._get_return_shipment(return_shipment["shipment_id"]),
+        )
         return_freight = self.transport.create_intercompany_return_freight_shipment(
             return_shipment["shipment_id"], self.carrier["carrier_id"],
             self.vehicle["vehicle_id"], return_route["route_id"],
