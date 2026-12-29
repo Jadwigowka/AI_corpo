@@ -293,11 +293,14 @@ Raport współpracy agreguje ręcznie udokumentowane zdarzenia w zamkniętym okr
 
 Raport obejmuje aktywnych pracowników i jest wyłącznie odczytowy. Nie mierzy jakości współpracy, nie tworzy ocen, nie zmienia HR, przydziałów ani runtime. Okres musi być zamknięty względem zegara symulacji.
 
+Porównanie dwóch okresów zwraca różnice liczników dla całej organizacji, działów i pracowników. Nowy pracownik lub dział występuje w porównaniu z zerową wartością okresu bazowego; znikający z zestawienia analogicznie ma wartość zero w drugim okresie. Wzrost liczby zdarzeń nie jest automatycznie interpretowany jako poprawa jakości.
+
 CLI:
 
 ```bash
 python -m simulator --sandbox-collaboration-report ALL 2026-01-01 2026-01-31
 python -m simulator --sandbox-collaboration-report ACME-001 2026-01-01 2026-01-31
+python -m simulator --sandbox-compare-collaboration-periods ACME-001 2026-01-01 2026-01-31 2026-02-01 2026-02-28
 ```
 ## Oceny okresowe pracowników — sandbox
 
