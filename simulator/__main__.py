@@ -10,6 +10,7 @@ from .companies import CompanySimulator
 from .engine import SimulationEngine, SimulationError
 from .intercompany import IntercompanySimulator
 from .logistics import LogisticsSimulator
+from .transport import TransportSimulator
 from .store import IntegrityError, utc_iso
 
 
@@ -88,6 +89,21 @@ def main() -> int:
     modes.add_argument("--sandbox-dispatch-warehouse-transfer", metavar="TRANSFER_ID", help="Dispatch a prepared warehouse transfer")
     modes.add_argument("--sandbox-receive-warehouse-transfer", metavar="TRANSFER_ID", help="Receive an in-transit warehouse transfer")
     modes.add_argument("--sandbox-cancel-warehouse-transfer", metavar="TRANSFER_ID", help="Cancel a transfer before dispatch")
+    modes.add_argument("--sandbox-list-transport-carriers", action="store_true", help="List sandbox transport carriers")
+    modes.add_argument("--sandbox-create-transport-carrier", nargs=2, metavar=("ORG_ID", "NAME"), help="Register a sandbox transport carrier")
+    modes.add_argument("--sandbox-list-transport-vehicles", action="store_true", help="List sandbox transport vehicles")
+    modes.add_argument("--sandbox-create-transport-vehicle", nargs=4, metavar=("CARRIER_ID", "NAME", "TYPE", "CAPACITY"), help="Register a carrier vehicle")
+    modes.add_argument("--sandbox-list-transport-routes", action="store_true", help="List sandbox transport routes")
+    modes.add_argument("--sandbox-create-transport-route", nargs=5, metavar=("CARRIER_ID", "ORIGIN", "DESTINATION", "DISTANCE_KM", "HOURS"), help="Create a carrier route")
+    modes.add_argument("--sandbox-list-freight-shipments", action="store_true", help="List freight shipments")
+    modes.add_argument("--sandbox-create-freight-shipment", nargs=5, metavar=("CARRIER_ID", "VEHICLE_ID", "ROUTE_ID", "CARGO", "QUANTITY"), help="Prepare a freight shipment")
+    modes.add_argument("--sandbox-dispatch-freight-shipment", metavar="SHIPMENT_ID", help="Dispatch a prepared freight shipment")
+    modes.add_argument("--sandbox-delay-freight-shipment", nargs=2, metavar=("SHIPMENT_ID", "HOURS"), help="Record a freight delay")
+    modes.add_argument("--sandbox-report-freight-incident", nargs=3, metavar=("SHIPMENT_ID", "DAMAGED", "LOST"), help="Report damaged or lost cargo; use --description for the incident note")
+    modes.add_argument("--sandbox-arrive-freight-shipment", metavar="SHIPMENT_ID", help="Confirm arrival after ETA")
+    modes.add_argument("--sandbox-list-transport-claims", action="store_true", help="List transport claims")
+    modes.add_argument("--sandbox-create-transport-claim", nargs=2, metavar=("SHIPMENT_ID", "DESCRIPTION"), help="Open a claim for a damaged or lost shipment")
+    modes.add_argument("--sandbox-decide-transport-claim", nargs=2, metavar=("CLAIM_ID", "DECISION"), help="Decide a claim: ACCEPTED or REJECTED")
     parser.add_argument("--sandbox", action="store_true", help="Use isolated sandbox database")
     parser.add_argument("--department", default="General", help="Department for a new work item")
     parser.add_argument("--project-id", default=None, help="Optional project link for a new work item")
@@ -171,6 +187,21 @@ def main() -> int:
         or args.sandbox_dispatch_warehouse_transfer is not None
         or args.sandbox_receive_warehouse_transfer is not None
         or args.sandbox_cancel_warehouse_transfer is not None
+        or args.sandbox_list_transport_carriers
+        or args.sandbox_create_transport_carrier is not None
+        or args.sandbox_list_transport_vehicles
+        or args.sandbox_create_transport_vehicle is not None
+        or args.sandbox_list_transport_routes
+        or args.sandbox_create_transport_route is not None
+        or args.sandbox_list_freight_shipments
+        or args.sandbox_create_freight_shipment is not None
+        or args.sandbox_dispatch_freight_shipment is not None
+        or args.sandbox_delay_freight_shipment is not None
+        or args.sandbox_report_freight_incident is not None
+        or args.sandbox_arrive_freight_shipment is not None
+        or args.sandbox_list_transport_claims
+        or args.sandbox_create_transport_claim is not None
+        or args.sandbox_decide_transport_claim is not None
         or args.sandbox_step_hours is not None
         or args.sandbox_step_days is not None
     )
@@ -196,6 +227,7 @@ def main() -> int:
             company = CompanySimulator(engine)
             trade = IntercompanySimulator(engine)
             logistics = LogisticsSimulator(engine)
+            transport = TransportSimulator(engine)
             if args.sandbox_company_report:
                 result = company.report()
             elif args.sandbox_run_days is not None:
@@ -361,6 +393,57 @@ def main() -> int:
                 result = logistics.receive_transfer(args.sandbox_receive_warehouse_transfer, note=args.result)
             elif args.sandbox_cancel_warehouse_transfer is not None:
                 result = logistics.cancel_transfer(args.sandbox_cancel_warehouse_transfer, args.reason)
+            elif args.sandbox_list_transport_carriers:
+                result = {"carriers": transport.list_carriers()}
+            elif args.sandbox_create_transport_carrier is not None:
+                organization_id, name = args.sandbox_create_transport_carrier
+                result = transport.create_carrier(organization_id, name)
+            elif args.sandbox_list_transport_vehicles:
+                result = {"vehicles": transport.list_vehicles()}
+            elif args.sandbox_create_transport_vehicle is not None:
+                carrier_id, name, vehicle_type, capacity_text = args.sandbox_create_transport_vehicle
+                result = transport.create_vehicle(carrier_id, name, vehicle_type, int(capacity_text))
+            elif args.sandbox_list_transport_routes:
+                result = {"routes": transport.list_routes()}
+            elif args.sandbox_create_transport_route is not None:
+                carrier_id, origin, destination, distance_text, hours_text = args.sandbox_create_transport_route
+                result = transport.create_route(
+                    carrier_id, origin, destination, float(distance_text), float(hours_text),
+                )
+            elif args.sandbox_list_freight_shipments:
+                result = {"freight_shipments": transport.list_shipments()}
+            elif args.sandbox_create_freight_shipment is not None:
+                carrier_id, vehicle_id, route_id, cargo, quantity_text = args.sandbox_create_freight_shipment
+                result = transport.create_shipment(
+                    carrier_id, vehicle_id, route_id, cargo, int(quantity_text),
+                )
+            elif args.sandbox_dispatch_freight_shipment is not None:
+                result = transport.dispatch_shipment(args.sandbox_dispatch_freight_shipment, note=args.result)
+            elif args.sandbox_delay_freight_shipment is not None:
+                shipment_id, hours_text = args.sandbox_delay_freight_shipment
+                result = transport.delay_shipment(
+                    shipment_id, float(hours_text), note=args.reason,
+                )
+            elif args.sandbox_report_freight_incident is not None:
+                shipment_id, damaged_text, lost_text = args.sandbox_report_freight_incident
+                result = transport.report_incident(
+                    shipment_id, damaged_quantity=int(damaged_text),
+                    lost_quantity=int(lost_text), note=args.description,
+                )
+            elif args.sandbox_arrive_freight_shipment is not None:
+                result = transport.arrive_shipment(args.sandbox_arrive_freight_shipment, note=args.result)
+            elif args.sandbox_list_transport_claims:
+                result = {"transport_claims": transport.list_claims()}
+            elif args.sandbox_create_transport_claim is not None:
+                shipment_id, description = args.sandbox_create_transport_claim
+                result = transport.create_claim(shipment_id, description)
+            elif args.sandbox_decide_transport_claim is not None:
+                claim_id, decision = args.sandbox_decide_transport_claim
+                if decision not in {"ACCEPTED", "REJECTED"}:
+                    raise SimulationError("Claim decision must be ACCEPTED or REJECTED.")
+                result = transport.decide_claim(
+                    claim_id, decision == "ACCEPTED", args.reason,
+                )
             elif args.sandbox_list_incoming_inventory:
                 result = {"incoming_inventory": trade.incoming_inventory()}
             elif args.sandbox_list_resources:
