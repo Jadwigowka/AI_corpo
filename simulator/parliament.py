@@ -165,6 +165,7 @@ class ParliamentSimulator:
                 token_hash = payload.get("member_token_hash")
                 if member_id not in parliament["members"]:
                     raise ParliamentError("Only an elected member can receive a parliament token.")
+                self._require_active_term(parliament, event["occurred_at"])
                 if member_id in parliament["member_token_hashes"].values():
                     raise ParliamentError("This member already has a parliament token.")
                 if not isinstance(token_hash, str) or not re.fullmatch(r"[0-9a-f]{64}", token_hash):
@@ -268,6 +269,10 @@ class ParliamentSimulator:
                     raise ParliamentError("Only an OPEN bill vote can be closed.")
                 if event["occurred_at"] < bill["vote"]["closes_at"]:
                     raise ParliamentError("Bill vote cannot close before its configured closing time.")
+                self._require_active_term(
+                    state["parliaments"][bill["parliament_id"]],
+                    event["occurred_at"],
+                )
                 bill["vote"]["status"] = "CLOSED"
                 bill["status"] = "VOTE_CLOSED"
 
@@ -286,6 +291,10 @@ class ParliamentSimulator:
                 )
                 if _canonical(result) != _canonical(expected):
                     raise ParliamentError("Certified bill vote does not match the recorded member ballots.")
+                self._require_active_term(
+                    state["parliaments"][bill["parliament_id"]],
+                    event["occurred_at"],
+                )
                 bill["vote"]["result"] = expected
                 bill["vote"]["status"] = "CERTIFIED"
                 bill["status"] = expected["bill_status"]
