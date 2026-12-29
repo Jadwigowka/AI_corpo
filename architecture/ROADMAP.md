@@ -56,6 +56,7 @@ Nie rozpoczynać równolegle wielu etapów. Najpierw zakończyć i zweryfikować
 - [x] Niezmienny dziennik zdarzeń SQLite z łańcuchem SHA-256 i snapshotami.
 - [x] Izolowany sandbox importujący kopię rejestrów Society, HR i stanowisk.
 - [x] Raporty zatrudnienia, struktur działów i wakatów dla firm.\n- [x] Raporty operacyjne pracowników i działów: przydziały, akceptacje, błędy, poprawki, terminowość i średni czas realizacji zadań.\n- [x] Rekomendacje przydziału zadań na podstawie zgodności działu, obciążenia i zaległości; wyłącznie zweryfikowani pracownicy, bez automatycznego przydziału.\n- [x] Profile kompetencji pracowników i wymagane kompetencje zadań; ranking uwzględnia wyłącznie zweryfikowane umiejętności, ich poziom i dopasowanie.
+- [ ] Szkolenia pracowników: odtwarzalny cykl planowania, zgłoszenia i niezależnej akceptacji; aktualizacja zweryfikowanego poziomu kompetencji dopiero po akceptacji.
 - [x] Cykl dnia firmy i kolejka zadań z walidacją statusów pracowników.
 - [x] Panel Symulator firm z widokami firm, zatrudnienia, zadań, projektów, zasobów i produktów.
 - [x] Projekty, kamienie milowe i zadania powiązane z etapami.
