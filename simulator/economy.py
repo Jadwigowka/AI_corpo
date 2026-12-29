@@ -7,6 +7,7 @@ import io
 import json
 import os
 import re
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from agent_manager_v2.economy_ledger import (
@@ -86,6 +87,28 @@ def _require_identifier(value: str, label: str) -> str:
 
 def _format_srt(amount_minor: int) -> str:
     return f"{amount_minor // 100}.{amount_minor % 100:02d}"
+
+
+def _next_transaction_timestamp(
+    simulation_time: datetime,
+    transactions: list[dict[str, str]],
+) -> str:
+    target = simulation_time.astimezone(timezone.utc)
+    latest = None
+    for transaction in transactions:
+        raw = transaction.get("timestamp", "")
+        try:
+            timestamp = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+        except (TypeError, ValueError):
+            continue
+        if timestamp.tzinfo is None or timestamp.utcoffset() is None:
+            continue
+        timestamp = timestamp.astimezone(timezone.utc)
+        if latest is None or timestamp > latest:
+            latest = timestamp
+    if latest is not None and target <= latest:
+        target = latest + timedelta(microseconds=1)
+    return utc_iso(target)
 
 
 class EconomySimulator:
@@ -796,7 +819,7 @@ class EconomySimulator:
         transaction_number = len(transactions) + 1
         transaction_id = f"TXN-{transaction_number:08d}"
         entry_number = len(entries) + 1
-        timestamp = utc_iso(self.engine.simulation_time)
+        timestamp = _next_transaction_timestamp(self.engine.simulation_time, transactions)
         transaction = {
             "transaction_id": transaction_id,
             "operation_id": operation_id,
@@ -1024,7 +1047,7 @@ class EconomySimulator:
             raise EconomyError("Initialize the canonical central-bank circulation account first.")
 
         amount_minor = request["amount_minor"]
-        timestamp = utc_iso(self.engine.simulation_time)
+        timestamp = _next_transaction_timestamp(self.engine.simulation_time, transactions)
         transaction_id = f"TXN-{len(transactions) + 1:08d}"
         entry_number = len(entries) + 1
         transaction = {
@@ -1278,7 +1301,7 @@ class EconomySimulator:
             raise EconomyError("Development reward budget account is no longer active.")
 
         amount_minor = contract["amount_minor"]
-        timestamp = utc_iso(self.engine.simulation_time)
+        timestamp = _next_transaction_timestamp(self.engine.simulation_time, transactions)
         transaction_id = f"TXN-{len(transactions) + 1:08d}"
         entry_number = len(entries) + 1
         transaction = {
