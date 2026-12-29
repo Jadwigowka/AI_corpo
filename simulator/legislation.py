@@ -263,16 +263,22 @@ class LegislationSimulator:
             "event_id": event.event_id,
         }
 
-    def get_law(self, law_id: str) -> dict[str, Any]:
+    def get_law(
+        self,
+        law_id: str,
+        *,
+        at: str | None = None,
+    ) -> dict[str, Any]:
         law_id = _identifier(law_id, "law_id")
         law = self._load_state()["laws"].get(law_id)
         if law is None:
             raise LegislationError(f"Unknown legal act: {law_id}")
-        result = dict(law)
-        result["status"] = self._status(
-            law,
-            utc_iso(self.engine.simulation_time),
+        at_time = utc_iso(parse_datetime(at)) if at is not None else utc_iso(
+            self.engine.simulation_time
         )
+        result = dict(law)
+        result["status"] = self._status(law, at_time)
+        result["status_at"] = at_time
         return result
 
     def report(self) -> dict[str, Any]:
