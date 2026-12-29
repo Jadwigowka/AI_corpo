@@ -1428,5 +1428,225 @@ class CompanySimulatorTests(unittest.TestCase):
             )
 
 
+
+    def _create_review_task(self, title, *, due_at=None):
+        item = self.company.create_work_item(
+            "ACME-001", title,
+            "Complete a measurable task and provide evidence for the periodic review.",
+            "Technical", due_at=due_at,
+        )
+        self.company.assign_work_item(item["work_item_id"], "AGENT-001")
+        self.company.start_work_item(item["work_item_id"], actor_id="AGENT-001")
+        return item
+
+    def test_performance_review_evidence_measures_tasks_training_and_verified_skill_growth(self):
+        self.company.set_employee_skill_profile("ACME-001", "AGENT-001", [{
+            "name": "Python", "level": 3, "verified": True,
+            "evidence": "Reviewed source changes and the regression test suite.",
+        }])
+
+        accepted = self._create_review_task(
+            "Accepted in period", due_at="2026-01-01T10:00:00Z",
+        )
+        self.company.submit_work_item(
+            accepted["work_item_id"], "AGENT-001",
+            "Completed the task and added focused regression coverage.",
+        )
+        self.company.review_work_item(accepted["work_item_id"], "ACCEPTED", reviewer_id="OWNER")
+
+        rework = self._create_review_task("Returned for revision")
+        self.company.submit_work_item(
+            rework["work_item_id"], "AGENT-001",
+            "Submitted an initial implementation for reviewer feedback.",
+        )
+        self.company.review_work_item(
+            rework["work_item_id"], "CHANGES_REQUESTED",
+            "Please include a reproducible test case.",
+            reviewer_id="OWNER",
+        )
+
+        failed = self._create_review_task("Failed in period")
+        self.company.fail_work_item(
+            failed["work_item_id"], "AGENT-001", "The controlled test run failed.",
+        )
+
+        training = self.company.create_employee_training(
+            "ACME-001", "AGENT-001", "SQL", 1, "SQL fundamentals",
+        )
+        self.company.start_employee_training(training["training_id"])
+        self.company.submit_employee_training(
+            training["training_id"], "AGENT-001",
+            "Completed SQL exercises and documented query results.",
+        )
+        self.company.review_employee_training(
+            training["training_id"], "ACCEPTED", reviewer_id="OWNER",
+        )
+
+        evidence = self.company.get_employee_performance_evidence(
+            "ACME-001", "AGENT-001", "2026-01-01", "2026-01-01",
+        )
+        self.assertEqual(evidence["tasks_assigned_in_period"], 3)
+        self.assertEqual(evidence["tasks_submitted_in_period"], 2)
+        self.assertEqual(evidence["tasks_accepted_in_period"], 1)
+        self.assertEqual(evidence["rework_requests_in_period"], 1)
+        self.assertEqual(evidence["failed_attempts_in_period"], 1)
+        self.assertEqual(evidence["accepted_on_time"], 1)
+        self.assertEqual(evidence["accepted_late"], 0)
+        self.assertEqual(evidence["on_time_rate_pct"], 100.0)
+        self.assertEqual(evidence["acceptance_rate_pct"], 50.0)
+        self.assertEqual(evidence["accepted_trainings_in_period"], 1)
+        self.assertEqual(evidence["training_skill_level_gain"], 1)
+        improved = {item["name"]: item for item in evidence["verified_skills_improved"]}
+        self.assertEqual(improved["Python"]["level_gain"], 3)
+        self.assertEqual(improved["SQL"]["level_gain"], 1)
+        self.assertFalse(evidence["collaboration_data_available"])
+        self.assertIn("does not currently record peer collaboration", evidence["collaboration_data_note"])
+
+    def test_performance_review_submission_finalization_and_replay_do_not_change_hr(self):
+        task = self._create_review_task(
+            "Review lifecycle task", due_at="2026-01-01T10:00:00Z",
+        )
+        self.company.submit_work_item(
+            task["work_item_id"], "AGENT-001",
+            "Completed the work and attached test evidence for review.",
+        )
+        self.company.review_work_item(task["work_item_id"], "ACCEPTED", reviewer_id="OWNER")
+
+        before_employment = dict(
+            self.engine.state["entities"]["employment-ACME-001-AGENT-001"]["attributes"],
+        )
+        before_person = dict(
+            self.engine.state["entities"]["agent-AGENT-001"]["attributes"],
+        )
+        review = self.company.create_employee_performance_review(
+            "ACME-001", "AGENT-001", "2026-01-01", "2026-01-01",
+        )
+        self.assertEqual(review["status"], "DRAFT")
+        with self.assertRaisesRegex(SimulationError, "already exists"):
+            self.company.create_employee_performance_review(
+                "ACME-001", "AGENT-001", "2026-01-01", "2026-01-01",
+            )
+
+        ratings = {
+            "quality": 4,
+            "timeliness": 5,
+            "collaboration": 3,
+            "competency_development": 4,
+        }
+        evidence = {
+            "quality": "Accepted deliverable met the documented task requirements.",
+            "timeliness": "The accepted task met its recorded deadline.",
+            "collaboration": "Reviewer observed clear handoffs and useful status updates.",
+            "competency_development": "The employee completed a verified training activity.",
+        }
+        with self.assertRaisesRegex(SimulationError, "cannot evaluate their own"):
+            self.company.submit_employee_performance_review(
+                review["review_id"], ratings, evidence, evaluator_id="AGENT-001",
+            )
+        with self.assertRaisesRegex(SimulationError, "exactly quality"):
+            self.company.submit_employee_performance_review(
+                review["review_id"], {"quality": 5}, evidence, evaluator_id="HR",
+            )
+        with self.assertRaisesRegex(SimulationError, "integer from 1 to 5"):
+            self.company.submit_employee_performance_review(
+                review["review_id"],
+                {**ratings, "quality": True}, evidence, evaluator_id="HR",
+            )
+        with self.assertRaisesRegex(SimulationError, "8–1500 characters"):
+            self.company.submit_employee_performance_review(
+                review["review_id"], ratings,
+                {**evidence, "collaboration": "short"},
+                evaluator_id="HR",
+            )
+
+        submitted = self.company.submit_employee_performance_review(
+            review["review_id"], ratings, evidence, evaluator_id="HR",
+        )
+        self.assertEqual(submitted["status"], "SUBMITTED_FOR_REVIEW")
+        self.assertEqual(submitted["overall_score"], 4.0)
+        with self.assertRaisesRegex(SimulationError, "Only OWNER"):
+            self.company.finalize_employee_performance_review(
+                review["review_id"], "ACCEPTED", reviewer_id="AGENT-002",
+            )
+        with self.assertRaisesRegex(SimulationError, "evaluator cannot finalize"):
+            self.company.finalize_employee_performance_review(
+                review["review_id"], "ACCEPTED", reviewer_id="HR",
+            )
+
+        finalized = self.company.finalize_employee_performance_review(
+            review["review_id"], "ACCEPTED",
+            reviewer_id="OWNER", feedback="Periodic assessment reviewed and accepted.",
+        )
+        self.assertEqual(finalized["status"], "ACCEPTED")
+        self.assertEqual(
+            self.engine.state["entities"]["employment-ACME-001-AGENT-001"]["attributes"],
+            before_employment,
+        )
+        self.assertEqual(
+            self.engine.state["entities"]["agent-AGENT-001"]["attributes"],
+            before_person,
+        )
+
+        replay = SimulationEngine(
+            self.root, self.root / "sandbox/company.sqlite3", sandbox=True,
+        )
+        replay_company = CompanySimulator(replay)
+        replayed = replay_company.list_employee_performance_reviews()[0]
+        self.assertEqual(replayed["status"], "ACCEPTED")
+        self.assertEqual(replayed["ratings"], ratings)
+        self.assertEqual(replayed["overall_score"], 4.0)
+        self.assertEqual(
+            replayed["metrics_snapshot"]["tasks_accepted_in_period"], 1,
+        )
+        self.assertEqual(
+            replay.state["entities"]["employment-ACME-001-AGENT-001"]["attributes"],
+            before_employment,
+        )
+
+    def test_performance_review_validates_periods_and_allows_replacement_after_rejection(self):
+        with self.assertRaisesRegex(SimulationError, "YYYY-MM-DD"):
+            self.company.create_employee_performance_review(
+                "ACME-001", "AGENT-001", "2026/01/01", "2026-01-01",
+            )
+        with self.assertRaisesRegex(SimulationError, "cannot precede"):
+            self.company.create_employee_performance_review(
+                "ACME-001", "AGENT-001", "2026-01-02", "2026-01-01",
+            )
+        with self.assertRaisesRegex(SimulationError, "future"):
+            self.company.create_employee_performance_review(
+                "ACME-001", "AGENT-001", "2026-01-01", "2026-01-02",
+            )
+
+        review = self.company.create_employee_performance_review(
+            "ACME-001", "AGENT-001", "2026-01-01", "2026-01-01",
+        )
+        ratings = {
+            "quality": 3, "timeliness": 3,
+            "collaboration": 3, "competency_development": 3,
+        }
+        evidence = {
+            dimension: "Evidence reviewed and recorded for this assessment."
+            for dimension in self.company.PERFORMANCE_REVIEW_DIMENSIONS
+        }
+        self.company.submit_employee_performance_review(
+            review["review_id"], ratings, evidence, evaluator_id="HR",
+        )
+        rejected = self.company.finalize_employee_performance_review(
+            review["review_id"], "REJECTED", reviewer_id="OWNER",
+            feedback="Please revise the supporting assessment.",
+        )
+        self.assertEqual(rejected["status"], "REJECTED")
+
+        replacement = self.company.create_employee_performance_review(
+            "ACME-001", "AGENT-001", "2026-01-01", "2026-01-01",
+        )
+        self.assertNotEqual(replacement["review_id"], review["review_id"])
+        with self.assertRaisesRegex(SimulationError, "Only draft"):
+            self.company.submit_employee_performance_review(
+                review["review_id"], ratings, evidence, evaluator_id="HR",
+            )
+
+
+
 if __name__ == "__main__":
     unittest.main()
