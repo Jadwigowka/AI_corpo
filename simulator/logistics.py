@@ -114,6 +114,37 @@ class LogisticsSimulator:
                     customer_reservations[payload["order_id"]] = {
                         "status": "RESERVED", "allocations": allocations,
                     }
+            elif kind == "company.intercompany.shipment_dispatched":
+                reservation = customer_reservations.get(payload.get("supplier_order_id"))
+                if reservation and reservation["status"] == "RESERVED":
+                    for allocation in reservation["allocations"]:
+                        warehouse_id = allocation["warehouse_id"]
+                        product_id = allocation["product_id"]
+                        quantity = allocation["quantity"]
+                        stock.setdefault(warehouse_id, {})[product_id] = (
+                            stock.setdefault(warehouse_id, {}).get(product_id, 0) - quantity
+                        )
+                        movements.append({
+                            "movement_id": event["event_id"], "movement_type": "INTERCOMPANY_DISPATCHED",
+                            "warehouse_id": warehouse_id, "product_id": product_id,
+                            "quantity": -quantity, "at": event["occurred_at"],
+                            "reference_id": payload.get("shipment_id", ""),
+                        })
+                    reservation["status"] = "DISPATCHED"
+            elif kind == "company.intercompany.shipment_delivered":
+                warehouse_id = payload.get("destination_warehouse_id")
+                product_id = payload.get("product_id")
+                quantity = payload.get("quantity", 0)
+                if warehouse_id and product_id and quantity > 0:
+                    stock.setdefault(warehouse_id, {})[product_id] = (
+                        stock.setdefault(warehouse_id, {}).get(product_id, 0) + quantity
+                    )
+                    movements.append({
+                        "movement_id": event["event_id"], "movement_type": "INTERCOMPANY_RECEIVED",
+                        "warehouse_id": warehouse_id, "product_id": product_id,
+                        "quantity": quantity, "at": event["occurred_at"],
+                        "reference_id": payload.get("trade_order_id", ""),
+                    })
             elif kind == "company.customer_order_delivered":
                 reservation = customer_reservations.get(payload["order_id"])
                 if reservation and reservation["status"] == "RESERVED":
