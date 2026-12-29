@@ -44,6 +44,7 @@ TRANSACTION_TYPES = {
     "LOAN_REPAYMENT",
     "DEVELOPMENT_REWARD",
     "OWNER_APPROVED_ISSUANCE",
+    "PUBLIC_EXPENDITURE",
     "REVERSAL",
 }
 _ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{2,127}$")
@@ -328,6 +329,33 @@ def validate_economy_ledger(files: Mapping[str, str]) -> LedgerReport:
                 )
     for transaction_id, transaction in transactions.items():
         lines = grouped.get(transaction_id, [])
+        if transaction.transaction_type == "PUBLIC_EXPENDITURE":
+            if transaction.actor_id != "OWNER" or len(lines) != 2:
+                raise LedgerValidationError(
+                    f"{transaction_id}: public expenditure requires exactly two journal entries and actor OWNER."
+                )
+            debit_lines = [entry for entry in lines if entry.side == "DEBIT"]
+            credit_lines = [entry for entry in lines if entry.side == "CREDIT"]
+            if len(debit_lines) != 1 or len(credit_lines) != 1:
+                raise LedgerValidationError(
+                    f"{transaction_id}: public expenditure must debit one supplier/agent account and credit one government budget account."
+                )
+            recipient = accounts[debit_lines[0].account_id]
+            budget = accounts[credit_lines[0].account_id]
+            if (
+                recipient.owner_type not in {"AGENT", "ORGANIZATION"}
+                or recipient.account_type != "ASSET"
+                or budget.owner_type != "GOVERNMENT"
+                or budget.account_type != "ASSET"
+            ):
+                raise LedgerValidationError(
+                    f"{transaction_id}: public expenditure must pay an AGENT or ORGANIZATION ASSET account from a GOVERNMENT ASSET budget account."
+                )
+            if debit_lines[0].amount_minor != credit_lines[0].amount_minor:
+                raise LedgerValidationError(
+                    f"{transaction_id}: public expenditure recipient and budget amounts must match."
+                )
+
         if transaction.transaction_type == "DEVELOPMENT_REWARD":
             if transaction.actor_id != "OWNER" or len(lines) != 2:
                 raise LedgerValidationError(
