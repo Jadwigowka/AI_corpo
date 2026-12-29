@@ -587,15 +587,17 @@ Wniosek i zatwierdzenie nie zmieniają salda. Emisja następuje dopiero po osobn
 
 ### Podatek od sprzedaży
 
-Ustawienie stawki i pobór podatku:
+Ustawienie stawki i pobór podatku wymaga aktywnego aktu w kategorii `TAXATION`, który przeszedł głosowanie parlamentu i został osobno promulgowany przez właściciela:
 
 ```bash
-python -m simulator --sandbox-economy-set-sales-tax-policy SALES-TAX-001 500 PUBLIC-TAX ACCOUNTING-APPROVAL-001
+python -m simulator --sandbox-economy-set-sales-tax-policy SALES-TAX-001 500 PUBLIC-TAX LAW-TAX-001 ACCOUNTING-APPROVAL-001
 python -m simulator --sandbox-economy-report
 python -m simulator --sandbox-economy-collect-sales-tax SALE_EVENT_ID
 ```
 
-Stawka jest w punktach bazowych: 500 = 5%. Rachunek `PUBLIC-TAX` musi być aktywnym rachunkiem `GOVERNMENT` w SRT. Polityka zaczyna działać od kolejnych sprzedaży; nie opodatkowuje transakcji historycznych. Podatek jest liczony od wartości brutto sprzedaży, zaokrąglany w dół do najmniejszego nominału SRT i widoczny jako `DUE`. Pobór wymaga hasła właściciela i zapisuje osobny wpis `TAX`.
+Stawka jest w punktach bazowych: 500 = 5%. Rachunek `PUBLIC-TAX` musi być aktywnym rachunkiem `GOVERNMENT` w SRT. Polityka zapisuje identyfikator i numer publikacji podstawy prawnej. Podatek jest liczony od wartości brutto sprzedaży, zaokrąglany w dół do najmniejszego nominału SRT i widoczny jako `DUE`. Pobór wymaga hasła właściciela i zapisuje osobny wpis `TAX`.
+
+Uchylenie podstawy prawnej zatrzymuje naliczanie podatku dla późniejszych sprzedaży. Należności z transakcji zarejestrowanych przed uchyleniem pozostają należne i mogą zostać pobrane. Chronologia jest rozstrzygana po numerze zdarzenia w dzienniku, nawet przy identycznym czasie symulacji.
 
 To mechanizm sandboxowy, nie obowiązujący system podatkowy państwa symulacji. Oficjalny świat pozostaje wyłączony.
 
