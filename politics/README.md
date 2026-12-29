@@ -81,7 +81,22 @@ python -m simulator --sandbox-parliament-report
 
 Sekret właściciela jest wymagany do utworzenia parlamentu, wydania poświadczenia, otwarcia głosowania, zamknięcia i certyfikacji. Token członka jest pobierany ukrytym promptem. Jest przechowywany jedynie jako HMAC, nie w postaci jawnej.
 
-**Ważne:** `PASSED` oznacza uchwałę parlamentu sandboxowego, nie wejście ustawy w życie. Nie istnieje jeszcze procedura promulgacji, kontrola konstytucyjności, podpis/ogłoszenie ani aktywny rejestr obowiązującego prawa. Projekty ustaw nie zmieniają gospodarki ani zachowania firm.
+**Ważne:** `PASSED` oznacza uchwałę parlamentu sandboxowego, nie wejście ustawy w życie. Ogłoszenie jest osobną czynnością właściciela wykonywaną przez rejestr aktów prawnych.
+
+## Rejestr aktów prawnych
+
+Właściciel może promulgować wyłącznie projekt z certyfikowanym wynikiem `PASSED`. Rejestr kopiuje niezmienioną treść projektu, wiąże go z konkretnym eventem certyfikacji i zapisuje numer publikacji oraz datę wejścia w życie.
+
+```bash
+python -m simulator --sandbox-promulgate-bill BILL_ID LAW_ID CATEGORY PUBLICATION_REFERENCE EFFECTIVE_AT
+python -m simulator --sandbox-laws-report
+python -m simulator --sandbox-law LAW_ID
+python -m simulator --sandbox-repeal-law LAW_ID "Reason for repeal" REPEAL_REFERENCE
+```
+
+Status aktu jest wyliczany z dziennika zdarzeń: `SCHEDULED` przed datą wejścia w życie, `ACTIVE` od tej daty oraz `REPEALED` po osobnym, podpisanym uchyleniu. Nie można promulgować odrzuconego projektu ani tego samego projektu dwa razy. Każda promulgacja i każde uchylenie wymagają lokalnego sekretu właściciela.
+
+Rejestr nie zmienia automatycznie podatków, księgi SRT, budżetów ani reguł działania firm. Kontrola konstytucyjności, promulgacja przez niezależny organ, publikacja w zewnętrznym dzienniku i egzekwowanie prawa nie są wdrożone. To rejestr sandboxowy, nie rzeczywisty system prawny.
 
 ## Granice zaufania i ograniczenia
 
