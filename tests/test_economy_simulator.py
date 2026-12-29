@@ -1591,5 +1591,181 @@ class EconomySimulatorTests(unittest.TestCase):
         self.assertEqual(after_report["market_sales_count"], 0)
         self.assertTrue(self.engine.audit()["ok"])
 
+
+    def _create_sales_tax_policy(self, rate_bps=500):
+        self.economy.open_account(
+            "PUBLIC-TAX",
+            "GOVERNMENT",
+            "GOVERNMENT",
+            "OWNER",
+        )
+        return self.economy.set_sales_tax_policy(
+            "SALES-TAX-001",
+            rate_bps,
+            "PUBLIC-TAX",
+            "OWNER-SALES-TAX-APPROVAL-001",
+            self.owner_secret,
+        )
+
+    def _complete_priced_sale(self, buyer_funding_minor=1000):
+        company, product_id, price = self._prepare_priced_market(buyer_funding_minor)
+        order = company.create_customer_order(
+            "ACME-001",
+            product_id,
+            2,
+            "Buyer One",
+            buyer_account_id="BUYER-001",
+        )
+        company.accept_customer_order(order["order_id"])
+        delivered = company.deliver_customer_order(
+            order["order_id"],
+            owner_secret=self.owner_secret,
+            delivery_note="Sale delivered for tax tests.",
+        )
+        report = self.economy.report()
+        sale = next(
+            item for item in report["market_sales"]
+            if item["order_id"] == order["order_id"]
+        )
+        return company, order, delivered, sale
+
+    def test_sales_tax_is_assessed_and_collected_from_seller_to_public_treasury(self):
+        self._prepare_priced_market(1000)
+        policy = self._create_sales_tax_policy(500)
+        self.assertTrue(policy["owner_approved"])
+        self.assertEqual(policy["rate_bps"], 500)
+        self.assertEqual(policy["rate_percent"], 5.0)
+
+        # The sale is created only after the policy event.
+        company, order, delivered, sale = self._complete_priced_sale(0)
+        report = self.economy.report()
+        assessment = next(
+            item for item in report["sales_tax_assessments"]
+            if item["sale_event_id"] == sale["event_id"]
+        )
+        self.assertEqual(assessment["tax_base_minor"], 500)
+        self.assertEqual(assessment["amount_minor"], 25)
+        self.assertEqual(assessment["status"], "DUE")
+        self.assertEqual(report["sales_tax_due_minor"], 25)
+        self.assertEqual(report["sales_tax_collected_minor"], 0)
+
+        balances = {item["account_id"]: item["balance_minor"] for item in report["accounts"]}
+        self.assertEqual(balances["ACME-SELLER"], 500)
+        self.assertEqual(balances["PUBLIC-TAX"], 0)
+
+        collected = self.economy.collect_sales_tax(
+            sale["event_id"],
+            self.owner_secret,
+        )
+        self.assertTrue(collected["paid"])
+        self.assertEqual(collected["amount_minor"], 25)
+        report_after = self.economy.report()
+        after_balances = {
+            item["account_id"]: item["balance_minor"]
+            for item in report_after["accounts"]
+        }
+        self.assertEqual(after_balances["ACME-SELLER"], 475)
+        self.assertEqual(after_balances["PUBLIC-TAX"], 25)
+        self.assertEqual(report_after["sales_tax_due_minor"], 0)
+        self.assertEqual(report_after["sales_tax_collected_minor"], 25)
+        self.assertEqual(report_after["sales_tax_assessments"][0]["status"], "PAID")
+        self.assertEqual(report_after["transactions"][-1]["transaction_type"], "TAX")
+        self.assertEqual(report_after["transactions"][-1]["reference"], sale["event_id"])
+
+        repeated = self.economy.collect_sales_tax(
+            sale["event_id"],
+            self.owner_secret,
+        )
+        self.assertTrue(repeated["paid"])
+        self.assertTrue(repeated["idempotent_replay"])
+        self.assertEqual(
+            self.economy.report()["sales_tax_collected_minor"],
+            25,
+        )
+
+        replayed = SimulationEngine(self.root, self.database, sandbox=True)
+        replay_report = EconomySimulator(replayed).report()
+        replay_balances = {
+            item["account_id"]: item["balance_minor"]
+            for item in replay_report["accounts"]
+        }
+        self.assertEqual(replay_balances["ACME-SELLER"], 475)
+        self.assertEqual(replay_balances["PUBLIC-TAX"], 25)
+        self.assertEqual(replay_report["sales_tax_collected_minor"], 25)
+        self.assertTrue(replayed.audit()["ok"])
+
+    def test_sales_tax_policy_is_not_retroactive(self):
+        company, order, delivered, sale = self._complete_priced_sale(1000)
+        self._create_sales_tax_policy(500)
+        report = self.economy.report()
+        self.assertEqual(report["sales_tax_assessments"], [])
+        self.assertEqual(report["sales_tax_due_minor"], 0)
+        self.assertEqual(report["sales_tax_collected_minor"], 0)
+
+    def test_sales_tax_collection_cannot_overdraw_seller_account(self):
+        self._prepare_priced_market(1000)
+        self._create_sales_tax_policy(500)
+        company, order, delivered, sale = self._complete_priced_sale(0)
+        self.economy.open_account(
+            "TAX-DRAIN-ACCOUNT",
+            "SYSTEM",
+            "TREASURY",
+            "OWNER",
+        )
+        self.economy.transfer(
+            "ACME-SELLER",
+            "TAX-DRAIN-ACCOUNT",
+            500,
+            "OWNER",
+            "OP-DRAIN-SELLER-001",
+            "TEST-DRAIN-BEFORE-TAX",
+            owner_secret=self.owner_secret,
+        )
+        before = self.engine.state["sequence"]
+        with self.assertRaisesRegex(EconomyError, "Insufficient unreserved SRT funds for sales tax"):
+            self.economy.collect_sales_tax(sale["event_id"], self.owner_secret)
+        self.assertEqual(self.engine.state["sequence"], before)
+        report = self.economy.report()
+        self.assertEqual(report["sales_tax_due_minor"], 25)
+        self.assertEqual(report["sales_tax_collected_minor"], 0)
+        self.assertEqual(
+            next(item for item in report["accounts"] if item["account_id"] == "PUBLIC-TAX")["balance_minor"],
+            0,
+        )
+
+    def test_sales_tax_policy_requires_a_government_asset_account(self):
+        self.economy.open_account(
+            "NOT-GOVERNMENT",
+            "ORGANIZATION",
+            "ACME-001",
+            "OWNER",
+        )
+        with self.assertRaisesRegex(EconomyError, "ACTIVE GOVERNMENT SRT asset account"):
+            self.economy.set_sales_tax_policy(
+                "SALES-TAX-INVALID",
+                500,
+                "NOT-GOVERNMENT",
+                "OWNER-SALES-TAX-INVALID",
+                self.owner_secret,
+            )
+        self.assertEqual(self.economy.report()["sales_tax_policies"], [])
+
+    def test_sales_tax_policy_requires_owner_authentication(self):
+        self.economy.open_account(
+            "PUBLIC-TAX",
+            "GOVERNMENT",
+            "GOVERNMENT",
+            "OWNER",
+        )
+        with self.assertRaisesRegex(EconomyError, "Owner authorization failed"):
+            self.economy.set_sales_tax_policy(
+                "SALES-TAX-UNAUTHORIZED",
+                500,
+                "PUBLIC-TAX",
+                "OWNER-SALES-TAX-UNAUTHORIZED",
+                "incorrect-owner-secret-for-tax",
+            )
+        self.assertEqual(self.economy.report()["sales_tax_policies"], [])
+
 if __name__ == "__main__":
     unittest.main()
