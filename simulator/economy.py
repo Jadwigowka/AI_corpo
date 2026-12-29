@@ -490,6 +490,7 @@ class EconomySimulator:
             raise EconomyError("A non-empty transaction reference is required.")
         if not isinstance(description, str):
             raise EconomyError("description must be a string.")
+        self._verify_owner_secret(owner_secret or "")
 
         accounts, transactions, entries, ledger = self._load_snapshot()
         existing = next(
@@ -532,10 +533,8 @@ class EconomySimulator:
             raise EconomyError("Transfers require two ACTIVE accounts.")
         if source["account_type"] != "ASSET" or destination["account_type"] != "ASSET":
             raise EconomyError("Internal transfers require two asset accounts.")
-        if actor_id != source["owner_id"]:
-            if actor_id != "OWNER":
-                raise EconomyError("Only the source account owner or sandbox owner may transfer these funds.")
-            self._verify_owner_secret(owner_secret or "")
+        if actor_id not in {source["owner_id"], "OWNER"}:
+            raise EconomyError("Only the source account owner or sandbox owner may transfer these funds.")
 
         transaction_number = len(transactions) + 1
         transaction_id = f"TXN-{transaction_number:08d}"
