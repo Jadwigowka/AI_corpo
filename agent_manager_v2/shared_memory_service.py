@@ -31,16 +31,19 @@ class SharedMemoryService:
     )
     _ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{1,63}$")
 
-    def __init__(self, root: Path):
+    def __init__(self, root: Path, authorization_policy=None, actor=None):
         self.root = Path(root).resolve()
         self.memory_dir = (self.root / "shared_memory").resolve()
         self.data_dir = (self.root / "agent_manager_data").resolve()
         self.proposals_file = self.data_dir / "shared_memory_proposals.jsonl"
         self.lock_file = self.data_dir / "shared_memory.lock"
         self.audit_file = self.data_dir / "shared_memory_review_audit.jsonl"
+        self.access_audit_file = self.data_dir / "shared_memory_access_audit.jsonl"
+        self.authorization_policy = authorization_policy
+        self.actor = actor
         if any(self.root not in path.parents for path in (
             self.memory_dir, self.data_dir, self.proposals_file,
-            self.lock_file, self.audit_file,
+            self.lock_file, self.audit_file, self.access_audit_file,
         )):
             raise SharedMemoryError("Shared-memory path escapes repository root.")
 
@@ -131,7 +134,50 @@ class SharedMemoryService:
                 fcntl.flock(stream.fileno(), fcntl.LOCK_UN)
         return proposal
 
+    def _record_access_event(self, action: str, decision: str, proposal_id: str = "queue") -> None:
+        self.data_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
+        if self.data_dir.is_symlink() or self.access_audit_file.is_symlink():
+            raise OSError("Shared-memory access audit paths must not be symlinks.")
+        os.chmod(self.data_dir, 0o700)
+        flags = os.O_WRONLY | os.O_APPEND | os.O_CREAT
+        if hasattr(os, "O_NOFOLLOW"):
+            flags |= os.O_NOFOLLOW
+        descriptor = os.open(self.access_audit_file, flags, 0o600)
+        with os.fdopen(descriptor, "a", encoding="utf-8") as stream:
+            os.fchmod(stream.fileno(), 0o600)
+            fcntl.flock(stream.fileno(), fcntl.LOCK_EX)
+            event = {
+                "event_id": uuid.uuid4().hex,
+                "timestamp": self._now(),
+                "actor_id": getattr(self.actor, "actor_id", "UNKNOWN"),
+                "organization_id": getattr(self.actor, "organization_id", None),
+                "action": action,
+                "resource_id": proposal_id,
+                "decision": decision,
+            }
+            stream.write(json.dumps(event, ensure_ascii=False, separators=(",", ":")) + "\n")
+            stream.flush()
+            os.fsync(stream.fileno())
+            fcntl.flock(stream.fileno(), fcntl.LOCK_UN)
+
+    def _authorize_and_audit(self, action: str, proposal_id: str = "queue") -> None:
+        try:
+            if self.authorization_policy is None or self.actor is None:
+                raise PermissionError("Verified administrator access is required for shared-memory review.")
+            self.authorization_policy.authorize_read(self.actor, "shared_memory_admin")
+        except (AttributeError, PermissionError, TypeError) as exc:
+            try:
+                self._record_access_event(action, "DENIED", proposal_id)
+            except OSError as audit_exc:
+                raise SharedMemoryError(f"Access denied; audit logging failed: {audit_exc}") from audit_exc
+            raise SharedMemoryError(str(exc)) from exc
+        try:
+            self._record_access_event(action, "ALLOWED", proposal_id)
+        except OSError as exc:
+            raise SharedMemoryError(f"Access blocked because audit logging failed: {exc}") from exc
+
     def list_proposals(self, status: str | None = None) -> list[dict[str, Any]]:
+        self._authorize_and_audit("list_shared_memory_proposals")
         normalized_status = str(status).strip().upper() if status else None
         if normalized_status and normalized_status not in {"PROPOSED", "APPROVED", "REJECTED"}:
             raise SharedMemoryError("Unsupported proposal status.")
@@ -178,6 +224,7 @@ class SharedMemoryService:
     ) -> dict[str, Any]:
         proposal_id = str(proposal_id).strip()
         decision = str(decision).strip().upper()
+        self._authorize_and_audit("review_shared_memory_proposal", proposal_id)
         reason = str(reason).strip()
         if not self._ID_RE.fullmatch(proposal_id):
             raise SharedMemoryError("Invalid proposal ID.")
