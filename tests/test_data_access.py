@@ -1,6 +1,7 @@
 import json
 import tempfile
 import unittest
+import uuid
 from pathlib import Path
 
 from agent_manager_v2.sessions import ManualChatStore, SessionError
@@ -104,8 +105,6 @@ class ManualChatStorageIsolationTests(unittest.TestCase):
             self.skipTest("POSIX permission bits are not available.")
         with tempfile.TemporaryDirectory() as temporary:
             store = ManualChatStore(Path(temporary))
-            chat_id = store._safe_chat_id if hasattr(store, "_safe_chat_id") else None
-            import uuid
             chat_id = str(uuid.uuid4())
             store.save("AGENT-001", chat_id, [{"role": "user", "content": "private"}])
             data_dir = Path(temporary) / "agent_manager_data"
@@ -131,7 +130,6 @@ class ManualChatStorageIsolationTests(unittest.TestCase):
                 store.list("AGENT-001")
 
     def test_chat_storage_rejects_chat_file_symlink(self):
-        import uuid
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             store = ManualChatStore(root)
