@@ -164,6 +164,14 @@ class CommunicationServiceTests(unittest.TestCase):
         self.assertNotIn("subject", rows[-1])
         self.assertNotIn("body", rows[-1])
 
+        outside = self.root / "outside-admin-audit.jsonl"
+        outside.write_text("", encoding="utf-8")
+        audit_path.unlink()
+        audit_path.symlink_to(outside)
+        with self.assertRaisesRegex(CommunicationError, "audit logging failed"):
+            self.service.admin_inbox("AGENT-B", self.admin_actor)
+        self.assertEqual(outside.read_text(encoding="utf-8"), "")
+
     def test_read_receipt_is_idempotent(self):
         message = self._send()
         first = self.mailbox_b.read(message["message_id"])
