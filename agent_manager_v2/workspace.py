@@ -318,7 +318,7 @@ class AgentManagerWorkspace:
                 raise PermissionError(
                     "Ten administrator nie ma żadnego grantu dla wskazanej organizacji."
                 )
-            if not any(authenticator.verify(actor) for _ in (0,)):
+            if not authenticator.verify(actor):
                 raise PermissionError("Nie udało się zweryfikować tożsamości administratora.")
             self.domain_admin_actor = actor
             self.domain_admin_authenticator = authenticator
@@ -385,7 +385,10 @@ class AgentManagerWorkspace:
         # No trusted grants are configured and writes_enabled is always false here.
         self.domain_write_service = DomainWriteService(
             planner=DomainWritePlanner(),
-            authorization=AuthorizationPolicy({}),
+            authorization=AuthorizationPolicy(
+                load_domain_permission_grants(self.root_path),
+                self.domain_admin_authenticator,
+            ),
             adapter=adapter,
             writes_enabled=False,
         )
