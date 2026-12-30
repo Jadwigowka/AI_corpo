@@ -81,8 +81,6 @@ class AgentManagerWorkspace:
             command=self._open_mail,
         )
         self.mail_button.pack(side="right", padx=(8, 0))
-        linked_hr_ids = {row.get("hr_employee_id", "").strip() for row in self.report.agents if row.get("hr_employee_id", "").strip()}
-        unlinked_hr_count = len(set(self.report.hr_records) - linked_hr_ids)
         self.registry_summary = tk.StringVar(
             value="Zaloguj się z rolą agent_registry_reader, aby wyświetlić rejestr agentów i HR."
         )
@@ -299,6 +297,8 @@ class AgentManagerWorkspace:
             for item in self.tree.get_children():
                 self.tree.delete(item)
             self.checkbox_labels = {}
+            self.checkbox_selected = set()
+            self.checkbox_mode = False
             self.registry_summary.set(
                 "Rejestr agentów i HR ukryty po wylogowaniu. Wymagana rola agent_registry_reader."
             )
@@ -1422,15 +1422,6 @@ class AgentManagerWorkspace:
 
     def _reload_registry_snapshot(self, manual=True):
         """Reload validated local HR/Society data after an audited admin grant."""
-        try:
-            authorize_audited_read(
-                self.root_path, self.domain_admin_policy, self.domain_admin_actor,
-                "agent_registry_reader", "reload_agent_registry", "agent_registry",
-            )
-        except AuthorizationError as exc:
-            if manual:
-                messagebox.showerror("Brak dostępu", str(exc), parent=self.root)
-            return False
         signature = self._registry_source_signature()
         if self.runner.running:
             self._registry_refresh_pending = True
@@ -1440,6 +1431,16 @@ class AgentManagerWorkspace:
                     "Rejestry zostaną odświeżone po zatrzymaniu aktywnego cyklu agentów.",
                     parent=self.root,
                 )
+            return False
+
+        try:
+            authorize_audited_read(
+                self.root_path, self.domain_admin_policy, self.domain_admin_actor,
+                "agent_registry_reader", "reload_agent_registry", "agent_registry",
+            )
+        except AuthorizationError as exc:
+            if manual:
+                messagebox.showerror("Brak dostępu", str(exc), parent=self.root)
             return False
 
         report = RegistryLoader(Path(self.root_path)).load()
