@@ -35,6 +35,15 @@ def _authenticate_cli_admin(root: Path):
     return actor, policy
 
 
+def _agent_organization(row, report):
+    hr = report.hr_records.get(row.get("hr_employee_id", ""), {})
+    return (
+        row.get("current_organization_id", "").strip()
+        or hr.get("_organization_id", "").strip()
+        or row.get("pending_organization_id", "").strip()
+    )
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="AI Society Agent Manager v2 — safe foundation")
     parser.add_argument("--root", type=Path, default=Path(__file__).resolve().parents[1])
@@ -113,9 +122,11 @@ def main() -> int:
         print(json.dumps(platform_report.summary(), ensure_ascii=False, indent=2))
         return 0 if platform_report.ok else 2
 
+    registry_actor = None
     if args.list or args.dry_run:
         try:
             actor, policy = _authenticate_cli_admin(root)
+            registry_actor = actor
             authorize_audited_read(
                 root, policy, actor, "agent_registry_reader",
                 "read_agent_registry_cli", "agent_registry",
@@ -131,15 +142,23 @@ def main() -> int:
             print(f"- {error}", file=sys.stderr)
         return 2
 
+    visible_agents = report.agents
+    if registry_actor is not None and registry_actor.organization_id != "GLOBAL":
+        visible_agents = [
+            row for row in report.agents
+            if _agent_organization(row, report) == registry_actor.organization_id
+        ]
     if args.list:
-        for agent in sorted(report.agents, key=lambda row: row["agent_id"]):
+        for agent in sorted(visible_agents, key=lambda row: row["agent_id"]):
             print(f'{agent["agent_id"]}\t{agent.get("employment_status", "")}\t{agent.get("current_organization_id", "")}')
         return 0
 
     if args.dry_run:
+        visible_ids = {row["agent_id"] for row in visible_agents}
+        eligible_count = sum(1 for agent_id in report.launchable_agents if agent_id in visible_ids)
         print("DRY-RUN: no model API calls, no agent execution, no file writes.")
-        print(f"Agents loaded: {len(report.agents)}")
-        print(f"Eligible for runtime: {len(report.launchable_agents)}")
+        print(f"Agents loaded: {len(visible_agents)}")
+        print(f"Eligible for runtime: {eligible_count}")
         print("Agent work cycles are independent of world simulation; organization and identity gates still apply.")
         return 0
 
