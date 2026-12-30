@@ -5,7 +5,7 @@ from agent_manager_v2.authorization import ActorAuthenticator, AuthorizationPoli
 from agent_manager_v2.domain_validation import APPLICATIONS_PATH, OPENINGS_PATH
 from agent_manager_v2.domain_write_service import DomainWriteService, DomainWritesDisabled
 from agent_manager_v2.github_data_adapter import GitHubDataAdapter
-from agent_manager_v2.github_snapshot import GitHubSnapshotReader, SNAPSHOT_PATHS, SnapshotReadError
+from agent_manager_v2.github_snapshot import GitHubSnapshotReader, SnapshotReadError
 from agent_manager_v2.write_api import DomainCommand, DomainCommandType, DomainWritePlanner
 
 
@@ -43,8 +43,6 @@ class InMemoryGitHubTransport:
             return {"object": {"sha": HEAD}}
         if method == "GET" and path.endswith(f"/git/commits/{HEAD}"):
             return {"tree": {"sha": "b" * 40}}
-        if method == "GET" and path.endswith("/git/trees/b" * 0):
-            raise AssertionError("unreachable")
         if method == "GET" and "/git/trees/" in path:
             return {"truncated": self.truncated, "tree": list(self.tree.values())}
         if method == "GET" and "/git/blobs/" in path:
