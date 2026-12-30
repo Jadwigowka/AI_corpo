@@ -78,6 +78,12 @@ class DomainWriteService:
         self._adapter = adapter
         self._writes_enabled = writes_enabled
 
+    def set_authorization(self, authorization: AuthorizationPolicy) -> None:
+        """Replace the active policy after a trusted local administrator session changes."""
+        if not isinstance(authorization, AuthorizationPolicy):
+            raise TypeError("authorization must be an AuthorizationPolicy instance.")
+        self._authorization = authorization
+
     def prepare(
         self,
         actor: AuthenticatedActor,
