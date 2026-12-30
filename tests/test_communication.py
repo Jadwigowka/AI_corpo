@@ -198,10 +198,12 @@ class CommunicationServiceTests(unittest.TestCase):
         self.assertEqual(message["sender_id"], "AGENT-A")
         audit_path = self.root / "agent_manager_data" / "data_access_audit.jsonl"
         rows = [json.loads(line) for line in audit_path.read_text(encoding="utf-8").splitlines()]
-        self.assertEqual(rows[-1]["action"], "admin_send_as_agent")
-        self.assertEqual(rows[-1]["decision"], "ALLOWED")
-        self.assertNotIn("subject", rows[-1])
-        self.assertNotIn("body", rows[-1])
+        allowed_send = next(
+            row for row in rows
+            if row["action"] == "admin_send_as_agent" and row["decision"] == "ALLOWED"
+        )
+        self.assertNotIn("subject", allowed_send)
+        self.assertNotIn("body", allowed_send)
 
         with self.assertRaisesRegex(CommunicationError, "outside their organization"):
             self.service.admin_send(
