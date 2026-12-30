@@ -1135,9 +1135,13 @@ class EconomySimulatorTests(unittest.TestCase):
         )
         self.assertTrue(delivered["seller_revenue_account_id"])
         self.assertTrue(delivered["buyer_expense_account_id"])
+        settled_sale = next(
+            item for item in report["market_sales"]
+            if item["order_id"] == order["order_id"]
+        )
         sale_entries = [
             entry for entry in self.economy._load_snapshot()[2]
-            if entry["transaction_id"] == delivered["transaction_id"]
+            if entry["transaction_id"] == settled_sale["transaction_id"]
         ]
         self.assertEqual(len(sale_entries), 4)
         self.assertEqual(
