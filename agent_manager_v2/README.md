@@ -242,3 +242,11 @@ Supported roles are `recruitment_write`, `recruitment_decide`,
 configuration and unknown roles are rejected. The GUI login only establishes
 a local authenticated identity and displays its grants. It does not enable
 domain writes: `writes_enabled=False` remains mandatory and unchanged.
+
+
+### Data access control and local privacy
+
+- `data_access.py` defines fail-closed PUBLIC, ORGANIZATION, CONFIDENTIAL, PRIVATE and SECRET access rules. Organization and confidential access requires trusted local actor grants; private data is owner-only; SECRET data is not served by this store.
+- ACL grants are loaded from ignored `agent_manager_data/data_access_permissions.json`; a missing file grants nothing and malformed configuration is rejected.
+- Manual-chat directories are restricted to owner-only filesystem permissions (0700) and chat files to (0600) on POSIX systems. Symlink traversal is rejected and writes use a unique temporary file followed by atomic replacement.
+- This is a security foundation, not complete end-to-end authorization across every GUI, CLI and administrator process. The local machine owner can still inspect local files; the communication subsystem is not end-to-end encrypted.

@@ -32,7 +32,7 @@ Ograniczenie interpretacyjne: raport nie wylicza zbiorczego wyniku produktywnoś
 - [x] Odczytowy audyt powiązań Society ↔ HR ↔ Organizations oraz stanowisk i przełożonych.
 - [x] Typowane modele AgentIdentity, Organization, EmploymentRecord i Position oraz odczytowe API SocietyDirectory.
 - [ ] Wspólne API zapisu domenowego z transakcyjnym dziennikiem i kontrolą konfliktów.
-- [ ] ACL i separacja danych.
+- [ ] ACL i separacja danych — fundament polityki i zabezpieczenie plików czatów wdrożone; integracja wszystkich punktów dostępu, audyt odczytów i testy GUI/CLI nadal wymagane.
 - [ ] Skrzynki, wątki i komunikacja agent-agent.
 - [x] Walidacja konfiguracji świata i rejestru modułów w audycie Agent Managera.
 - [ ] Wspólne API modułów i walidacja schematów danych domenowych.

@@ -1,6 +1,6 @@
 # Bezpieczeństwo, prywatność i uprawnienia
 
-**Status: wymagania projektowe. Nie są jeszcze egzekwowane przez kompletny system.**
+**Status: częściowo wdrożone. ACL jest dostępny jako fail-closed fundament; pełna integracja wszystkich punktów dostępu pozostaje wymagana.**
 
 ## Zasady
 1. Minimalne uprawnienia — agent otrzymuje wyłącznie dostęp niezbędny do roli.
@@ -32,3 +32,10 @@ Repozytorium AI_corpo było ostatnio odczytane jako PUBLIC. Zmiana widoczności 
 
 ## Wymagania przed uruchomieniem
 Uwierzytelnianie, autoryzacja po stronie serwera, izolacja danych, walidacja wejścia, ochrona tokenów, wykrywanie konfliktów, kopie zapasowe, testy negatywne i procedura reagowania na incydenty.
+
+## Aktualnie wdrożone zabezpieczenia
+- `agent_manager_v2/data_access.py`: klasyfikacje PUBLIC, ORGANIZATION, CONFIDENTIAL, PRIVATE i SECRET; jawne granty lokalne, izolacja organizacji, dostęp do pamięci PRIVATE wyłącznie dla właściciela, odmowa dostępu do SECRET.
+- Konfiguracja grantów: `agent_manager_data/data_access_permissions.json`; brak pliku oznacza brak grantów, a błędny format jest odrzucany.
+- Manualne czaty: katalogi agenta z uprawnieniami 0700, pliki z uprawnieniami 0600, odrzucanie symlinków i atomowy zapis.
+
+Ograniczenie: ACL jest obecnie osobnym, testowanym prymitywem polityki. Nie oznacza to jeszcze, że każdy widok GUI, CLI, raport i proces administratora przechodzi przez ten sam punkt autoryzacji. Lokalny właściciel systemu operacyjnego nadal może odczytać lokalne pliki. Przed aktywacją produkcyjną należy podłączyć ACL do wszystkich ścieżek odczytu i zapisu oraz dodać audyt dostępu.

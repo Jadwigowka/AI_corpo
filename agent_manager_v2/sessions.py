@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import json
+import os
+import tempfile
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
@@ -36,17 +38,43 @@ class ManualChatStore:
     def _folder(self, agent_id: str) -> Path:
         if not agent_id or any(ch not in "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._-" for ch in agent_id):
             raise SessionError("Invalid agent ID.")
-        return self.root / "agent_manager_data" / agent_id / "chats"
+        data_root = self.root / "agent_manager_data"
+        agent_root = data_root / agent_id
+        folder = agent_root / "chats"
+        if data_root.is_symlink() or agent_root.is_symlink() or folder.is_symlink():
+            raise SessionError("Agent chat storage must not traverse symlinks.")
+        resolved_data = data_root.resolve()
+        resolved_folder = folder.resolve()
+        if self.root not in resolved_data.parents or resolved_data not in resolved_folder.parents:
+            raise SessionError("Agent chat path escapes its private data directory.")
+        for directory in (data_root, agent_root, folder):
+            if directory.is_dir():
+                os.chmod(directory, 0o700)
+        return folder
+
+    def _prepare_folder(self, agent_id: str) -> Path:
+        folder = self._folder(agent_id)
+        folder.mkdir(parents=True, exist_ok=True)
+        data_root = self.root / "agent_manager_data"
+        os.chmod(data_root, 0o700)
+        os.chmod(data_root / agent_id, 0o700)
+        os.chmod(folder, 0o700)
+        return folder
 
     def _path(self, agent_id: str, chat_id: str) -> Path:
-        return self._folder(agent_id) / f"{_safe_chat_id(chat_id)}.json"
+        path = self._folder(agent_id) / f"{_safe_chat_id(chat_id)}.json"
+        if path.is_symlink():
+            raise SessionError("Agent chat files must not be symlinks.")
+        return path
 
     def list(self, agent_id: str) -> list[dict[str, str]]:
         folder = self._folder(agent_id)
         if not folder.is_dir():
             return []
         rows = []
-        for path in sorted(folder.glob("*.json"), key=lambda item: item.stat().st_mtime, reverse=True):
+        safe_paths = [path for path in folder.glob("*.json") if not path.is_symlink() and path.is_file()]
+        for path in sorted(safe_paths, key=lambda item: item.stat().st_mtime, reverse=True):
+            os.chmod(path, 0o600)
             try:
                 data = json.loads(path.read_text(encoding="utf-8"))
                 rows.append({
@@ -62,6 +90,7 @@ class ManualChatStore:
         path = self._path(agent_id, chat_id)
         if not path.is_file():
             return []
+        os.chmod(path, 0o600)
         try:
             data = json.loads(path.read_text(encoding="utf-8"))
             # v1 manual-chat files used employee_id; accept that legacy field
@@ -80,8 +109,10 @@ class ManualChatStore:
             raise SessionError(f"Cannot read chat: {exc}") from exc
 
     def save(self, agent_id: str, chat_id: str, messages: list[dict[str, str]]) -> None:
-        path = self._path(agent_id, chat_id)
-        path.parent.mkdir(parents=True, exist_ok=True)
+        folder = self._prepare_folder(agent_id)
+        path = folder / f"{_safe_chat_id(chat_id)}.json"
+        if path.is_symlink():
+            raise SessionError("Agent chat files must not be symlinks.")
         created_at = datetime.now(timezone.utc).isoformat()
         if path.exists():
             try:
@@ -97,9 +128,25 @@ class ManualChatStore:
             "title": title,
             "messages": messages[-MAX_HISTORY_MESSAGES:],
         }
-        temporary = path.with_suffix(".tmp")
-        temporary.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
-        temporary.replace(path)
+        descriptor, temporary_name = tempfile.mkstemp(
+            prefix=".chat-", suffix=".tmp", dir=str(folder)
+        )
+        temporary = Path(temporary_name)
+        try:
+            os.fchmod(descriptor, 0o600)
+            with os.fdopen(descriptor, "w", encoding="utf-8") as stream:
+                stream.write(json.dumps(payload, ensure_ascii=False, indent=2))
+                stream.flush()
+                os.fsync(stream.fileno())
+            if path.is_symlink():
+                raise SessionError("Agent chat files must not be symlinks.")
+            os.replace(temporary, path)
+            os.chmod(path, 0o600)
+        finally:
+            try:
+                temporary.unlink(missing_ok=True)
+            except OSError:
+                pass
 
 
 class ManualChatService:
