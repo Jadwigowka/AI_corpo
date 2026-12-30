@@ -283,7 +283,7 @@ domain writes: `writes_enabled=False` remains mandatory and unchanged.
 ### CLI administrator operations
 
 - CLI `--inbox` and `--sent` use the same verified `communications_admin` grant and organization boundary as the GUI; they no longer call participant mailbox methods with a caller-supplied agent ID.
-- CLI `--send` requires `communications_admin` and may send only as a registered agent in the administrator's own organization. The operation is audited without recording message content.
+- CLI `--send` requires `communications_admin`; an organization administrator may send only as an agent in that organization, while a `GLOBAL` administrator may send as any registered agent. The operation is audited without recording message content.
 - CLI `--usage-report` requires `usage_report_reader` and is audited before reading local usage telemetry.
 
 ### Global versus organization-scoped grants
