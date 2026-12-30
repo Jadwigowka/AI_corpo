@@ -1531,11 +1531,11 @@ class AgentManagerWorkspace:
             for row in self.report.agents:
                 hr_id = row.get("hr_employee_id", "").strip()
                 hr = self.report.hr_records.get(hr_id, {})
-                row_org = (
-                    row.get("current_organization_id", "").strip()
-                    or hr.get("_organization_id", "").strip()
-                    or row.get("pending_organization_id", "").strip()
-                )
+                current_org = row.get("current_organization_id", "").strip()
+                hr_org = hr.get("_organization_id", "").strip()
+                if current_org and hr_org and current_org != hr_org:
+                    continue
+                row_org = current_org or hr_org or row.get("pending_organization_id", "").strip()
                 if row_org == actor_org:
                     view_agents.append(row)
             view_hr_records = {
