@@ -117,6 +117,31 @@ class ManualChatStorageIsolationTests(unittest.TestCase):
             self.assertEqual(chat_file.stat().st_mode & 0o777, 0o600)
             self.assertEqual(store.load("AGENT-001", chat_id)[0]["content"], "private")
 
+    def test_existing_chat_permissions_are_restricted_when_read(self):
+        import os
+        if os.name != "posix":
+            self.skipTest("POSIX permission bits are not available.")
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            store = ManualChatStore(root)
+            chat_id = str(uuid.uuid4())
+            folder = root / "agent_manager_data" / "AGENT-001" / "chats"
+            folder.mkdir(parents=True)
+            chat_file = folder / f"{chat_id}.json"
+            chat_file.write_text(json.dumps({
+                "agent_id": "AGENT-001",
+                "chat_id": chat_id,
+                "messages": [{"role": "user", "content": "legacy"}],
+            }), encoding="utf-8")
+            os.chmod(root / "agent_manager_data", 0o755)
+            os.chmod(folder.parent, 0o755)
+            os.chmod(folder, 0o755)
+            os.chmod(chat_file, 0o644)
+            store.load("AGENT-001", chat_id)
+            self.assertEqual((root / "agent_manager_data").stat().st_mode & 0o777, 0o700)
+            self.assertEqual(folder.stat().st_mode & 0o777, 0o700)
+            self.assertEqual(chat_file.stat().st_mode & 0o777, 0o600)
+
     def test_chat_storage_rejects_agent_directory_symlink_escape(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
