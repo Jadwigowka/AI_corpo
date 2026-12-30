@@ -106,7 +106,15 @@ Przed wypłatą można wykonać podgląd. Sprawdza on aktywne zatrudnienie, brak
 
 Konto źródłowe musi być aktywnym kontem typu ASSET należącym do wypłacającej organizacji. Kwoty w komendzie ustawiania pensji podaje się w minor units SRT (100 minor units = 1 SRT). Okres podaje się jako YYYY-MM. Wypłata wymaga lokalnego sekretu właściciela; oficjalny świat pozostaje nieaktywny.
 
-Payroll obsługuje również zatwierdzane potrącenie od wynagrodzenia. Właściciel ustawia stawkę w basis points (100 bps = 1%), miesiąc wejścia w życie, rachunek rządowy oraz aktywny akt prawny kategorii `TAXATION`. Potrącenie jest liczone od wynagrodzenia brutto metodą całkowitoliczbową, a pracownik otrzymuje kwotę netto. Firma wykonuje osobny transfer potrącenia na rachunek rządowy. Polityka jest niezmienna dla danego miesiąca; nie można jej dodać ani zmienić po rozpoczęciu lub zakończeniu wypłat w tym miesiącu. Po rozpoczęciu batcha zamrożone są również stawki wynagrodzeń wszystkich pracowników tej organizacji za ten miesiąc, aby częściowa wypłata nie zmieniała później całkowitego kosztu listy płac. Jest to mechanizm symulacyjny, nie implementacja rzeczywistego prawa podatkowego ani rozliczeń składkowych.
+Payroll obsługuje również zatwierdzane potrącenie od wynagrodzenia. Właściciel ustawia stawkę w basis points (100 bps = 1%), miesiąc wejścia w życie, rachunek rządowy oraz aktywny akt prawny kategorii `TAXATION`. Potrącenie jest liczone od wynagrodzenia brutto metodą całkowitoliczbową, a pracownik otrzymuje kwotę netto. Polityka jest niezmienna dla danego miesiąca; nie można jej dodać ani zmienić po rozpoczęciu lub zakończeniu wypłat w tym miesiącu. Po rozpoczęciu batcha zamrożone są również stawki wynagrodzeń wszystkich pracowników tej organizacji za ten miesiąc, aby częściowa wypłata nie zmieniała później całkowitego kosztu listy płac. Jest to mechanizm symulacyjny, nie implementacja rzeczywistego prawa podatkowego ani rozliczeń składkowych.
+
+Każde rozpoznane wynagrodzenie księguje jednocześnie:
+- wypłatę netto z aktywów pracodawcy na aktywa pracownika;
+- koszt wynagrodzenia brutto pracodawcy na koncie `EXPENSE`;
+- przychód brutto pracownika na koncie `REVENUE`;
+- przy potrąceniu: koszt podatkowy pracownika na `EXPENSE` i zobowiązanie pracodawcy na `LIABILITY`.
+
+Przekazanie potrącenia na rachunek rządowy rozlicza zobowiązanie pracodawcy i rozpoznaje przychód rządu na koncie `REVENUE`. Odwrócenie transferu podatkowego odwraca również te dwie pozycje, ponownie wykazując zobowiązanie pracodawcy. Wszystkie linie księgowe są częścią podpisanych zdarzeń i muszą bilansować się w ramach pojedynczej transakcji. Stare, historyczne transakcje dwuliniowe pozostają obsługiwane.
 
 Przed użyciem payroll trzeba zaimportować rejestry do sandboxa, skonfigurować lokalny sekret właściciela oraz przygotować istniejące, aktywne i zasilone konto SRT typu `ORGANIZATION` należące do pracodawcy. Samo otwarcie konta nie tworzy pieniędzy — rachunek musi być zasilony osobną, owner-approved operacją ekonomiczną. Nie ma domyślnych pensji ani automatycznego zatrudniania.
 

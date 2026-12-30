@@ -217,8 +217,8 @@ class CompanyFinanceSimulator:
             "reporting_limitations": [
                 "Revenue and expenses include only balances posted to REVENUE and EXPENSE accounts.",
                 "Priced customer and intercompany settlements recognize seller revenue and buyer purchase expense in the same signed journal transaction.",
-                "Payroll cash transfers are not yet reclassified into employer expense and employee income accounts.",
-                "The recorded result is not a complete profit-and-loss statement until payroll, production costs, inventory consumption and other business flows post their accounting recognition entries.",
+                "Payroll payments recognize gross employer wage expense and gross employee wage income; employee withholding expense, employer tax payable and government tax revenue are posted through the signed payroll and remittance journals.",
+                "The recorded result is not a complete profit-and-loss statement until production costs, inventory consumption, cost of goods sold and other business flows post their accounting recognition entries.",
                 "Inventory quantities and physical assets are not valued by this ledger report.",
             ],
             "official_world_modified": False,
