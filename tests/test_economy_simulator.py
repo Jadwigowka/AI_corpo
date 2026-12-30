@@ -7,6 +7,7 @@ from datetime import timedelta
 from pathlib import Path
 
 from simulator.companies import CompanySimulator
+from simulator.company_finance import CompanyFinanceSimulator
 from simulator.intercompany import IntercompanySimulator
 from simulator.logistics import LogisticsSimulator
 from simulator.economy import EconomyError, EconomySimulator
@@ -1124,6 +1125,29 @@ class EconomySimulatorTests(unittest.TestCase):
         self.assertEqual(balances["ACME-SELLER"], 500)
         self.assertEqual(report["market_sales_count"], 1)
         self.assertEqual(report["market_sales_total_minor"], 500)
+        seller_statement = CompanyFinanceSimulator(self.engine).report("ACME-001")["organization"]
+        self.assertEqual(
+            seller_statement["income_statement"]["recorded_revenue_minor"],
+            500,
+        )
+        self.assertTrue(
+            seller_statement["ledger_reconciliation"]["accounting_identity_balanced"]
+        )
+        self.assertTrue(delivered["seller_revenue_account_id"])
+        self.assertTrue(delivered["buyer_expense_account_id"])
+        sale_entries = [
+            entry for entry in self.economy._load_snapshot()[2]
+            if entry["transaction_id"] == delivered["transaction_id"]
+        ]
+        self.assertEqual(len(sale_entries), 4)
+        self.assertEqual(
+            sum(int(entry["amount_minor"]) for entry in sale_entries if entry["side"] == "DEBIT"),
+            1000,
+        )
+        self.assertEqual(
+            sum(int(entry["amount_minor"]) for entry in sale_entries if entry["side"] == "CREDIT"),
+            1000,
+        )
         self.assertEqual(report["transactions"][-1]["transaction_type"], "INTERNAL_TRANSFER")
         self.assertEqual(report["transactions"][-1]["reference"], order["order_id"])
         product = company._get_product(product_id)
@@ -1335,6 +1359,18 @@ class EconomySimulatorTests(unittest.TestCase):
         self.assertEqual(
             after_report["market_sales"][0]["buyer_organization_id"],
             "BUYER-ORG-001",
+        )
+        company_statements = {
+            item["organization_id"]: item
+            for item in CompanyFinanceSimulator(self.engine).report()["organizations"]
+        }
+        self.assertEqual(
+            company_statements["ACME-001"]["income_statement"]["recorded_revenue_minor"],
+            500,
+        )
+        self.assertEqual(
+            company_statements["BUYER-ORG-001"]["income_statement"]["recorded_expenses_minor"],
+            500,
         )
 
         self.assertEqual(
