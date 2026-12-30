@@ -10,6 +10,7 @@ from agent_manager_v2.data_access import (
     DataAccessPolicy,
     DataResource,
     load_data_access_grants,
+    AuditedDataAccess,
 )
 
 
