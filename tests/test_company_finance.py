@@ -5,7 +5,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from simulator.company_finance import CompanyFinanceSimulator
+from simulator.company_finance import CompanyFinanceSimulator, _format_signed_srt
 from simulator.economy import EconomySimulator, EconomyError
 from simulator.engine import SimulationEngine, SimulationError
 
@@ -86,6 +86,12 @@ class CompanyFinanceSimulatorTests(unittest.TestCase):
 
     def tearDown(self):
         self.temp.cleanup()
+
+    def test_signed_srt_formatter_handles_negative_minor_units(self):
+        self.assertEqual(_format_signed_srt(0), "0.00")
+        self.assertEqual(_format_signed_srt(-1), "-0.01")
+        self.assertEqual(_format_signed_srt(-50), "-0.50")
+        self.assertEqual(_format_signed_srt(-150), "-1.50")
 
     def test_company_financial_report_aggregates_account_types_without_mutation(self):
         before_sequence = self.engine.state["sequence"]
