@@ -23,7 +23,7 @@ from .employment_validation import validate_hired_employment_consistency
 from .economy_ledger import validate_economy_ledger
 from .github_data_adapter import GitHubDataAdapter, UrllibGitHubTransport
 from .github_snapshot import GitHubSnapshotReader
-from .authorization import ActorAuthenticator, AuthorizationError, AuthorizationPolicy, authorize_audited_read, load_domain_permission_grants
+from .authorization import ActorAuthenticator, AuthorizationError, AuthorizationPolicy, authorize_audited_capability, authorize_audited_read, load_domain_permission_grants
 from .domain_write_service import DomainWriteService
 from .write_api import DomainWritePlanner
 from .platform_audit import PlatformAuditor
@@ -1780,6 +1780,14 @@ class AgentManagerWorkspace:
         return "\n".join(lines)
 
     def _start(self, ids, label):
+        try:
+            authorize_audited_capability(
+                self.root_path, self.domain_admin_policy, self.domain_admin_actor,
+                "agent_runtime_operator", "start_agent_runtime", "agent_runtime/cycles",
+            )
+        except AuthorizationError as exc:
+            messagebox.showerror("Brak uprawnień do uruchamiania agentów", str(exc), parent=self.root)
+            return
         requested = list(dict.fromkeys(ids))
         unknown = [agent_id for agent_id in requested if agent_id not in self.agents]
         if unknown:
@@ -1884,6 +1892,14 @@ class AgentManagerWorkspace:
         self._start(ids, f"corporation {organization_id}")
 
     def _start_checked_mixed(self):
+        try:
+            authorize_audited_capability(
+                self.root_path, self.domain_admin_policy, self.domain_admin_actor,
+                "agent_runtime_operator", "start_agent_runtime", "agent_runtime/cycles",
+            )
+        except AuthorizationError as exc:
+            messagebox.showerror("Brak uprawnień do uruchamiania agentów", str(exc), parent=self.root)
+            return
         selected_ids = sorted(self.checkbox_selected) if self.checkbox_mode else (
             self._selected() + self._selected_candidates()
         )
@@ -1935,6 +1951,14 @@ class AgentManagerWorkspace:
         self._log("STOP requested. An in-flight API request may finish.")
 
     def _open_company_simulator(self):
+        try:
+            authorize_audited_capability(
+                self.root_path, self.domain_admin_policy, self.domain_admin_actor,
+                "agent_runtime_operator", "open_company_simulator", "simulator/company",
+            )
+        except AuthorizationError as exc:
+            messagebox.showerror("Brak uprawnień", str(exc), parent=self.root)
+            return
         from simulator.desktop import open_company_simulator
         open_company_simulator(self.root_path, self.root)
 
@@ -1960,6 +1984,14 @@ class AgentManagerWorkspace:
             raise
 
     def _open_chat(self):
+        try:
+            authorize_audited_capability(
+                self.root_path, self.domain_admin_policy, self.domain_admin_actor,
+                "agent_runtime_operator", "open_manual_agent_chat", "agent_runtime/manual_chat",
+            )
+        except AuthorizationError as exc:
+            messagebox.showerror("Brak uprawnień", str(exc), parent=self.root)
+            return
         ids = self._selected()
         if len(ids) != 1:
             messagebox.showwarning("Select one agent", "Select exactly one agent.", parent=self.root)
