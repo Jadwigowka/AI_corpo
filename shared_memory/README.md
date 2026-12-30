@@ -38,15 +38,29 @@ Nie wolno usuwać historii korekt. Błędny wpis należy oznaczyć jako wycofany
 - Agent Manager v2 udostępnia publiczne pliki wspólnej pamięci w kontekście zweryfikowanych agentów oraz kandydatów obsługiwanych przez tryb rekrutacji.
 - Zapis odbywa się przez propozycje walidowane pod kątem kategorii, długości, identyfikatora agenta i podstawowych wzorców danych prywatnych lub sekretów.
 - Propozycje są zapisywane lokalnie ze statusem `PROPOSED`; nie zmieniają automatycznie publicznych dokumentów.
-- Wypowiedź agenta nie jest automatycznie potwierdzonym faktem.
-- Zatwierdzanie przez właściciela, rozwiązywanie konfliktów i pełny audyt zmian pozostają do implementacji.
+- Właściciel może wyświetlić kolejkę, zatwierdzić lub odrzucić pojedynczą propozycję przez CLI. Zatwierdzenie wymaga sekretu `AI_CORPO_SHARED_MEMORY_OWNER_SECRET` o długości co najmniej 32 bajtów.
+- Zatwierdzone wpisy są publikowane do `WORLD_MEMORY.md` lub — dla kategorii `EVENT` — do `EVENT_LOG.md`. Identyfikator propozycji jest zapisywany w znaczniku, co umożliwia bezpieczne ponowienie po przerwaniu operacji.
+- Odrzucenie nie publikuje treści. Decyzje właściciela trafiają do lokalnego rejestru `shared_memory_review_audit.jsonl`.
+- Każdy nowy kontekst agenta odczytuje aktualną treść plików publicznych, więc zatwierdzony wpis jest widoczny bez restartu Agent Managera.
+- Wypowiedź agenta nie jest automatycznie potwierdzonym faktem. Pełny audyt wielowęzłowy i rozwiązywanie konfliktów pozostają do dalszej implementacji.
 
 ## Pliki
 - WORLD_MEMORY.md — aktualna, uporządkowana wiedza o świecie.
-- EVENT_LOG.md — chronologiczny rejestr istotnych wydarzeń.\n- `agent_manager_data/shared_memory_proposals.jsonl` — lokalna kolejka propozycji ze statusem `PROPOSED`; plik jest ignorowany przez Git.
+- EVENT_LOG.md — chronologiczny rejestr istotnych wydarzeń.\n- `agent_manager_data/shared_memory_proposals.jsonl` — lokalna kolejka propozycji i ich statusów; plik jest ignorowany przez Git.
+- `agent_manager_data/shared_memory_review_audit.jsonl` — lokalny rejestr decyzji właściciela; plik jest ignorowany przez Git.
 - ENTRY_TEMPLATE.md — szablon zgłoszenia nowego wpisu.
 
 ## Ograniczenia techniczne
 GitHub przechowuje dokumentację i wersjonowane dane. Kolejka propozycji działa lokalnie poza repozytorium; blokada pliku i `fsync` chronią pojedynczy zapis przed przeplotem w środowisku lokalnym, ale nie zapewniają synchronizacji między wieloma hostami. Przed uruchomieniem wielowęzłowym potrzebny będzie współdzielony magazyn transakcyjny, kontrola konfliktów, pełny audyt i procedura zatwierdzania.
 
-**Ograniczenia wdrożenia:** odczyt obejmuje obecnie wyłącznie `WORLD_MEMORY.md` i `EVENT_LOG.md`. Propozycje są zapisywane lokalnie i nie trafiają automatycznie do dokumentów publicznych. Nadal wymagany jest osobny proces zatwierdzania przez uprawnionego administratora. Nie oznacza to uruchomienia agentów ani aktywacji świata.
+**Obsługa CLI (z katalogu repozytorium):**
+
+```bash
+python3 -m agent_manager_v2 --shared-memory-list
+python3 -m agent_manager_v2 --shared-memory-approve SMP-ID --reason "Source verified"
+python3 -m agent_manager_v2 --shared-memory-reject SMP-ID --reason "Insufficient evidence"
+```
+
+Przed zatwierdzeniem lub odrzuceniem CLI pobiera sekret przez ukryty prompt. Ustaw lokalnie `AI_CORPO_SHARED_MEMORY_OWNER_SECRET` (minimum 32 bajty UTF-8) w środowisku procesu; nie zapisuj go w repozytorium ani w plikach pamięci. Propozycje i audyt mają lokalne uprawnienia plików ograniczone do właściciela.
+
+**Ograniczenia wdrożenia:** odczyt obejmuje wyłącznie `WORLD_MEMORY.md` i `EVENT_LOG.md`. Zatwierdzanie działa lokalnie przez CLI; panel GUI nie ma jeszcze widoku moderacji propozycji. Blokady plików nie synchronizują wielu hostów. Nie oznacza to uruchomienia agentów ani aktywacji świata.
