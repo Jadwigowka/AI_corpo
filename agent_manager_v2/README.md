@@ -279,3 +279,9 @@ domain writes: `writes_enabled=False` remains mandatory and unchanged.
 - CLI `--list` and `--dry-run` use the same role and audit trail.
 - Starting agents, opening manual agent chat and opening the company simulator require the separate `agent_runtime_operator` grant. The STOP control remains available as a safety action.
 - The GUI clears the agent tree, department choices and selected checkboxes on logout or before changing administrator identity.
+
+### CLI administrator operations
+
+- CLI `--inbox` and `--sent` use the same verified `communications_admin` grant and organization boundary as the GUI; they no longer call participant mailbox methods with a caller-supplied agent ID.
+- CLI `--send` requires `communications_admin` and may send only as a registered agent in the administrator's own organization. The operation is audited without recording message content.
+- CLI `--usage-report` requires `usage_report_reader` and is audited before reading local usage telemetry.
