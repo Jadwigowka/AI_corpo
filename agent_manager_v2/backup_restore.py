@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
+import tempfile
 from pathlib import Path
 from typing import Mapping
 
@@ -67,6 +69,52 @@ def verify_backup_bundle(bundle: bytes) -> dict:
         if actual != expected:
             raise BackupError(f"Checksum mismatch for {path!r}.")
     return payload
+
+
+
+def create_external_backup(
+    files: Mapping[str, str],
+    commit_sha: str,
+    destination: str | Path,
+    repository_root: str | Path,
+) -> Path:
+    """Write a verified backup atomically outside the repository tree.
+
+    Existing backup files are never overwritten. The destination must resolve
+    outside repository_root, including when either path contains symlinks.
+    """
+    repository = Path(repository_root).resolve()
+    target = Path(destination).expanduser().resolve()
+    if target == repository or repository in target.parents:
+        raise BackupError("Backup destination must be outside the repository.")
+    if target.exists():
+        raise BackupError("Backup destination already exists.")
+    bundle = build_backup_bundle(files, commit_sha)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    temporary_path = None
+    try:
+        descriptor, temporary_name = tempfile.mkstemp(
+            prefix=f".{target.name}.", suffix=".tmp", dir=str(target.parent)
+        )
+        temporary_path = Path(temporary_name)
+        with os.fdopen(descriptor, "wb") as stream:
+            stream.write(bundle)
+            stream.flush()
+            os.fsync(stream.fileno())
+        # Hard-link creation is atomic and fails rather than replacing an
+        # existing destination, including in a concurrent backup attempt.
+        os.link(temporary_path, target)
+        return target
+    except FileExistsError as exc:
+        raise BackupError("Backup destination already exists.") from exc
+    except OSError as exc:
+        raise BackupError(f"Could not create external backup: {exc}") from exc
+    finally:
+        if temporary_path is not None:
+            try:
+                temporary_path.unlink(missing_ok=True)
+            except OSError:
+                pass
 
 
 def restore_backup_bundle(bundle: bytes, destination: str | Path) -> tuple[str, ...]:
