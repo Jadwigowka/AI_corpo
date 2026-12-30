@@ -61,7 +61,7 @@ python3 -m agent_manager_v2 --shared-memory-approve SMP-ID --reason "Source veri
 python3 -m agent_manager_v2 --shared-memory-reject SMP-ID --reason "Insufficient evidence"
 ```
 
-Przed zatwierdzeniem lub odrzuceniem CLI pobiera sekret przez ukryty prompt, a GUI pyta o niego w oknie moderacji. Ustaw lokalnie `AI_CORPO_SHARED_MEMORY_OWNER_SECRET` (minimum 32 bajty UTF-8) w środowisku procesu; nie zapisuj go w repozytorium ani w plikach pamięci. Propozycje i audyt mają lokalne uprawnienia plików ograniczone do właściciela.
+Przed zatwierdzeniem lub odrzuceniem CLI pyta o ID administratora i organizacji, weryfikuje `DOMAIN_AUTH_SECRET` oraz grant `shared_memory_admin`, a następnie pobiera owner secret przez ukryty prompt. GUI pyta o owner secret w oknie moderacji. Ustaw lokalnie `AI_CORPO_SHARED_MEMORY_OWNER_SECRET` (minimum 32 bajty UTF-8) w środowisku procesu; nie zapisuj go w repozytorium ani w plikach pamięci. Propozycje i audyt mają lokalne uprawnienia plików ograniczone do właściciela.
 
 **Ograniczenia wdrożenia:** odczyt publicznej pamięci obejmuje wyłącznie `WORLD_MEMORY.md` i `EVENT_LOG.md`. Moderacja jest dostępna w CLI i panelu GUI Agent Managera; GUI wymaga roli `shared_memory_admin`, a zatwierdzenie/odrzucenie nadal wymaga osobnego owner secret. Blokady plików nie synchronizują wielu hostów. Nie oznacza to uruchomienia agentów ani aktywacji świata.
 
