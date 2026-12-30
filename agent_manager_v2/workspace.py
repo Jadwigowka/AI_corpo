@@ -291,6 +291,12 @@ class AgentManagerWorkspace:
         self.domain_admin_status.set(
             "Niezalogowany — zapisy domenowe pozostają wyłączone."
         )
+        if hasattr(self, "shared_memory_tree"):
+            self._shared_memory_records = {}
+            for item in self.shared_memory_tree.get_children():
+                self.shared_memory_tree.delete(item)
+            self.shared_memory_status.set("Zaloguj się z rolą shared_memory_admin, aby odczytać kolejkę.")
+            self._set_shared_memory_details("Dostęp do propozycji wymaga uprawnienia shared_memory_admin.")
 
     def _authenticate_domain_admin(self):
         actor_id = simpledialog.askstring(
@@ -340,6 +346,8 @@ class AgentManagerWorkspace:
                 f"Zalogowano: {actor.actor_id} | {actor.organization_id} | role: {', '.join(roles)} "
                 "| zapisy nadal WYŁĄCZONE"
             )
+            if hasattr(self, "shared_memory_tree"):
+                self._refresh_shared_memory()
         except (ValueError, OSError, PermissionError) as exc:
             self._logout_domain_admin()
             messagebox.showerror("Logowanie nieudane", str(exc), parent=self.root)
@@ -468,7 +476,9 @@ class AgentManagerWorkspace:
         self._refresh_shared_memory()
 
     def _shared_memory_service(self):
-        return SharedMemoryService(self.root_path)
+        return SharedMemoryService(
+            self.root_path, self.domain_admin_policy, self.domain_admin_actor
+        )
 
     def _selected_shared_memory_id(self):
         selection = self.shared_memory_tree.selection()
@@ -500,7 +510,7 @@ class AgentManagerWorkspace:
             )
             self._show_shared_memory_proposal()
         except (SharedMemoryError, OSError, ValueError) as exc:
-            self.shared_memory_status.set("Błąd odczytu kolejki")
+            self.shared_memory_status.set("Brak dostępu lub błąd odczytu kolejki")
             self._set_shared_memory_details(f"Nie można odczytać propozycji:\n{exc}")
 
     def _set_shared_memory_details(self, content):
