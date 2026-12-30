@@ -1,4 +1,5 @@
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -236,8 +237,11 @@ class WorkspaceHierarchyIntegrationTests(unittest.TestCase):
                 },
             },
             organizations={"AI-CORPO-000": {"name": "AI_corpo"}},
+            launchable_agents=[],
+            ok=True,
         )
         workspace.tree = FakeTree()
+        workspace.registry_summary = SimpleNamespace(set=lambda _value: None)
         workspace.activity = {}
         workspace.assignments = SimpleNamespace(
             resolve=lambda _agent_id, _department: {
@@ -246,7 +250,8 @@ class WorkspaceHierarchyIntegrationTests(unittest.TestCase):
             }
         )
 
-        workspace._refresh()
+        with patch("agent_manager_v2.workspace.authorize_audited_read"):
+            workspace._refresh()
 
         ceo_role = "org::AI-CORPO-000::team::Executive::role::Chief Executive Officer (AI role)::manager::Board"
         hr_department = "org::AI-CORPO-000::team::HR"
@@ -355,6 +360,8 @@ class UnemployedPlacementTests(unittest.TestCase):
                 }
             },
             organizations={"CORP-001": {"name": "Example Corp"}},
+            launchable_agents=[],
+            ok=True,
         )
         workspace.tree = FakeTree()
         workspace.activity = {}
