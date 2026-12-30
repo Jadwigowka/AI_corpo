@@ -46,6 +46,17 @@ class AuditedAdminReadTests(unittest.TestCase):
         self.assertNotIn("content", rows[0])
         self.assertNotIn("report", rows[0])
 
+    def test_global_report_role_cannot_be_granted_by_an_ordinary_org_scoped_entry(self):
+        org_only_policy = AuthorizationPolicy(
+            {("CORP-A", "platform_audit_reader"): frozenset({"ADMIN-001"})},
+            self.authenticator,
+        )
+        with self.assertRaises(AuthorizationError):
+            authorize_audited_read(
+                self.root, org_only_policy, self.actor,
+                "platform_audit_reader", "read_platform_audit", "reports/platform_audit",
+            )
+
     def test_missing_role_is_denied_and_audited(self):
         with self.assertRaises(AuthorizationError):
             authorize_audited_read(
