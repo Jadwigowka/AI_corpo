@@ -293,3 +293,26 @@ domain writes: `writes_enabled=False` remains mandatory and unchanged.
 ### Simulator development proposals
 
 The development proposal queue and proposal contents require the global `simulator_proposal_reviewer` grant. Reads, approvals and rejections are audited; logout clears the queue/details. A proposal commit still requires the separate explicit owner confirmation for the exact file set and remains limited to the configured non-main branch.
+
+### Local administrator grant configuration
+
+Create the ignored local file `agent_manager_data/domain_permissions.json`. Missing files grant no permissions; malformed or symlinked configuration is rejected.
+
+```json
+{
+  "version": 1,
+  "grants": [
+    {"organization_id": "ORG-A", "role": "agent_registry_reader", "actor_ids": ["ADMIN-A"]},
+    {"organization_id": "ORG-A", "role": "agent_runtime_operator", "actor_ids": ["ADMIN-A"]},
+    {"organization_id": "ORG-A", "role": "communications_admin", "actor_ids": ["ADMIN-A"]},
+    {"organization_id": "GLOBAL", "role": "domain_report_reader", "actor_ids": ["ADMIN-A"]},
+    {"organization_id": "GLOBAL", "role": "platform_audit_reader", "actor_ids": ["ADMIN-A"]},
+    {"organization_id": "GLOBAL", "role": "shared_memory_admin", "actor_ids": ["ADMIN-A"]},
+    {"organization_id": "GLOBAL", "role": "usage_report_reader", "actor_ids": ["ADMIN-A"]},
+    {"organization_id": "GLOBAL", "role": "company_simulator_operator", "actor_ids": ["ADMIN-A"]},
+    {"organization_id": "GLOBAL", "role": "simulator_proposal_reviewer", "actor_ids": ["ADMIN-A"]}
+  ]
+}
+```
+
+Replace `ORG-A` and `ADMIN-A` with the administrator's real organization and actor IDs. Global grants are explicit; they are not inherited from organization-level grants. Set `DOMAIN_AUTH_SECRET` to a secret of at least 32 UTF-8 bytes.
