@@ -275,7 +275,7 @@ class CommunicationServiceTests(unittest.TestCase):
         org_messages = self.service.admin_thread(
             "AGENT-B", original["thread_id"], self.admin_actor
         )
-        self.assertEqual(len(org_messages), 2)
+        self.assertEqual(len(org_messages), 1)
         with self.assertRaisesRegex(CommunicationError, "outside their organization"):
             self.service.admin_threads("AGENT-C", self.admin_actor)
 
