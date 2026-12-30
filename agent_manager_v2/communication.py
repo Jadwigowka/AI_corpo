@@ -813,8 +813,12 @@ class AgentMailbox:
     ) -> dict[str, Any]:
         if message_type not in {"DIRECT", "INTERNAL"}:
             raise CommunicationError("Agents may send only DIRECT or INTERNAL messages.")
+        if reply_to:
+            raise CommunicationError("Use AgentMailbox.reply() to respond inside an existing thread.")
         if not isinstance(recipient_ids, list) or not recipient_ids:
             raise CommunicationError("Agent messages require an explicit recipient list.")
+        if any(not isinstance(item, str) or not item for item in recipient_ids):
+            raise CommunicationError("Recipient IDs must be non-empty text.")
         if len(recipient_ids) > 10 or len(set(recipient_ids)) != len(recipient_ids):
             raise CommunicationError("Agent messages allow 1–10 unique recipients.")
         sender = self.service.agents[self.agent_id]
