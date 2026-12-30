@@ -20,7 +20,7 @@ class SharedMemoryServiceTests(unittest.TestCase):
         authenticator = ActorAuthenticator("unit-test-domain-auth-secret-32-bytes")
         actor = authenticator.authenticate("OWNER-001", "AI-CORPO-000")
         policy = AuthorizationPolicy(
-            {("AI-CORPO-000", "shared_memory_admin"): frozenset({"OWNER-001"})},
+            {("GLOBAL", "shared_memory_admin"): frozenset({"OWNER-001"})},
             authenticator,
         )
         self.service = SharedMemoryService(self.root, policy, actor)
