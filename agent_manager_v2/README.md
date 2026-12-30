@@ -265,3 +265,10 @@ domain writes: `writes_enabled=False` remains mandatory and unchanged.
 - Proposal queue reads and review attempts are recorded in `agent_manager_data/shared_memory_access_audit.jsonl`; the audit contains metadata only.
 - Audit writes are fail-closed and reject symlink targets. The separate owner secret remains required to approve or reject a proposal, so an administrator grant alone cannot publish a change.
 - The GUI clears the proposal cache on administrator logout. The local OS owner and trusted manager process remain outside this application-level boundary.
+
+### Administrator report access
+
+- Platform audits require `platform_audit_reader`; the GitHub HR/domain snapshot requires `domain_report_reader` in `agent_manager_data/domain_permissions.json`.
+- Both GUI and CLI report reads verify the HMAC-backed administrator identity and write allowed/denied metadata to `agent_manager_data/data_access_audit.jsonl` before reading report data.
+- Audit logging is fail-closed and rejects symlink targets. The GUI clears report and HR snapshot contents on administrator logout.
+- These are local application controls; the OS owner and trusted manager process remain outside the boundary.
