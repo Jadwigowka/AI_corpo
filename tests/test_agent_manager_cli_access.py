@@ -5,7 +5,7 @@ import sys
 import unittest
 from contextlib import redirect_stdout
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 
 class AgentManagerCliAccessTests(unittest.TestCase):
@@ -60,7 +60,7 @@ class AgentManagerCliAccessTests(unittest.TestCase):
         from agent_manager_v2.__main__ import main
 
         service = SimpleNamespace(
-            set_admin_authorization=unittest.mock.Mock(),
+            set_admin_authorization=Mock(),
             admin_inbox=unittest.mock.Mock(return_value=[{"message_id": "M-IN"}]),
             admin_sent=unittest.mock.Mock(return_value=[{"message_id": "M-SENT"}]),
             admin_send=unittest.mock.Mock(return_value={"message_id": "M-SEND"}),
