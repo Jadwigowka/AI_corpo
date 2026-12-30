@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -9,6 +10,8 @@ from .communication import CommunicationError, CommunicationService
 from .registry import RegistryLoader
 from .platform_audit import PlatformAuditor
 from .shared_memory_service import SharedMemoryError, SharedMemoryService
+from .authorization import ActorAuthenticator, AuthorizationPolicy, load_domain_permission_grants
+from .providers import load_env_file
 
 
 def main() -> int:
@@ -39,8 +42,17 @@ def main() -> int:
 
     root = args.root.resolve()
     if args.shared_memory_list or args.shared_memory_approve or args.shared_memory_reject:
-        shared_memory = SharedMemoryService(root)
         try:
+            load_env_file(root)
+            domain_secret = os.getenv("DOMAIN_AUTH_SECRET", "")
+            if len(domain_secret.encode("utf-8")) < 32:
+                raise SharedMemoryError("Configure DOMAIN_AUTH_SECRET with at least 32 UTF-8 bytes.")
+            actor_id = input("Administrator ID: ").strip()
+            organization_id = input("Organization ID: ").strip()
+            authenticator = ActorAuthenticator(domain_secret)
+            actor = authenticator.authenticate(actor_id, organization_id)
+            policy = AuthorizationPolicy(load_domain_permission_grants(root), authenticator)
+            shared_memory = SharedMemoryService(root, policy, actor)
             if args.shared_memory_list:
                 print(json.dumps(shared_memory.list_proposals(), ensure_ascii=False, indent=2))
                 return 0
@@ -53,7 +65,7 @@ def main() -> int:
             )
             print(json.dumps(result, ensure_ascii=False, indent=2))
             return 0
-        except SharedMemoryError as exc:
+        except (SharedMemoryError, ValueError, OSError) as exc:
             print(f"Shared Memory error: {exc}", file=sys.stderr)
             return 2
     if args.usage_report:
