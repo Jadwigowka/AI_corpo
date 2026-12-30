@@ -1,6 +1,6 @@
 # Bezpieczeństwo, prywatność i uprawnienia
 
-**Status: częściowo wdrożone. ACL jest dostępny jako fail-closed fundament; pełna integracja wszystkich punktów dostępu pozostaje wymagana.**
+**Status: częściowo wdrożone. ACL jest egzekwowany przy budowaniu kontekstu pamięci osobistej w runtime; pozostałe punkty dostępu nadal wymagają integracji.**
 
 ## Zasady
 1. Minimalne uprawnienia — agent otrzymuje wyłącznie dostęp niezbędny do roli.
@@ -39,3 +39,11 @@ Uwierzytelnianie, autoryzacja po stronie serwera, izolacja danych, walidacja wej
 - Manualne czaty: katalogi agenta z uprawnieniami 0700, pliki z uprawnieniami 0600, odrzucanie symlinków i atomowy zapis.
 
 Ograniczenie: ACL jest obecnie osobnym, testowanym prymitywem polityki. Nie oznacza to jeszcze, że każdy widok GUI, CLI, raport i proces administratora przechodzi przez ten sam punkt autoryzacji. Lokalny właściciel systemu operacyjnego nadal może odczytać lokalne pliki. Przed aktywacją produkcyjną należy podłączyć ACL do wszystkich ścieżek odczytu i zapisu oraz dodać audyt dostępu.
+
+
+## Runtime ACL enforcement
+- Budowanie kontekstu agenta autoryzuje odczyt jego katalogu pamięci jako PRIVATE; właściciel zasobu musi odpowiadać tożsamości agenta.
+- Każda udana i odrzucona próba jest zapisywana do `agent_manager_data/data_access_audit.jsonl` (aktor, czas, zasób, klasyfikacja, operacja, decyzja; bez treści pamięci).
+- Błąd zapisu audytu blokuje odczyt (fail-closed).
+- Runtime odrzuca dowiązania symboliczne i pliki profilu, których tożsamość nie odpowiada agentowi.
+- Ograniczenie: lokalny proces Agent Managera pozostaje zaufanym punktem wykonawczym. GUI administratora, raporty i odczyty mailboxa nie są jeszcze wszystkie objęte jednym audytowanym kontrolerem ACL.
