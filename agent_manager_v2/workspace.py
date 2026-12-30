@@ -36,6 +36,7 @@ from .shared_memory_service import SharedMemoryError, SharedMemoryService
 class AgentManagerWorkspace:
     def __init__(self, root: tk.Tk, root_path, report: AuditReport, communication: CommunicationService):
         self.root, self.root_path, self.report, self.communication = root, root_path, report, communication
+        self.admin_sensitive_windows = []
         self.assignments = ModelAssignments(root_path)
         self.client = ChatCompletionClient(root_path, self.assignments)
         self.gateway = AgentRuntimeGateway(root_path, report, communication)
@@ -277,7 +278,17 @@ class AgentManagerWorkspace:
         self.domain_admin_authenticator = None
         self.domain_admin_policy = AuthorizationPolicy({})
 
+    def _close_admin_sensitive_windows(self):
+        for window in list(self.admin_sensitive_windows):
+            try:
+                if window.winfo_exists():
+                    window.destroy()
+            except tk.TclError:
+                pass
+        self.admin_sensitive_windows = []
+
     def _logout_domain_admin(self):
+        self._close_admin_sensitive_windows()
         self.domain_admin_actor = None
         self.domain_admin_authenticator = None
         self.domain_admin_policy = AuthorizationPolicy({})
@@ -2017,7 +2028,10 @@ class AgentManagerWorkspace:
             messagebox.showerror("Brak uprawnień", str(exc), parent=self.root)
             return
         from simulator.desktop import open_company_simulator
-        open_company_simulator(self.root_path, self.root)
+        simulator_view = open_company_simulator(self.root_path, self.root)
+        simulator_window = getattr(simulator_view, "window", None)
+        if simulator_window is not None:
+            self.admin_sensitive_windows.append(simulator_window)
 
     def _open_mail(self):
         actor = self.domain_admin_actor
@@ -2036,6 +2050,7 @@ class AgentManagerWorkspace:
         window = tk.Toplevel(self.root)
         try:
             CommunicationWindow(window, self.communication, actor)
+            self.admin_sensitive_windows.append(window)
         except Exception:
             window.destroy()
             raise
@@ -2057,6 +2072,7 @@ class AgentManagerWorkspace:
 
     def _chat_window(self, agent_id):
         window = tk.Toplevel(self.root)
+        self.admin_sensitive_windows.append(window)
         window.title(f"Manual chat — {agent_id}")
         window.geometry("850x650")
         history = []
