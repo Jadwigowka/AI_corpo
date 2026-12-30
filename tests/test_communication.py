@@ -178,6 +178,34 @@ class CommunicationServiceTests(unittest.TestCase):
         self.assertEqual(len(self.service.admin_inbox("AGENT-B", global_actor)), 1)
         self.assertEqual(self.service.admin_inbox("AGENT-B", global_actor)[0]["message_id"], message["message_id"])
 
+
+    def test_admin_send_requires_org_scoped_grant_and_audits_without_content(self):
+        message = self.service.admin_send(
+            sender_id="AGENT-A",
+            recipient_ids=["AGENT-B"],
+            subject="Admin send",
+            body="This message body must not enter access audit records.",
+            actor=self.admin_actor,
+        )
+        self.assertEqual(message["sender_id"], "AGENT-A")
+        audit_path = self.root / "agent_manager_data" / "data_access_audit.jsonl"
+        rows = [json.loads(line) for line in audit_path.read_text(encoding="utf-8").splitlines()]
+        self.assertEqual(rows[-1]["action"], "admin_send_as_agent")
+        self.assertEqual(rows[-1]["decision"], "ALLOWED")
+        self.assertNotIn("subject", rows[-1])
+        self.assertNotIn("body", rows[-1])
+
+        with self.assertRaisesRegex(CommunicationError, "outside their organization"):
+            self.service.admin_send(
+                sender_id="AGENT-C",
+                recipient_ids=["AGENT-A"],
+                subject="Denied",
+                body="Must not be sent.",
+                actor=self.admin_actor,
+            )
+        rows = [json.loads(line) for line in audit_path.read_text(encoding="utf-8").splitlines()]
+        self.assertEqual(rows[-1]["decision"], "DENIED")
+
     def test_admin_mailbox_reads_are_audited_and_fail_closed(self):
         message = self._send()
         self.service.admin_inbox("AGENT-B", self.admin_actor)
