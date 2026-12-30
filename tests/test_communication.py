@@ -108,6 +108,16 @@ class CommunicationServiceTests(unittest.TestCase):
         self.assertNotIn("subject", rows[0])
         self.assertNotIn("body", rows[0])
 
+    def test_mailbox_read_fails_closed_when_access_audit_is_a_symlink(self):
+        message = self._send()
+        data_dir = self.root / "agent_manager_data"
+        outside = self.root / "outside-audit.jsonl"
+        outside.write_text("", encoding="utf-8")
+        (data_dir / "data_access_audit.jsonl").symlink_to(outside)
+        with self.assertRaisesRegex(CommunicationError, "audit logging failed"):
+            self.mailbox_b.get(message["message_id"])
+        self.assertEqual(outside.read_text(encoding="utf-8"), "")
+
     def test_read_receipt_is_idempotent(self):
         message = self._send()
         first = self.mailbox_b.read(message["message_id"])
