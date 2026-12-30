@@ -64,3 +64,6 @@ python3 -m agent_manager_v2 --shared-memory-reject SMP-ID --reason "Insufficient
 Przed zatwierdzeniem lub odrzuceniem CLI pobiera sekret przez ukryty prompt. Ustaw lokalnie `AI_CORPO_SHARED_MEMORY_OWNER_SECRET` (minimum 32 bajty UTF-8) w środowisku procesu; nie zapisuj go w repozytorium ani w plikach pamięci. Propozycje i audyt mają lokalne uprawnienia plików ograniczone do właściciela.
 
 **Ograniczenia wdrożenia:** odczyt obejmuje wyłącznie `WORLD_MEMORY.md` i `EVENT_LOG.md`. Zatwierdzanie działa lokalnie przez CLI; panel GUI nie ma jeszcze widoku moderacji propozycji. Blokady plików nie synchronizują wielu hostów. Nie oznacza to uruchomienia agentów ani aktywacji świata.
+
+## Dostęp do kolejki moderacji
+Odczyt propozycji i próby moderacji wymagają lokalnie uwierzytelnionego administratora z rolą `shared_memory_admin` skonfigurowaną w `agent_manager_data/domain_permissions.json`. Zdarzenia odczytu i odmowy trafiają do `agent_manager_data/shared_memory_access_audit.jsonl`; awaria audytu blokuje operację. Publikacja nadal wymaga osobnego owner secret. Nie jest to granica bezpieczeństwa wobec właściciela lokalnego systemu operacyjnego.
