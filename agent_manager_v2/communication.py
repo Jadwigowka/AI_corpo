@@ -500,14 +500,12 @@ class CommunicationService:
     def sent(self, agent_id: str) -> list[dict[str, Any]]:
         if not isinstance(agent_id, str) or agent_id not in self.agents:
             raise CommunicationError("Unknown sender ID.")
-        messages = [
-            item for item in self._messages().values()
+        status_index = self._status_index()
+        return [
+            self._with_status(item, status_index)
+            for item in self._messages().values()
             if item["sender_id"] == agent_id
         ]
-        for message in messages:
-            self._record_access_audit(agent_id, message, "ALLOWED")
-        status_index = self._status_index()
-        return [self._with_status(item, status_index) for item in messages]
 
     def get_message(self, message_id: str, actor_id: str) -> dict[str, Any]:
         if not isinstance(message_id, str) or not message_id:
