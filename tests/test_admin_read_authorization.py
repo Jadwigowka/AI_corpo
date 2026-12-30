@@ -114,6 +114,15 @@ class AuditedAdminReadTests(unittest.TestCase):
         self.assertEqual(rows[-1]["action"], "start_agent_runtime")
         self.assertEqual(rows[-1]["decision"], "ALLOWED")
 
+    def test_domain_permission_loader_rejects_symlink_configuration(self):
+        data_dir = self.root / "agent_manager_data"
+        data_dir.mkdir()
+        outside = self.root / "outside-permissions.json"
+        outside.write_text(json.dumps({"version": 1, "grants": []}), encoding="utf-8")
+        (data_dir / "domain_permissions.json").symlink_to(outside)
+        with self.assertRaises(ValueError):
+            load_domain_permission_grants(self.root)
+
     def test_domain_grant_loader_accepts_report_reader_roles(self):
         data_dir = self.root / "agent_manager_data"
         data_dir.mkdir()
