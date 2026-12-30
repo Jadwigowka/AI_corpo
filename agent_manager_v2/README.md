@@ -272,3 +272,10 @@ domain writes: `writes_enabled=False` remains mandatory and unchanged.
 - Both GUI and CLI report reads verify the HMAC-backed administrator identity and write allowed/denied metadata to `agent_manager_data/data_access_audit.jsonl` before reading report data.
 - Audit logging is fail-closed and rejects symlink targets. The GUI clears report and HR snapshot contents on administrator logout.
 - These are local application controls; the OS owner and trusted manager process remain outside the boundary.
+
+### Agent registry and runtime GUI access
+
+- The main agent/HR hierarchy and registry summary are hidden until a verified administrator has `agent_registry_reader`; manual and automatic registry refreshes are also gated and audited.
+- CLI `--list` and `--dry-run` use the same role and audit trail.
+- Starting agents, opening manual agent chat and opening the company simulator require the separate `agent_runtime_operator` grant. The STOP control remains available as a safety action.
+- The GUI clears the agent tree, department choices and selected checkboxes on logout or before changing administrator identity.
