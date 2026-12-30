@@ -10,6 +10,10 @@ class AgentMailWindowTests(unittest.TestCase):
         workspace = AgentManagerWorkspace.__new__(AgentManagerWorkspace)
         workspace.root = object()
         workspace.communication = object()
+        workspace.domain_admin_actor = object()
+        workspace.domain_admin_policy = type(
+            "Policy", (), {"authorize_read": lambda self, actor, role: None}
+        )()
         mail_window = object()
 
         with (
@@ -19,7 +23,7 @@ class AgentMailWindowTests(unittest.TestCase):
             workspace._open_mail()
 
         toplevel.assert_called_once_with(workspace.root)
-        communication_window.assert_called_once_with(mail_window, workspace.communication)
+        communication_window.assert_called_once_with(mail_window, workspace.communication, workspace.domain_admin_actor)
 
 
 if __name__ == "__main__":
