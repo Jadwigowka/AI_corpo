@@ -122,8 +122,9 @@ GITHUB_BRANCH=main
 AI_MAX_OUTPUT_TOKENS=1800
 AI_DAILY_BUDGET_USD=0
 AI_MONTHLY_BUDGET_USD=0
-# Optional future domain-write authentication secret (never commit this value)
+# Local domain administrator authentication secret (never commit this value)
 # DOMAIN_AUTH_SECRET=
+
 ```
 
 The provider/model assignments are saved locally in:
@@ -190,3 +191,32 @@ python3 -m agent_manager_v2 --shared-memory-reject SMP-ID --reason "Insufficient
 ```
 
 Zatwierdzenie lub odrzucenie wymaga sekretu `AI_CORPO_SHARED_MEMORY_OWNER_SECRET` o długości co najmniej 32 bajtów UTF-8. CLI pobiera go przez ukryty prompt. Sekret należy ustawić w środowisku lokalnego procesu; nie wolno umieszczać go w repozytorium. Decyzje są zapisywane w lokalnym rejestrze audytowym. Zatwierdzone wpisy są publikowane do publicznej pamięci, a następny odczyt kontekstu widzi je bez restartu managera. Zakładka **Shared Memory** w Tkinter Control Center pokazuje kolejkę, pełną treść i metadane propozycji oraz umożliwia zatwierdzenie lub odrzucenie po potwierdzeniu właściciela i podaniu sekretu w ukrytym polu. GUI korzysta z tego samego `SharedMemoryService` co CLI. Lokalna blokada plików nie zapewnia synchronizacji wielu hostów.
+
+
+### Local domain administrator permissions
+
+The domain tab can authenticate a local administrator against the HMAC proof
+mechanism and the local allowlist in
+`agent_manager_data/domain_permissions.json`. Set `DOMAIN_AUTH_SECRET` in
+the untracked local `.env` file; it must contain at least 32 UTF-8 bytes.
+The permissions file is local runtime configuration and must never be committed:
+
+```json
+{
+  "version": 1,
+  "grants": [
+    {
+      "organization_id": "AI-CORPO-000",
+      "role": "recruitment_write",
+      "actor_ids": ["HR-001"]
+    }
+  ]
+}
+```
+
+Supported roles are `recruitment_write`, `recruitment_decide`,
+`recruitment_admin`, `employment_admin` and
+`employment_start_confirm`. A missing file grants no permissions; malformed
+configuration and unknown roles are rejected. The GUI login only establishes
+a local authenticated identity and displays its grants. It does not enable
+domain writes: `writes_enabled=False` remains mandatory and unchanged.
