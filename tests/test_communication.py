@@ -10,6 +10,7 @@ from pathlib import Path
 
 from agent_manager_v2.runtime import AgentRuntimeGateway, RuntimeGateError
 from agent_manager_v2.authorization import ActorAuthenticator, AuthorizationPolicy, AuthenticatedActor
+from agent_manager_v2.desktop import visible_mailbox_agent_ids
 from agent_manager_v2.communication import (
     AgentMailbox,
     CommunicationError,
@@ -153,6 +154,17 @@ class CommunicationServiceTests(unittest.TestCase):
         self.assertTrue(any(row["action"] == "admin_read_mailbox" for row in rows))
         self.assertNotIn("body", rows[-1])
 
+
+    def test_mailbox_agent_selector_is_scoped_to_admin_organization(self):
+        self.assertEqual(
+            visible_mailbox_agent_ids(self.service, self.admin_actor),
+            ["AGENT-A", "AGENT-B"],
+        )
+        global_actor = self.authenticator.authenticate("GLOBAL-ADMIN", "GLOBAL")
+        self.assertEqual(
+            visible_mailbox_agent_ids(self.service, global_actor),
+            ["AGENT-A", "AGENT-B", "AGENT-C", "CANDIDATE-D"],
+        )
 
     def test_global_communications_admin_can_read_any_organization_mailbox(self):
         message = self._send()
