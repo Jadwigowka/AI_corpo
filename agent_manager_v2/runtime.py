@@ -43,6 +43,11 @@ class AgentRuntimeGateway:
         self.communication = communication
         self.agents = {row["agent_id"]: row for row in report.agents}
         self.shared_memory = SharedMemoryService(self.root)
+        try:
+            policy = DataAccessPolicy(load_data_access_grants(self.root))
+        except (OSError, ValueError) as exc:
+            raise RuntimeGateError(f"Data-access policy could not be loaded safely: {exc}") from exc
+        self.data_access = AuditedDataAccess(self.root, policy)
 
     def _require_verified_agent(self, agent_id: str) -> dict[str, str]:
         if not self.report.ok:
@@ -74,17 +79,44 @@ class AgentRuntimeGateway:
             raise RuntimeGateError(str(exc)) from exc
 
     def _read_personal_context(self, agent_id: str) -> tuple[dict[str, Any], dict[str, str]]:
-        memory_path = (self.root / "personal_memory" / agent_id).resolve()
-        if self.root not in memory_path.parents:
+        agent = self.agents.get(agent_id)
+        if agent is None:
+            raise RuntimeGateError("Unknown personal-memory owner.")
+        try:
+            self.data_access.authorize(
+                actor_id=agent_id,
+                actor_organization_id=(agent.get("current_organization_id") or "").strip() or None,
+                action="read",
+                resource=DataResource(
+                    resource_id=f"personal_memory/{agent_id}",
+                    classification="PRIVATE",
+                    owner_id=agent_id,
+                ),
+            )
+        except (PermissionError, OSError) as exc:
+            raise RuntimeGateError(f"Personal-memory access was denied: {exc}") from exc
+
+        memory_path = self.root / "personal_memory" / agent_id
+        resolved_memory = memory_path.resolve()
+        if self.root not in resolved_memory.parents or memory_path.is_symlink():
             raise RuntimeGateError("Personal-memory path escapes repository root.")
         memory: dict[str, str] = {}
         for filename in self.MEMORY_FILES:
             path = memory_path / filename
-            if not path.is_file():
-                raise RuntimeGateError(f"Missing personal-memory file: {filename}")
-            memory[filename] = path.read_text(encoding="utf-8")
+            resolved_path = path.resolve()
+            if path.is_symlink() or resolved_memory not in resolved_path.parents or not resolved_path.is_file():
+                raise RuntimeGateError(f"Missing or unsafe personal-memory file: {filename}")
+            memory[filename] = resolved_path.read_text(encoding="utf-8")
         profile_path = memory_path / "profil.json"
-        profile = json.loads(profile_path.read_text(encoding="utf-8"))
+        resolved_profile = profile_path.resolve()
+        if profile_path.is_symlink() or resolved_memory not in resolved_profile.parents or not resolved_profile.is_file():
+            raise RuntimeGateError("Missing or unsafe personal profile.")
+        try:
+            profile = json.loads(resolved_profile.read_text(encoding="utf-8"))
+        except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+            raise RuntimeGateError(f"Personal profile is invalid: {exc}") from exc
+        if not isinstance(profile, dict) or profile.get("agent_id") != agent_id:
+            raise RuntimeGateError("Personal profile identity does not match the requested owner.")
         return profile, memory
 
     def build_candidate_context(self, candidate_id: str) -> AgentContext:
