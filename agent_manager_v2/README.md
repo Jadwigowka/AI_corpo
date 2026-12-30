@@ -177,3 +177,16 @@ All of the above are local runtime data and must remain ignored by Git. Personal
 ## Testing
 
 GitHub Actions runs `compileall` and the unit test suite on pull requests. The Tkinter interface and real provider/GitHub API calls still require local smoke tests with valid credentials. No provider API call, GitHub commit by an agent, or agent launch has been performed as part of this implementation.
+
+
+## Shared Memory — moderacja propozycji
+
+Agenci mogą zgłaszać propozycje, ale nie mogą ich publikować ani zatwierdzać. Administrator może obsłużyć lokalną kolejkę przez:
+
+```bash
+python3 -m agent_manager_v2 --shared-memory-list
+python3 -m agent_manager_v2 --shared-memory-approve SMP-ID --reason "Source verified"
+python3 -m agent_manager_v2 --shared-memory-reject SMP-ID --reason "Insufficient evidence"
+```
+
+Zatwierdzenie lub odrzucenie wymaga sekretu `AI_CORPO_SHARED_MEMORY_OWNER_SECRET` o długości co najmniej 32 bajtów UTF-8. CLI pobiera go przez ukryty prompt. Sekret należy ustawić w środowisku lokalnego procesu; nie wolno umieszczać go w repozytorium. Decyzje są zapisywane w lokalnym rejestrze audytowym. Zatwierdzone wpisy są publikowane do publicznej pamięci, a następny odczyt kontekstu widzi je bez restartu managera. GUI nie ma jeszcze widoku moderacji, a lokalna blokada plików nie zapewnia synchronizacji wielu hostów.
