@@ -83,7 +83,7 @@ Ograniczenie: ACL jest obecnie osobnym, testowanym prymitywem polityki. Nie ozna
 
 ## Operacje CLI administratora
 - `--inbox` i `--sent` korzystają z uwierzytelnionego `communications_admin` i granicy organizacji; nie wywołują już metod skrzynki jako dowolnie wskazany agent.
-- `--send` wymaga `communications_admin` i pozwala wysyłać wyłącznie jako zarejestrowany agent z organizacji administratora. Audyt nie zapisuje treści wiadomości.
+- `--send` wymaga `communications_admin`; administrator organizacji może wysyłać jako agenci tej organizacji, a administrator `GLOBAL` jako dowolny zarejestrowany agent. Audyt nie zapisuje treści wiadomości.
 - `--usage-report` wymaga `usage_report_reader`; próba odczytu jest audytowana przed pobraniem telemetrii kosztów.
 
 ## Zakres GLOBAL i granice organizacji
