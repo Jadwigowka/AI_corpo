@@ -276,3 +276,39 @@ class RuntimeGatewayTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+
+class RuntimePersonalMemoryAccessTests(unittest.TestCase):
+    def _gateway(self, root: Path):
+        RegistryLoaderTests().make_root(root, runtime_status="verified")
+        report = RegistryLoader(root).load()
+        self.assertTrue(report.ok, report.errors)
+        communication = CommunicationService(root, report.agents, enabled=False)
+        return AgentRuntimeGateway(root, report, communication)
+
+    def test_runtime_context_read_is_acl_checked_and_audited(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            gateway = self._gateway(root)
+            context = gateway.build_context("AGENT-001")
+            self.assertEqual(context.profile["agent_id"], "AGENT-001")
+            audit_path = root / "agent_manager_data" / "data_access_audit.jsonl"
+            rows = [json.loads(line) for line in audit_path.read_text(encoding="utf-8").splitlines()]
+            self.assertEqual(len(rows), 1)
+            self.assertEqual(rows[0]["actor_id"], "AGENT-001")
+            self.assertEqual(rows[0]["resource_id"], "personal_memory/AGENT-001")
+            self.assertEqual(rows[0]["classification"], "PRIVATE")
+            self.assertEqual(rows[0]["decision"], "ALLOWED")
+
+    def test_runtime_rejects_personal_memory_symlink_escape(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            gateway = self._gateway(root)
+            memory_dir = root / "personal_memory" / "AGENT-001"
+            outside = root / "outside.md"
+            outside.write_text("must not be read", encoding="utf-8")
+            (memory_dir / "pamiec.md").unlink()
+            (memory_dir / "pamiec.md").symlink_to(outside)
+            with self.assertRaisesRegex(RuntimeGateError, "unsafe personal-memory file"):
+                gateway.build_context("AGENT-001")
