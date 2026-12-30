@@ -97,6 +97,24 @@ def main() -> int:
         platform_report = PlatformAuditor(root).run()
         print(json.dumps(platform_report.summary(), ensure_ascii=False, indent=2))
         return 0 if platform_report.ok else 2
+    if args.list or args.dry_run:
+        try:
+            load_env_file(root)
+            domain_secret = os.getenv("DOMAIN_AUTH_SECRET", "")
+            if len(domain_secret.encode("utf-8")) < 32:
+                raise AuthorizationError("Configure DOMAIN_AUTH_SECRET with at least 32 UTF-8 bytes.")
+            actor_id = input("Administrator ID: ").strip()
+            organization_id = input("Organization ID: ").strip()
+            authenticator = ActorAuthenticator(domain_secret)
+            actor = authenticator.authenticate(actor_id, organization_id)
+            policy = AuthorizationPolicy(load_domain_permission_grants(root), authenticator)
+            authorize_audited_read(
+                root, policy, actor, "agent_registry_reader",
+                "read_agent_registry_cli", "agent_registry",
+            )
+        except (AuthorizationError, ValueError, OSError) as exc:
+            print(f"Registry access denied: {exc}", file=sys.stderr)
+            return 2
     report = RegistryLoader(root).load()
     if not report.ok:
         print("Registry audit failed:", file=sys.stderr)
