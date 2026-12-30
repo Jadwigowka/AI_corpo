@@ -811,6 +811,24 @@ class AgentMailbox:
         message_type: str = "DIRECT",
         reply_to: str | None = None,
     ) -> dict[str, Any]:
+        if message_type not in {"DIRECT", "INTERNAL"}:
+            raise CommunicationError("Agents may send only DIRECT or INTERNAL messages.")
+        if not isinstance(recipient_ids, list) or not recipient_ids:
+            raise CommunicationError("Agent messages require an explicit recipient list.")
+        if len(recipient_ids) > 10 or len(set(recipient_ids)) != len(recipient_ids):
+            raise CommunicationError("Agent messages allow 1–10 unique recipients.")
+        sender = self.service.agents[self.agent_id]
+        sender_org = self.service._organization(sender)
+        if not sender_org:
+            raise CommunicationError("An agent without a current organization cannot send new agent messages.")
+        for recipient_id in recipient_ids:
+            recipient = self.service.agents.get(recipient_id)
+            if not recipient or recipient.get("runtime_status", "").strip() != "verified":
+                raise CommunicationError(f"Recipient is not a verified agent: {recipient_id}")
+            if self.service._organization(recipient) != sender_org:
+                raise CommunicationError("New agent messages are restricted to the sender's current organization.")
+            if recipient_id == self.agent_id:
+                raise CommunicationError("An agent cannot send a message to itself.")
         return self.service.send(
             sender_id=self.agent_id,
             recipient_ids=recipient_ids,
@@ -857,10 +875,11 @@ class AgentMailbox:
         )
         if not recipients or self.agent_id in recipients:
             raise CommunicationError("The original message has no eligible reply recipient.")
-        return self.send(
-            recipients,
-            subject,
-            body,
+        return self.service.send(
+            sender_id=self.agent_id,
+            recipient_ids=recipients,
+            subject=subject,
+            body=body,
             message_type="DIRECT",
             reply_to=original_message_id,
         )
