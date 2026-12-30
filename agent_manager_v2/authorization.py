@@ -78,6 +78,16 @@ class AuthorizationPolicy:
         self._grants = MappingProxyType(normalized)
         self._authenticator = authenticator
 
+    def authorize_read(self, actor: AuthenticatedActor, role: str) -> None:
+        """Authorize a read-only administrative capability using a verified actor proof."""
+        if self._authenticator is None or not self._authenticator.verify(actor):
+            raise AuthorizationError("Actor identity has no valid proof from the trusted manager authenticator.")
+        if not isinstance(role, str) or not role.strip():
+            raise AuthorizationError("A read permission role is required.")
+        allowed = self._grants.get((actor.organization_id, role), frozenset())
+        if actor.actor_id not in allowed:
+            raise AuthorizationError(f"Actor lacks the required {role!r} permission.")
+
     def authorize(self, actor: AuthenticatedActor, command: DomainCommand) -> None:
         if self._authenticator is None or not self._authenticator.verify(actor):
             raise AuthorizationError("Actor identity has no valid proof from the trusted manager authenticator.")
@@ -107,7 +117,7 @@ def load_domain_permission_grants(root_path: str | Path) -> dict[tuple[str, str]
         raise ValueError("Domain permission configuration must contain only version and grants.")
     if payload.get("version") != 1 or not isinstance(payload.get("grants"), list):
         raise ValueError("Unsupported domain permission configuration format.")
-    allowed_roles = set(AuthorizationPolicy.REQUIRED_ROLE.values())
+    allowed_roles = set(AuthorizationPolicy.REQUIRED_ROLE.values()) | {"communications_admin"}
     grants: dict[tuple[str, str], frozenset[str]] = {}
     for item in payload["grants"]:
         if not isinstance(item, dict) or set(item) != {"organization_id", "role", "actor_ids"}:
