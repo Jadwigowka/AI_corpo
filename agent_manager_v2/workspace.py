@@ -358,7 +358,11 @@ class AgentManagerWorkspace:
             policy = AuthorizationPolicy(grants, authenticator)
             roles = sorted(
                 role for (org_id, role), actor_ids in grants.items()
-                if org_id == actor.organization_id and actor.actor_id in actor_ids
+                if actor.actor_id in actor_ids
+                and (
+                    org_id == actor.organization_id
+                    or (org_id == "GLOBAL" and role in AuthorizationPolicy.GLOBAL_READ_ROLES)
+                )
             )
             if not roles:
                 raise PermissionError(
