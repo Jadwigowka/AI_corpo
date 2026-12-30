@@ -6,6 +6,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from agent_manager_v2.shared_memory_service import SharedMemoryError, SharedMemoryService
+from agent_manager_v2.authorization import ActorAuthenticator, AuthorizationPolicy
 
 
 class SharedMemoryServiceTests(unittest.TestCase):
@@ -16,10 +17,51 @@ class SharedMemoryServiceTests(unittest.TestCase):
         memory.mkdir()
         (memory / "WORLD_MEMORY.md").write_text("# Public facts\nNo approved events yet.\n", encoding="utf-8")
         (memory / "EVENT_LOG.md").write_text("# Events\nEmpty.\n", encoding="utf-8")
-        self.service = SharedMemoryService(self.root)
+        authenticator = ActorAuthenticator("unit-test-domain-auth-secret-32-bytes")
+        actor = authenticator.authenticate("OWNER-001", "AI-CORPO-000")
+        policy = AuthorizationPolicy(
+            {("AI-CORPO-000", "shared_memory_admin"): frozenset({"OWNER-001"})},
+            authenticator,
+        )
+        self.service = SharedMemoryService(self.root, policy, actor)
 
     def tearDown(self):
         self.temp.cleanup()
+
+    def test_proposal_queue_access_is_audited_and_requires_verified_admin(self):
+        proposal = self.service.propose(
+            agent_id="AGENT-001", category="WORLD_FACT",
+            title="Queue item", content="Pending public fact.",
+            source="Test source.",
+        )
+        self.assertEqual(self.service.list_proposals()[0]["proposal_id"], proposal["proposal_id"])
+        audit = self.root / "agent_manager_data/shared_memory_access_audit.jsonl"
+        events = [json.loads(line) for line in audit.read_text(encoding="utf-8").splitlines()]
+        self.assertEqual(events[-1]["decision"], "ALLOWED")
+        self.assertEqual(events[-1]["action"], "list_shared_memory_proposals")
+
+        denied = SharedMemoryService(self.root, AuthorizationPolicy({}, ActorAuthenticator(
+            "unit-test-domain-auth-secret-32-bytes"
+        )), self.service.actor)
+        with self.assertRaises(SharedMemoryError):
+            denied.list_proposals()
+        events = [json.loads(line) for line in audit.read_text(encoding="utf-8").splitlines()]
+        self.assertEqual(events[-1]["decision"], "DENIED")
+
+    def test_shared_memory_access_fails_closed_when_audit_is_a_symlink(self):
+        proposal = self.service.propose(
+            agent_id="AGENT-001", category="WORLD_FACT",
+            title="Queue item", content="Pending public fact.",
+            source="Test source.",
+        )
+        audit = self.root / "agent_manager_data/shared_memory_access_audit.jsonl"
+        audit.parent.mkdir(parents=True, exist_ok=True)
+        outside = self.root / "outside-audit.jsonl"
+        outside.write_text("", encoding="utf-8")
+        audit.symlink_to(outside)
+        with self.assertRaises(SharedMemoryError):
+            self.service.list_proposals()
+        self.assertEqual(outside.read_text(encoding="utf-8"), "")
 
     def test_reads_only_public_world_documents(self):
         result = self.service.read_public_memory()
