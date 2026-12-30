@@ -48,10 +48,16 @@ class SharedMemoryService:
             raise SharedMemoryError("Shared-memory path escapes repository root.")
 
     def _locked(self):
-        self.data_dir.mkdir(parents=True, exist_ok=True)
+        if self.data_dir.is_symlink() or self.lock_file.is_symlink():
+            raise SharedMemoryError("Shared-memory storage paths must not be symlinks.")
+        self.data_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
         os.chmod(self.data_dir, 0o700)
-        stream = self.lock_file.open("a+", encoding="utf-8")
-        os.chmod(self.lock_file, 0o600)
+        flags = os.O_RDWR | os.O_APPEND | os.O_CREAT
+        if hasattr(os, "O_NOFOLLOW"):
+            flags |= os.O_NOFOLLOW
+        descriptor = os.open(self.lock_file, flags, 0o600)
+        stream = os.fdopen(descriptor, "a+", encoding="utf-8")
+        os.fchmod(stream.fileno(), 0o600)
         fcntl.flock(stream.fileno(), fcntl.LOCK_EX)
         return stream
 
@@ -124,6 +130,8 @@ class SharedMemoryService:
         }
         with self._locked() as stream:
             try:
+                if self.proposals_file.is_symlink():
+                    raise SharedMemoryError("Shared-memory proposal storage must not be a symlink.")
                 with self.proposals_file.open("a", encoding="utf-8") as proposals:
                     os.chmod(self.proposals_file, 0o600)
                     fcntl.flock(proposals.fileno(), fcntl.LOCK_EX)
@@ -183,6 +191,8 @@ class SharedMemoryService:
             raise SharedMemoryError("Unsupported proposal status.")
         with self._locked() as lock:
             try:
+                if self.proposals_file.is_symlink():
+                    raise SharedMemoryError("Shared-memory proposal storage must not be a symlink.")
                 if not self.proposals_file.exists():
                     return []
                 records = []
@@ -234,16 +244,26 @@ class SharedMemoryService:
             raise SharedMemoryError("Review reason must not exceed 1000 characters.")
         expected_secret = os.environ.get("AI_CORPO_SHARED_MEMORY_OWNER_SECRET", "")
         if len(expected_secret.encode("utf-8")) < 32 or not isinstance(owner_secret, str):
+            try:
+                self._record_access_event("owner_secret_verification", "DENIED", proposal_id)
+            except OSError as exc:
+                raise SharedMemoryError(f"Owner review blocked because audit logging failed: {exc}") from exc
             raise SharedMemoryError(
                 "Owner review is disabled: configure AI_CORPO_SHARED_MEMORY_OWNER_SECRET "
                 "with at least 32 UTF-8 bytes."
             )
         if not hmac.compare_digest(expected_secret, owner_secret):
+            try:
+                self._record_access_event("owner_secret_verification", "DENIED", proposal_id)
+            except OSError as exc:
+                raise SharedMemoryError(f"Owner review blocked because audit logging failed: {exc}") from exc
             raise SharedMemoryError("Owner authentication failed.")
 
         with self._locked() as lock:
             try:
                 proposals = []
+                if self.proposals_file.is_symlink():
+                    raise SharedMemoryError("Shared-memory proposal storage must not be a symlink.")
                 if self.proposals_file.exists():
                     seen_ids: set[str] = set()
                     for line_number, line in enumerate(
@@ -309,7 +329,9 @@ class SharedMemoryService:
                 fcntl.flock(lock.fileno(), fcntl.LOCK_UN)
 
     def _append_audit_once(self, event: dict[str, Any]) -> None:
-        self.data_dir.mkdir(parents=True, exist_ok=True)
+        self.data_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
+        if self.data_dir.is_symlink() or self.audit_file.is_symlink():
+            raise SharedMemoryError("Shared-memory review audit paths must not be symlinks.")
         existing_ids = set()
         if self.audit_file.exists():
             for line_number, line in enumerate(
@@ -325,11 +347,17 @@ class SharedMemoryService:
                     existing_ids.add(record["event_id"])
         if event["event_id"] in existing_ids:
             return
-        with self.audit_file.open("a", encoding="utf-8") as stream:
-            os.chmod(self.audit_file, 0o600)
+        flags = os.O_WRONLY | os.O_APPEND | os.O_CREAT
+        if hasattr(os, "O_NOFOLLOW"):
+            flags |= os.O_NOFOLLOW
+        descriptor = os.open(self.audit_file, flags, 0o600)
+        with os.fdopen(descriptor, "a", encoding="utf-8") as stream:
+            os.fchmod(stream.fileno(), 0o600)
+            fcntl.flock(stream.fileno(), fcntl.LOCK_EX)
             stream.write(json.dumps(event, ensure_ascii=False, sort_keys=True) + "\n")
             stream.flush()
             os.fsync(stream.fileno())
+            fcntl.flock(stream.fileno(), fcntl.LOCK_UN)
 
     def _publish_proposal(self, proposal: dict[str, Any]) -> None:
         filename = "EVENT_LOG.md" if proposal["category"] == "EVENT" else "WORLD_MEMORY.md"
