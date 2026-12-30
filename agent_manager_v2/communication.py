@@ -84,8 +84,8 @@ class CommunicationService:
                     "event_id": uuid.uuid4().hex,
                     "timestamp": self._timestamp(),
                     "actor_id": actor_id,
-                    "actor_organization_id": self._organization(actor) or None,
-                    "action": "read_mailbox_message",
+                    "actor_organization_id": organization_id or self._organization(actor) or None,
+                    "action": action,
                     "resource_id": f"mailbox/{message.get('message_id', 'unknown')}",
                     "classification": message.get("classification", "UNKNOWN"),
                     "decision": decision,
@@ -564,17 +564,6 @@ class CommunicationService:
             self._record_status_event(message["message_id"], "DELIVERED", agent_id)
         status_index = self._status_index()
         return [self._with_status(item, status_index) for item in messages]
-
-    def admin_inbox(self, agent_id: str) -> list[dict[str, Any]]:
-        """Read a mailbox for the privileged GUI without impersonating delivery."""
-        if not isinstance(agent_id, str) or agent_id not in self.agents:
-            raise CommunicationError("Unknown recipient ID.")
-        status_index = self._status_index()
-        return [
-            self._with_status(item, status_index)
-            for item in self._messages().values()
-            if agent_id in item["recipient_ids"]
-        ]
 
     def sent(self, agent_id: str) -> list[dict[str, Any]]:
         if not isinstance(agent_id, str) or agent_id not in self.agents:
