@@ -318,6 +318,7 @@ class AgentManagerWorkspace:
             self.domain_status.set("Snapshot ukryty po wylogowaniu.")
 
     def _authenticate_domain_admin(self):
+        self._logout_domain_admin()
         actor_id = simpledialog.askstring(
             "Logowanie administratora", "ID administratora:", parent=self.root
         )
@@ -1023,7 +1024,11 @@ class AgentManagerWorkspace:
                 f"Odczyt lub walidacja nie powiodły się:\n{type(exc).__name__}: {exc}\n\n"
                 "Nie wykonano żadnego zapisu."
             )
-            self.domain_status.set("Status: błąd połączenia lub walidacji")
+            self.domain_status.set("Status: błąd połączenia, autoryzacji lub walidacji")
+            if isinstance(exc, AuthorizationError):
+                for item in self.employment_tree.get_children():
+                    self.employment_tree.delete(item)
+                self.employment_summary.set("Brak autoryzowanego dostępu do danych HR.")
         self.domain_snapshot_text.configure(state="normal")
         self.domain_snapshot_text.delete("1.0", tk.END)
         self.domain_snapshot_text.insert("1.0", summary)
