@@ -996,6 +996,35 @@ class PayrollSimulator:
                     f"Payroll destination account collision for employee {employee_id}."
                 )
 
+            employer_expense_account_id = self.economy.ensure_financial_account(
+                "ORGANIZATION", organization_id, "EXPENSE",
+            )["account_id"]
+            employee_income_account_id = self.economy.ensure_financial_account(
+                "AGENT", employee_id, "REVENUE",
+            )["account_id"]
+            employer_tax_payable_account_id = ""
+            employee_tax_expense_account_id = ""
+            government_tax_revenue_account_id = ""
+            government_id = ""
+            if payment["withheld_minor"] > 0:
+                employer_tax_payable_account_id = self.economy.ensure_financial_account(
+                    "ORGANIZATION", organization_id, "LIABILITY",
+                )["account_id"]
+                employee_tax_expense_account_id = self.economy.ensure_financial_account(
+                    "AGENT", employee_id, "EXPENSE",
+                )["account_id"]
+                tax_account = next(
+                    (item for item in self.economy._load_snapshot()[0]
+                     if item["account_id"] == payment["tax_account_id"]),
+                    None,
+                )
+                if tax_account is None or tax_account.get("owner_type") != "GOVERNMENT":
+                    raise SimulationError("Payroll tax destination must be an existing government asset account.")
+                government_id = tax_account["owner_id"]
+                government_tax_revenue_account_id = self.economy.ensure_financial_account(
+                    "GOVERNMENT", government_id, "REVENUE",
+                )["account_id"]
+
             net_transfer = self.economy.transfer(
                 source_account_id,
                 payee_account_id,
@@ -1006,6 +1035,17 @@ class PayrollSimulator:
                 f"Monthly salary for {employee_id}, period {period}.",
                 owner_secret=owner_secret,
                 transaction_type="PAYROLL",
+                accounting={
+                    "kind": "PAYROLL_WAGE",
+                    "organization_id": organization_id,
+                    "employee_id": employee_id,
+                    "gross_amount_minor": payment["monthly_salary_minor"],
+                    "withheld_amount_minor": payment["withheld_minor"],
+                    "employer_expense_account_id": employer_expense_account_id,
+                    "employee_income_account_id": employee_income_account_id,
+                    "employer_tax_payable_account_id": employer_tax_payable_account_id,
+                    "employee_tax_expense_account_id": employee_tax_expense_account_id,
+                },
             )
             tax_transfer = None
             if payment["withheld_minor"] > 0:
@@ -1022,6 +1062,13 @@ class PayrollSimulator:
                     ),
                     owner_secret=owner_secret,
                     transaction_type="INTERNAL_TRANSFER",
+                    accounting={
+                        "kind": "PAYROLL_TAX_REMITTANCE",
+                        "organization_id": organization_id,
+                        "government_id": government_id,
+                        "employer_tax_payable_account_id": employer_tax_payable_account_id,
+                        "government_tax_revenue_account_id": government_tax_revenue_account_id,
+                    },
                 )
             results.append({
                 "employee_id": employee_id,
