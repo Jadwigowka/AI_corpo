@@ -1,0 +1,99 @@
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+from agent_manager_v2.authorization import (
+    ActorAuthenticator,
+    AuthorizationError,
+    AuthorizationPolicy,
+    authorize_audited_read,
+    load_domain_permission_grants,
+)
+
+
+class AuditedAdminReadTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.root = Path(self.temp.name)
+        self.authenticator = ActorAuthenticator("admin-report-auth-secret-at-least-32-bytes")
+        self.actor = self.authenticator.authenticate("ADMIN-001", "CORP-A")
+        self.policy = AuthorizationPolicy(
+            {
+                ("CORP-A", "platform_audit_reader"): frozenset({"ADMIN-001"}),
+                ("CORP-A", "domain_report_reader"): frozenset({"ADMIN-001"}),
+            },
+            self.authenticator,
+        )
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def test_allowed_report_read_is_audited_without_report_content(self):
+        authorize_audited_read(
+            self.root, self.policy, self.actor,
+            "platform_audit_reader", "read_platform_audit", "reports/platform_audit",
+        )
+        audit = self.root / "agent_manager_data" / "data_access_audit.jsonl"
+        rows = [json.loads(line) for line in audit.read_text(encoding="utf-8").splitlines()]
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["decision"], "ALLOWED")
+        self.assertEqual(rows[0]["actor_id"], "ADMIN-001")
+        self.assertEqual(rows[0]["actor_organization_id"], "CORP-A")
+        self.assertEqual(rows[0]["classification"], "CONFIDENTIAL")
+        self.assertNotIn("content", rows[0])
+        self.assertNotIn("report", rows[0])
+
+    def test_missing_role_is_denied_and_audited(self):
+        with self.assertRaises(AuthorizationError):
+            authorize_audited_read(
+                self.root, AuthorizationPolicy({}, self.authenticator), self.actor,
+                "domain_report_reader", "read_domain_hr_snapshot", "reports/domain_hr_snapshot",
+            )
+        audit = self.root / "agent_manager_data" / "data_access_audit.jsonl"
+        rows = [json.loads(line) for line in audit.read_text(encoding="utf-8").splitlines()]
+        self.assertEqual(rows[-1]["decision"], "DENIED")
+
+    def test_forged_actor_is_denied_and_audited(self):
+        from dataclasses import replace
+        forged = replace(self.actor, proof="invalid")
+        with self.assertRaises(AuthorizationError):
+            authorize_audited_read(
+                self.root, self.policy, forged,
+                "platform_audit_reader", "read_platform_audit", "reports/platform_audit",
+            )
+        audit = self.root / "agent_manager_data" / "data_access_audit.jsonl"
+        rows = [json.loads(line) for line in audit.read_text(encoding="utf-8").splitlines()]
+        self.assertEqual(rows[-1]["decision"], "DENIED")
+
+    def test_audit_symlink_blocks_authorized_report_read(self):
+        data_dir = self.root / "agent_manager_data"
+        data_dir.mkdir()
+        outside = self.root / "outside.jsonl"
+        outside.write_text("", encoding="utf-8")
+        (data_dir / "data_access_audit.jsonl").symlink_to(outside)
+        with self.assertRaises(AuthorizationError):
+            authorize_audited_read(
+                self.root, self.policy, self.actor,
+                "platform_audit_reader", "read_platform_audit", "reports/platform_audit",
+            )
+        self.assertEqual(outside.read_text(encoding="utf-8"), "")
+
+    def test_domain_grant_loader_accepts_report_reader_roles(self):
+        data_dir = self.root / "agent_manager_data"
+        data_dir.mkdir()
+        path = data_dir / "domain_permissions.json"
+        path.write_text(json.dumps({
+            "version": 1,
+            "grants": [
+                {"organization_id": "CORP-A", "role": "platform_audit_reader", "actor_ids": ["ADMIN-001"]},
+                {"organization_id": "CORP-A", "role": "domain_report_reader", "actor_ids": ["ADMIN-001"]},
+            ],
+        }), encoding="utf-8")
+        grants = load_domain_permission_grants(self.root)
+        self.assertIn(("CORP-A", "platform_audit_reader"), grants)
+        self.assertIn(("CORP-A", "domain_report_reader"), grants)
+
+
+if __name__ == "__main__":
+    unittest.main()
