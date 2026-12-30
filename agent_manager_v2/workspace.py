@@ -285,6 +285,7 @@ class AgentManagerWorkspace:
         self.domain_admin_actor = None
         self.domain_admin_authenticator = None
         self.domain_admin_policy = AuthorizationPolicy({})
+        self.communication.set_admin_authorization(None)
         if hasattr(self, "domain_write_service"):
             self.domain_write_service.set_authorization(self.domain_admin_policy)
         self.domain_admin_status.set(
@@ -332,6 +333,7 @@ class AgentManagerWorkspace:
             self.domain_admin_actor = actor
             self.domain_admin_authenticator = authenticator
             self.domain_admin_policy = policy
+            self.communication.set_admin_authorization(policy)
             if hasattr(self, "domain_write_service"):
                 self.domain_write_service.set_authorization(policy)
             self.domain_admin_status.set(
@@ -1825,8 +1827,25 @@ class AgentManagerWorkspace:
         open_company_simulator(self.root_path, self.root)
 
     def _open_mail(self):
+        actor = self.domain_admin_actor
+        if actor is None:
+            messagebox.showwarning(
+                "Wymagane logowanie",
+                "Zaloguj się jako administrator z uprawnieniem communications_admin.",
+                parent=self.root,
+            )
+            return
+        try:
+            self.domain_admin_policy.authorize_read(actor, "communications_admin")
+        except PermissionError as exc:
+            messagebox.showerror("Brak uprawnień", str(exc), parent=self.root)
+            return
         window = tk.Toplevel(self.root)
-        CommunicationWindow(window, self.communication)
+        try:
+            CommunicationWindow(window, self.communication, actor)
+        except Exception:
+            window.destroy()
+            raise
 
     def _open_chat(self):
         ids = self._selected()
