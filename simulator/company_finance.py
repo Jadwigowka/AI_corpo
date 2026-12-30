@@ -216,8 +216,9 @@ class CompanyFinanceSimulator:
             },
             "reporting_limitations": [
                 "Revenue and expenses include only balances posted to REVENUE and EXPENSE accounts.",
-                "Asset transfers such as customer settlements and payroll are not automatically reclassified as revenue or expenses.",
-                "The recorded result is not a complete profit-and-loss statement until every business flow posts its accounting recognition entries.",
+                "Priced customer and intercompany settlements recognize seller revenue and buyer purchase expense in the same signed journal transaction.",
+                "Payroll cash transfers are not yet reclassified into employer expense and employee income accounts.",
+                "The recorded result is not a complete profit-and-loss statement until payroll, production costs, inventory consumption and other business flows post their accounting recognition entries.",
                 "Inventory quantities and physical assets are not valued by this ledger report.",
             ],
             "official_world_modified": False,
