@@ -7,6 +7,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from simulator.economy import EconomyError, EconomySimulator
+from simulator.company_finance import CompanyFinanceSimulator
 from simulator.engine import SimulationEngine, SimulationError
 from simulator.payroll import PayrollSimulator
 from simulator.store import utc_iso
@@ -144,9 +145,16 @@ class PayrollSimulatorTests(unittest.TestCase):
         self.assertEqual(len(payroll_transactions), 2)
         self.assertEqual(
             sum(item["balance_minor"] for item in self.economy.report()["accounts"]
-                if item["owner_type"] == "AGENT"),
+                if item["owner_type"] == "AGENT" and item["account_type"] == "ASSET"),
             3000,
         )
+        financial_report = CompanyFinanceSimulator(self.engine).report("ACME-001")["organization"]
+        self.assertEqual(financial_report["income_statement"]["recorded_expenses_minor"], 3000)
+        agent_revenue = sum(
+            item["balance_minor"] for item in self.economy.report()["accounts"]
+            if item["owner_type"] == "AGENT" and item["account_type"] == "REVENUE"
+        )
+        self.assertEqual(agent_revenue, 3000)
         report = self.payroll.report()
         self.assertEqual(report["completed_batch_count"], 1)
         self.assertEqual(report["total_payroll_paid_minor"], 3000)
@@ -377,10 +385,29 @@ class PayrollSimulatorTests(unittest.TestCase):
             self.assertEqual(
                 sum(
                     item["balance_minor"] for item in report["accounts"]
-                    if item["owner_type"] == "AGENT"
+                    if item["owner_type"] == "AGENT" and item["account_type"] == "ASSET"
                 ),
                 2700,
             )
+            company_finance = CompanyFinanceSimulator(self.engine).report("ACME-001")["organization"]
+            self.assertEqual(company_finance["income_statement"]["recorded_expenses_minor"], 3000)
+            self.assertEqual(company_finance["balance_sheet"]["liabilities_minor"], 0)
+            agent_financial_accounts = [
+                item for item in report["accounts"] if item["owner_type"] == "AGENT"
+            ]
+            self.assertEqual(
+                sum(item["balance_minor"] for item in agent_financial_accounts if item["account_type"] == "REVENUE"),
+                3000,
+            )
+            self.assertEqual(
+                sum(item["balance_minor"] for item in agent_financial_accounts if item["account_type"] == "EXPENSE"),
+                300,
+            )
+            government_revenue = sum(
+                item["balance_minor"] for item in report["accounts"]
+                if item["owner_type"] == "GOVERNMENT" and item["account_type"] == "REVENUE"
+            )
+            self.assertEqual(government_revenue, 300)
             payroll_report = self.payroll.report()
             self.assertEqual(payroll_report["total_payroll_withheld_minor"], 300)
             self.assertEqual(
@@ -391,6 +418,19 @@ class PayrollSimulatorTests(unittest.TestCase):
                 result["payments"][0]["tax_transaction_id"],
             )
             self.assertTrue(reversal["reversed"])
+            after_tax_reversal = self.economy.report()
+            employer_tax_liability = sum(
+                item["balance_minor"] for item in after_tax_reversal["accounts"]
+                if item["owner_type"] == "ORGANIZATION"
+                and item["owner_id"] == "ACME-001"
+                and item["account_type"] == "LIABILITY"
+            )
+            self.assertEqual(employer_tax_liability, 125)
+            government_revenue_after_reversal = sum(
+                item["balance_minor"] for item in after_tax_reversal["accounts"]
+                if item["owner_type"] == "GOVERNMENT" and item["account_type"] == "REVENUE"
+            )
+            self.assertEqual(government_revenue_after_reversal, 175)
             repeated_reversal = self.economy.reverse_payroll_withholding(
                 result["payments"][0]["tax_transaction_id"],
                 "Test correction of payroll tax transfer",
