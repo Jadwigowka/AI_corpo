@@ -831,7 +831,7 @@ class AgentManagerWorkspace:
                 if payload.get("commit_sha"):
                     lines.extend(["COMMIT:", payload["commit_sha"]])
                 detail = "\n".join(lines)
-            except (DevelopmentProposalError, OSError, ValueError) as exc:
+            except (DevelopmentProposalError, AuthorizationError, OSError, ValueError) as exc:
                 detail = f"Nie można odczytać propozycji: {exc}"
 
         self.development_details.configure(state="normal")
@@ -925,7 +925,7 @@ class AgentManagerWorkspace:
                 "Zmiany są na gałęzi symulatora. Nie zostały scalone z main.",
                 parent=self.root,
             )
-        except (DevelopmentProposalError, GitHubAdapterError, OSError, ValueError) as exc:
+        except (DevelopmentProposalError, AuthorizationError, GitHubAdapterError, OSError, ValueError) as exc:
             messagebox.showerror("Nie wykonano zapisu", str(exc), parent=self.root)
         finally:
             self._refresh_development_queue()
