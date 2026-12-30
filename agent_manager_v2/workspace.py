@@ -3,6 +3,7 @@ from __future__ import annotations
 import csv
 import io
 import os
+import hmac
 from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import quote
@@ -306,8 +307,12 @@ class AgentManagerWorkspace:
         if secret is None:
             return
         try:
+            load_env_file(self.root_path)
+            configured_secret = os.getenv("DOMAIN_AUTH_SECRET", "")
+            if not configured_secret or not hmac.compare_digest(secret, configured_secret):
+                raise PermissionError("Podany sekret nie pasuje do lokalnego DOMAIN_AUTH_SECRET.")
             grants = load_domain_permission_grants(self.root_path)
-            authenticator = ActorAuthenticator(secret)
+            authenticator = ActorAuthenticator(configured_secret)
             actor = authenticator.authenticate(actor_id.strip(), organization_id.strip())
             policy = AuthorizationPolicy(grants, authenticator)
             roles = sorted(
