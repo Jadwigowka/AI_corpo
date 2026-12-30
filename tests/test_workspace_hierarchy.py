@@ -364,6 +364,7 @@ class UnemployedPlacementTests(unittest.TestCase):
             ok=True,
         )
         workspace.tree = FakeTree()
+        workspace.registry_summary = SimpleNamespace(set=lambda _value: None)
         workspace.activity = {}
         workspace.assignments = SimpleNamespace(
             resolve=lambda _agent_id, _department: {
@@ -372,7 +373,8 @@ class UnemployedPlacementTests(unittest.TestCase):
             }
         )
 
-        workspace._refresh()
+        with patch("agent_manager_v2.workspace.authorize_audited_read"):
+            workspace._refresh()
 
         unemployed_group = "unit::unemployed"
         self.assertEqual(
