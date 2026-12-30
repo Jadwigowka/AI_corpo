@@ -361,7 +361,7 @@ class AgentManagerWorkspace:
                 if actor.actor_id in actor_ids
                 and (
                     org_id == actor.organization_id
-                    or (org_id == "GLOBAL" and role in AuthorizationPolicy.GLOBAL_READ_ROLES)
+                    or (org_id == "GLOBAL" and role in AuthorizationPolicy.GLOBAL_SCOPED_ROLES)
                 )
             )
             if not roles:
