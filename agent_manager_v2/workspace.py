@@ -2050,6 +2050,8 @@ class AgentManagerWorkspace:
         window = tk.Toplevel(self.root)
         try:
             CommunicationWindow(window, self.communication, actor)
+            if not hasattr(self, "admin_sensitive_windows"):
+                self.admin_sensitive_windows = []
             self.admin_sensitive_windows.append(window)
         except Exception:
             destroy_window = getattr(window, "destroy", None)
