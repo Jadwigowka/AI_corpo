@@ -239,14 +239,14 @@ class CommunicationWindow:
             )
             blocks.append(
                 f'{message["timestamp"]} | {message["sender_id"]} -> '
-                f'{", ".join(message["recipient_ids"])}\\n'
+                f'{", ".join(message["recipient_ids"])}\n'
                 f'{message["subject"]} | {message["type"]} | '
-                f'{message["status"]} | {recipient_status or "brak"}\\n\\n'
+                f'{message["status"]} | {recipient_status or "brak"}\n\n'
                 f'{message["body"]}'
             )
         self.preview.configure(state="normal")
         self.preview.delete("1.0", tk.END)
-        self.preview.insert("1.0", "\\n\\n" + ("-" * 48) + "\\n\\n".join(blocks))
+        self.preview.insert("1.0", ("\\n\\n" + ("-" * 48) + "\\n\\n").join(blocks))
         self.preview.configure(state="disabled")
 
     def reply(self) -> None:
