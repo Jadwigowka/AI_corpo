@@ -852,7 +852,18 @@ class AgentMailbox:
         return self.service.list_threads(self.agent_id)
 
     def thread(self, thread_id: str) -> list[dict[str, Any]]:
-        return self.service.read_thread(thread_id, self.agent_id)
+        messages = self.service.read_thread(thread_id, self.agent_id)
+        result = []
+        for message in messages:
+            recipient_status = message.get("recipient_status", {}).get(self.agent_id, {}).get("status")
+            if (
+                self.agent_id in message.get("recipient_ids", [])
+                and recipient_status not in {"READ", "REPLIED"}
+            ):
+                result.append(self.service.mark_read(message["message_id"], self.agent_id))
+            else:
+                result.append(message)
+        return result
 
     def read(self, message_id: str) -> dict[str, Any]:
         return self.service.mark_read(message_id, self.agent_id)
