@@ -48,6 +48,16 @@ class SharedMemoryServiceTests(unittest.TestCase):
         events = [json.loads(line) for line in audit.read_text(encoding="utf-8").splitlines()]
         self.assertEqual(events[-1]["decision"], "DENIED")
 
+        org_only_policy = AuthorizationPolicy(
+            {("AI-CORPO-000", "shared_memory_admin"): frozenset({"OWNER-001"})},
+            ActorAuthenticator("unit-test-domain-auth-secret-32-bytes"),
+        )
+        org_only = SharedMemoryService(self.root, org_only_policy, self.service.actor)
+        with self.assertRaises(SharedMemoryError):
+            org_only.list_proposals()
+        events = [json.loads(line) for line in audit.read_text(encoding="utf-8").splitlines()]
+        self.assertEqual(events[-1]["decision"], "DENIED")
+
     def test_shared_memory_access_fails_closed_when_audit_is_a_symlink(self):
         proposal = self.service.propose(
             agent_id="AGENT-001", category="WORLD_FACT",
