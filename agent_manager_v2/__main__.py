@@ -65,7 +65,7 @@ def main() -> int:
             )
             print(json.dumps(result, ensure_ascii=False, indent=2))
             return 0
-        except SharedMemoryError as exc:
+        except (SharedMemoryError, ValueError, OSError) as exc:
             print(f"Shared Memory error: {exc}", file=sys.stderr)
             return 2
     if args.usage_report:
