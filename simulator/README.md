@@ -768,4 +768,4 @@ To jest raport z rzeczywiście zapisanych kont, a nie pełny rachunek zysków i 
 
 ### Zintegrowany raport świata sandbox
 
-`--sandbox-world-report` zwraca jeden, tylko do odczytu raport obejmujący firmy i zatrudnienie, payroll i wypłacone wynagrodzenia, księgę SRT, rynek, partie i wybory, parlament, rząd, ministerstwa oraz akty prawne. Raport nie wykonuje cykli, nie przesuwa zegara i nie zmienia oficjalnego świata. Jest przeznaczony do sprawdzania zależności między modułami przed dalszym rozwijaniem automatycznych procesów gospodarczych i administracyjnych.
+`--sandbox-world-report` zwraca jeden, tylko do odczytu raport obejmujący firmy i zatrudnienie, salda oraz ruchy finansowe firm, payroll i wypłacone wynagrodzenia, budżet publiczny i wpływy podatkowe, księgę SRT, rynek, partie i wybory, parlament, rząd, ministerstwa oraz akty prawne. Raport nie wykonuje cykli, nie przesuwa zegara i nie zmienia oficjalnego świata. Jest przeznaczony do sprawdzania zależności między modułami przed dalszym rozwijaniem automatycznych procesów gospodarczych i administracyjnych.
