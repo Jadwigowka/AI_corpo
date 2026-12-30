@@ -646,7 +646,7 @@ class CycleRunner:
                         try:
                             sent_message = self._execute_mail_action(agent_id, mail_action)
                             mail_confirmation = (
-                                f"\\n\\n[Message sent: {sent_message['message_id']} "
+                                f"\n\n[Message sent: {sent_message['message_id']} "
                                 f"to {', '.join(sent_message['recipient_ids'])}.]"
                             )
                             self.on_event(
@@ -654,7 +654,7 @@ class CycleRunner:
                                 f"Sent message {sent_message['message_id']} to {', '.join(sent_message['recipient_ids'])}.",
                             )
                         except (CommunicationError, RuntimeGateError, ValueError) as exc:
-                            mail_confirmation = f"\\n\\n[Message not sent: {exc}]"
+                            mail_confirmation = f"\n\n[Message not sent: {exc}]"
                             self.on_event("warning", agent_id, f"Agent mail action rejected: {exc}")
                     consumed_message_ids = [
                         item["message_id"]
