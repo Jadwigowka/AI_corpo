@@ -2052,7 +2052,9 @@ class AgentManagerWorkspace:
             CommunicationWindow(window, self.communication, actor)
             self.admin_sensitive_windows.append(window)
         except Exception:
-            window.destroy()
+            destroy_window = getattr(window, "destroy", None)
+            if callable(destroy_window):
+                destroy_window()
             raise
 
     def _open_chat(self):
