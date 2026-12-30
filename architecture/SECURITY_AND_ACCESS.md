@@ -80,3 +80,8 @@ Ograniczenie: ACL jest obecnie osobnym, testowanym prymitywem polityki. Nie ozna
 - CLI `--list` i `--dry-run` wymagają tej samej roli.
 - Uruchamianie agentów, czat ręczny i otwarcie symulatora firm wymagają oddzielnego grantu `agent_runtime_operator`. Przycisk STOP pozostaje dostępny jako funkcja bezpieczeństwa.
 - Wylogowanie i zmiana tożsamości administratora czyszczą drzewo agentów, wybór działu i zaznaczenia checkboxów.
+
+## Operacje CLI administratora
+- `--inbox` i `--sent` korzystają z uwierzytelnionego `communications_admin` i granicy organizacji; nie wywołują już metod skrzynki jako dowolnie wskazany agent.
+- `--send` wymaga `communications_admin` i pozwala wysyłać wyłącznie jako zarejestrowany agent z organizacji administratora. Audyt nie zapisuje treści wiadomości.
+- `--usage-report` wymaga `usage_report_reader`; próba odczytu jest audytowana przed pobraniem telemetrii kosztów.
