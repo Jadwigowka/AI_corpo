@@ -67,3 +67,5 @@ Przed zatwierdzeniem lub odrzuceniem CLI pyta o ID administratora i organizacji,
 
 ## Dostęp do kolejki moderacji
 Odczyt propozycji i próby moderacji wymagają lokalnie uwierzytelnionego administratora z rolą `shared_memory_admin` skonfigurowaną w `agent_manager_data/domain_permissions.json`. Zdarzenia odczytu i odmowy trafiają do `agent_manager_data/shared_memory_access_audit.jsonl`; awaria audytu blokuje operację. Publikacja nadal wymaga osobnego owner secret. Nie jest to granica bezpieczeństwa wobec właściciela lokalnego systemu operacyjnego.
+
+**Zakres uprawnień:** `shared_memory_admin` musi być przyznany w zakresie `GLOBAL`, ponieważ kolejka propozycji jest wspólna dla świata. Zwykły grant organizacyjny nie daje dostępu do propozycji innych organizacji.
