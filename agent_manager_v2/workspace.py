@@ -8,7 +8,7 @@ from pathlib import Path
 from urllib.parse import quote
 import queue
 import tkinter as tk
-from tkinter import messagebox, ttk
+from tkinter import messagebox, simpledialog, ttk
 
 from .communication import CommunicationService
 from .cycles import CycleError, CycleRunner, candidate_job_interest, partition_selected_agents
@@ -29,6 +29,7 @@ from .platform_audit import PlatformAuditor
 from .development import DevelopmentProposalError, DevelopmentProposalStore
 from .github_adapter import GitHubAdapter, GitHubAdapterError
 from .usage import is_peak_utc
+from .shared_memory_service import SharedMemoryError, SharedMemoryService
 
 
 class AgentManagerWorkspace:
@@ -95,12 +96,15 @@ class AgentManagerWorkspace:
         self.control_tab = ttk.Frame(tabs, padding=8)
         self.domain_tab = ttk.Frame(tabs, padding=8)
         self.development_tab = ttk.Frame(tabs, padding=8)
+        self.shared_memory_tab = ttk.Frame(tabs, padding=8)
         tabs.add(self.control_tab, text="Control Center")
         tabs.add(self.domain_tab, text="Rejestry i operacje")
         tabs.add(self.development_tab, text="Rozwój symulatora")
+        tabs.add(self.shared_memory_tab, text="Shared Memory")
         self._build_control()
         self._build_domain_tab()
         self._build_development_tab()
+        self._build_shared_memory_tab()
 
     def _build_control(self):
         config = ttk.LabelFrame(self.control_tab, text="Dostawca API i przypisania modeli", padding=8)
@@ -310,6 +314,187 @@ class AgentManagerWorkspace:
             writes_enabled=False,
         )
         return reader
+
+    def _build_shared_memory_tab(self):
+        frame = ttk.LabelFrame(
+            self.shared_memory_tab,
+            text="Propozycje pamięci wspólnej — moderacja właściciela",
+            padding=8,
+        )
+        frame.pack(fill="both", expand=True)
+        ttk.Label(
+            frame,
+            text=(
+                "Propozycje agentów pozostają niepubliczne do czasu decyzji właściciela. "
+                "Zatwierdzenie publikuje treść do WORLD_MEMORY.md lub EVENT_LOG.md; "
+                "odrzucenie zapisuje decyzję w audycie. Samo odświeżenie niczego nie zmienia."
+            ),
+            wraplength=1100,
+        ).pack(anchor="w", pady=(0, 8))
+
+        toolbar = ttk.Frame(frame)
+        toolbar.pack(fill="x")
+        ttk.Button(
+            toolbar, text="Odśwież propozycje", command=self._refresh_shared_memory
+        ).pack(side="left")
+        ttk.Button(
+            toolbar, text="Zatwierdź wybraną", command=lambda: self._review_shared_memory("APPROVE")
+        ).pack(side="left", padx=4)
+        ttk.Button(
+            toolbar, text="Odrzuć wybraną", command=lambda: self._review_shared_memory("REJECT")
+        ).pack(side="left", padx=4)
+        self.shared_memory_status = tk.StringVar(value="Kolejka nie została odczytana.")
+        ttk.Label(toolbar, textvariable=self.shared_memory_status).pack(side="right")
+
+        columns = ("category", "title", "agent", "status", "credibility", "created")
+        self.shared_memory_tree = ttk.Treeview(
+            frame, columns=columns, show="headings", height=10, selectmode="browse"
+        )
+        specs = {
+            "category": ("Kategoria", 120),
+            "title": ("Tytuł", 300),
+            "agent": ("Autor", 140),
+            "status": ("Status", 120),
+            "credibility": ("Wiarygodność", 120),
+            "created": ("Utworzono", 190),
+        }
+        for column, (heading, width) in specs.items():
+            self.shared_memory_tree.heading(column, text=heading)
+            self.shared_memory_tree.column(column, width=width, minwidth=80, anchor="w")
+        self.shared_memory_tree.pack(fill="both", expand=True, pady=(8, 6))
+        self.shared_memory_tree.bind(
+            "<<TreeviewSelect>>", lambda _event: self._show_shared_memory_proposal()
+        )
+
+        ttk.Label(frame, text="Treść wybranej propozycji:").pack(anchor="w")
+        self.shared_memory_details = tk.Text(frame, height=13, wrap="word", state="disabled")
+        details_scroll = ttk.Scrollbar(
+            frame, orient="vertical", command=self.shared_memory_details.yview
+        )
+        self.shared_memory_details.configure(yscrollcommand=details_scroll.set)
+        self.shared_memory_details.pack(side="left", fill="both", expand=True)
+        details_scroll.pack(side="right", fill="y")
+        self._shared_memory_records = {}
+        self._refresh_shared_memory()
+
+    def _shared_memory_service(self):
+        return SharedMemoryService(self.root_path)
+
+    def _selected_shared_memory_id(self):
+        selection = self.shared_memory_tree.selection()
+        return selection[0] if selection else None
+
+    def _refresh_shared_memory(self):
+        try:
+            records = self._shared_memory_service().list_proposals()
+            self._shared_memory_records = {item["proposal_id"]: item for item in records}
+            for item in self.shared_memory_tree.get_children():
+                self.shared_memory_tree.delete(item)
+            pending = 0
+            for proposal in records:
+                if proposal.get("approval_status") == "PROPOSED":
+                    pending += 1
+                self.shared_memory_tree.insert(
+                    "", "end", iid=proposal["proposal_id"],
+                    values=(
+                        proposal.get("category", ""),
+                        proposal.get("title", ""),
+                        proposal.get("proposed_by", ""),
+                        proposal.get("approval_status", ""),
+                        proposal.get("credibility", ""),
+                        proposal.get("recorded_at", ""),
+                    ),
+                )
+            self.shared_memory_status.set(
+                f"Propozycje: {len(records)} | oczekujące: {pending}"
+            )
+            self._show_shared_memory_proposal()
+        except (SharedMemoryError, OSError, ValueError) as exc:
+            self.shared_memory_status.set("Błąd odczytu kolejki")
+            self._set_shared_memory_details(f"Nie można odczytać propozycji:\n{exc}")
+
+    def _set_shared_memory_details(self, content):
+        self.shared_memory_details.configure(state="normal")
+        self.shared_memory_details.delete("1.0", tk.END)
+        self.shared_memory_details.insert("1.0", content)
+        self.shared_memory_details.configure(state="disabled")
+
+    def _show_shared_memory_proposal(self):
+        proposal_id = self._selected_shared_memory_id()
+        proposal = self._shared_memory_records.get(proposal_id) if proposal_id else None
+        if not proposal:
+            self._set_shared_memory_details("Wybierz propozycję z kolejki.")
+            return
+        details = [
+            f"ID: {proposal.get('proposal_id', '')}",
+            f"Kategoria: {proposal.get('category', '')}",
+            f"Status: {proposal.get('approval_status', '')}",
+            f"Autor: {proposal.get('proposed_by', '')}",
+            f"Źródło: {proposal.get('source', '')}",
+            f"Wiarygodność: {proposal.get('credibility', '')}",
+            f"Czas zdarzenia: {proposal.get('event_time') or 'nie podano'}",
+            "",
+            proposal.get("title", ""),
+            "",
+            proposal.get("content", ""),
+        ]
+        if proposal.get("review_reason"):
+            details.extend(["", "Uzasadnienie decyzji:", proposal["review_reason"]])
+        self._set_shared_memory_details("\n".join(details))
+
+    def _review_shared_memory(self, decision):
+        proposal_id = self._selected_shared_memory_id()
+        proposal = self._shared_memory_records.get(proposal_id) if proposal_id else None
+        if not proposal:
+            messagebox.showwarning(
+                "Brak wyboru", "Najpierw wybierz propozycję.", parent=self.root
+            )
+            return
+        if proposal.get("approval_status") != "PROPOSED":
+            messagebox.showinfo(
+                "Propozycja już rozpatrzona",
+                "Można rozpatrywać wyłącznie propozycje ze statusem PROPOSED.",
+                parent=self.root,
+            )
+            return
+        action = "zatwierdzić i opublikować" if decision == "APPROVE" else "odrzucić"
+        if not messagebox.askyesno(
+            "Potwierdzenie decyzji",
+            f"Czy na pewno chcesz {action} propozycję?\n\n"
+            f"{proposal.get('title', '')}\nID: {proposal_id}",
+            icon="warning", parent=self.root,
+        ):
+            return
+        secret = simpledialog.askstring(
+            "Uwierzytelnienie właściciela",
+            "Podaj Shared Memory owner secret:",
+            show="*", parent=self.root,
+        )
+        if secret is None:
+            return
+        reason = simpledialog.askstring(
+            "Uzasadnienie decyzji",
+            "Uzasadnienie (opcjonalne):",
+            parent=self.root,
+        )
+        if reason is None:
+            return
+        try:
+            result = self._shared_memory_service().review_proposal(
+                proposal_id, decision, owner_secret=secret, reason=reason
+            )
+            self.shared_memory_status.set(
+                f"{result['approval_status']}: {proposal_id}"
+            )
+            messagebox.showinfo(
+                "Decyzja zapisana",
+                f"Propozycja: {proposal_id}\nStatus: {result['approval_status']}",
+                parent=self.root,
+            )
+        except (SharedMemoryError, OSError, ValueError) as exc:
+            messagebox.showerror("Nie wykonano decyzji", str(exc), parent=self.root)
+        finally:
+            self._refresh_shared_memory()
 
     def _build_development_tab(self):
         frame = ttk.LabelFrame(
