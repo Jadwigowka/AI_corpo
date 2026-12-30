@@ -115,8 +115,8 @@ class CommunicationWindow:
         agent_id = self.agent_var.get()
         if self.sender_var.get() != agent_id:
             self.sender_var.set(agent_id)
-        incoming = self.service.admin_inbox(agent_id) if agent_id else []
-        outgoing = self.service.sent(agent_id) if agent_id else []
+        incoming = self.service.admin_inbox(agent_id, self.admin_actor) if agent_id else []
+        outgoing = self.service.admin_sent(agent_id, self.admin_actor) if agent_id else []
         query = self.search_var.get().strip().casefold()
         kind = self.filter_var.get()
 
@@ -218,7 +218,7 @@ class CommunicationWindow:
         messagebox.showinfo("Wysłano", "Wiadomość została zapisana w lokalnej skrzynce.", parent=self.root)
 
 
-def launch_communication_gui(service: CommunicationService) -> None:
+def launch_communication_gui(service: CommunicationService, admin_actor) -> None:
     root = tk.Tk()
-    CommunicationWindow(root, service)
+    CommunicationWindow(root, service, admin_actor)
     root.mainloop()
