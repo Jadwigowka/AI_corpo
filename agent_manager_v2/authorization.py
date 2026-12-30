@@ -58,7 +58,7 @@ class AuthorizationPolicy:
     """Fail-closed role grants; actor identity must carry a valid local HMAC proof."""
 
     GLOBAL_READ_ROLES = frozenset({
-        "shared_memory_admin", "platform_audit_reader", "domain_report_reader", "usage_report_reader",
+        "shared_memory_admin", "platform_audit_reader", "domain_report_reader", "usage_report_reader", "company_simulator_operator",
     })
 
     REQUIRED_ROLE = {
@@ -202,7 +202,7 @@ def load_domain_permission_grants(root_path: str | Path) -> dict[tuple[str, str]
         raise ValueError("Domain permission configuration must contain only version and grants.")
     if payload.get("version") != 1 or not isinstance(payload.get("grants"), list):
         raise ValueError("Unsupported domain permission configuration format.")
-    allowed_roles = set(AuthorizationPolicy.REQUIRED_ROLE.values()) | {"communications_admin", "shared_memory_admin", "platform_audit_reader", "domain_report_reader", "agent_registry_reader", "agent_runtime_operator", "usage_report_reader"}
+    allowed_roles = set(AuthorizationPolicy.REQUIRED_ROLE.values()) | {"communications_admin", "shared_memory_admin", "platform_audit_reader", "domain_report_reader", "agent_registry_reader", "agent_runtime_operator", "usage_report_reader", "company_simulator_operator"}
     grants: dict[tuple[str, str], frozenset[str]] = {}
     for item in payload["grants"]:
         if not isinstance(item, dict) or set(item) != {"organization_id", "role", "actor_ids"}:
