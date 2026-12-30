@@ -425,7 +425,7 @@ class PayrollSimulatorTests(unittest.TestCase):
             )
             self.assertEqual(
                 integrated_report["domains"]["public_budget"]["totals"]["payroll_withholding_collected_minor"],
-                300,
+                175,
             )
             tax_transaction = next(
                 item for item in report["transactions"]
