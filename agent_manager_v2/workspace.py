@@ -297,6 +297,7 @@ class AgentManagerWorkspace:
             for item in self.tree.get_children():
                 self.tree.delete(item)
             self.checkbox_labels = {}
+            self._visible_hr_records = {}
             self.checkbox_selected = set()
             self.checkbox_mode = False
             self.registry_summary.set(
@@ -1240,6 +1241,11 @@ class AgentManagerWorkspace:
             row.get("hr_employee_id", "").strip(): row
             for row in self.report.agents
             if row.get("hr_employee_id", "").strip()
+            and (
+                row.get("current_organization_id", "").strip()
+                or hr_records.get(row.get("hr_employee_id", "").strip(), {}).get("_organization_id", "").strip()
+                or row.get("pending_organization_id", "").strip()
+            ) == org_id
         }
 
         department_records = {
@@ -1381,7 +1387,8 @@ class AgentManagerWorkspace:
 
     def _insert_agent_row(self, parent_id, row):
         agent_id = row["agent_id"]
-        hr = self.report.hr_records.get(row.get("hr_employee_id", "").strip(), {})
+        hr_records = getattr(self, "_visible_hr_records", self.report.hr_records)
+        hr = hr_records.get(row.get("hr_employee_id", "").strip(), {})
         try:
             cfg = self.assignments.resolve(agent_id, hr.get("department", ""))
             model = f'{cfg["provider"]} / {cfg["model"]}'
@@ -1519,6 +1526,7 @@ class AgentManagerWorkspace:
                 "agent_registry_reader", "read_agent_registry_view", "agent_registry",
             )
         except AuthorizationError as exc:
+            self._visible_hr_records = {}
             self.registry_summary.set(
                 f"Brak dostępu do rejestru. Wymagana rola agent_registry_reader. {exc}"
             )
@@ -1548,6 +1556,7 @@ class AgentManagerWorkspace:
             view_organizations = {
                 actor_org: self.report.organizations.get(actor_org, {})
             }
+        self._visible_hr_records = view_hr_records
         view_agent_ids = {row["agent_id"] for row in view_agents}
         view_launchable = [
             agent_id for agent_id in self.report.launchable_agents
@@ -1797,11 +1806,11 @@ class AgentManagerWorkspace:
     def _agent_organization(self, agent_id):
         agent = self.agents.get(agent_id, {})
         hr = self.report.hr_records.get(agent.get("hr_employee_id", ""), {})
-        return (
-            agent.get("current_organization_id", "").strip()
-            or hr.get("_organization_id", "").strip()
-            or agent.get("pending_organization_id", "").strip()
-        )
+        current_org = agent.get("current_organization_id", "").strip()
+        hr_org = hr.get("_organization_id", "").strip()
+        if current_org and hr_org and current_org != hr_org:
+            return "CONFLICT"
+        return current_org or hr_org or agent.get("pending_organization_id", "").strip()
 
     def _department_ids(self):
         department = self.department.get()
