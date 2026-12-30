@@ -40,7 +40,7 @@ def main() -> int:
     modes.add_argument("--gui", action="store_true", help="Open the local company simulation window in an isolated sandbox")
     modes.add_argument("--sandbox-company-report", action="store_true", help="Show company, workforce and work-queue reports")
     modes.add_argument("--sandbox-company-finance-report", nargs="?", const="*", metavar="ORG_ID", help="Show read-only SRT ledger financial statements for one organization or all organizations")
-    modes.add_argument("--sandbox-world-report", action="store_true", help="Show one read-only report across companies, payroll, government execution, economy, politics, parliament, government and laws")
+    modes.add_argument("--sandbox-world-report", action="store_true", help="Show one read-only report across companies, company finances, payroll, public budget, economy, politics, parliament, government and laws")
     modes.add_argument("--sandbox-configure-owner-auth", action="store_true", help="Configure the local owner secret for treasury and issuance approvals")
     modes.add_argument("--sandbox-economy-report", action="store_true", help="Show SRT accounts and balances in the isolated sandbox")
     modes.add_argument("--sandbox-payroll-report", action="store_true", help="Show owner-approved salary policies and completed payroll batches")
