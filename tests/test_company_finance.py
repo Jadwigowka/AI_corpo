@@ -120,7 +120,7 @@ class CompanyFinanceSimulatorTests(unittest.TestCase):
             company["reporting_limitations"],
         )
         self.assertIn(
-            "Payroll cash transfers are not yet reclassified into employer expense and employee income accounts.",
+            "Payroll payments recognize gross employer wage expense and gross employee wage income; employee withholding expense, employer tax payable and government tax revenue are posted through the signed payroll and remittance journals.",
             company["reporting_limitations"],
         )
 
