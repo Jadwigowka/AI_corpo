@@ -103,6 +103,30 @@ class CommunicationServiceTests(unittest.TestCase):
         self.assertEqual(agent_view[0]["status"], "DELIVERED")
         self.assertEqual(self.mailbox_a.sent()[0]["status"], "DELIVERED")
 
+
+    def test_agent_message_sends_are_audited_without_content(self):
+        message = self._send()
+        audit_path = self.root / "agent_manager_data" / "data_access_audit.jsonl"
+        rows = [json.loads(line) for line in audit_path.read_text(encoding="utf-8").splitlines()]
+        send_event = next(row for row in rows if row["action"] == "send_mailbox_message")
+        self.assertEqual(send_event["actor_id"], "AGENT-A")
+        self.assertEqual(send_event["resource_id"], f"mailbox/{message['message_id']}")
+        self.assertEqual(send_event["decision"], "ALLOWED")
+        self.assertNotIn("subject", send_event)
+        self.assertNotIn("body", send_event)
+
+    def test_agent_message_send_fails_closed_when_access_audit_is_a_symlink(self):
+        data_dir = self.root / "agent_manager_data"
+        data_dir.mkdir(exist_ok=True)
+        outside = self.root / "outside-send-audit.jsonl"
+        outside.write_text("", encoding="utf-8")
+        audit_path = data_dir / "data_access_audit.jsonl"
+        audit_path.symlink_to(outside)
+        with self.assertRaisesRegex(CommunicationError, "audit logging failed"):
+            self._send()
+        self.assertFalse(self.service.mailbox_file.exists())
+        self.assertEqual(outside.read_text(encoding="utf-8"), "")
+
     def test_participant_mailbox_reads_are_audited_without_message_content(self):
         message = self._send()
         audit_path = self.root / "agent_manager_data" / "data_access_audit.jsonl"
