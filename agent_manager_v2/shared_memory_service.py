@@ -46,7 +46,9 @@ class SharedMemoryService:
 
     def _locked(self):
         self.data_dir.mkdir(parents=True, exist_ok=True)
+        os.chmod(self.data_dir, 0o700)
         stream = self.lock_file.open("a+", encoding="utf-8")
+        os.chmod(self.lock_file, 0o600)
         fcntl.flock(stream.fileno(), fcntl.LOCK_EX)
         return stream
 
@@ -120,6 +122,7 @@ class SharedMemoryService:
         with self._locked() as stream:
             try:
                 with self.proposals_file.open("a", encoding="utf-8") as proposals:
+                    os.chmod(self.proposals_file, 0o600)
                     fcntl.flock(proposals.fileno(), fcntl.LOCK_EX)
                     proposals.write(json.dumps(proposal, ensure_ascii=False, sort_keys=True) + "\n")
                     proposals.flush()
@@ -276,6 +279,7 @@ class SharedMemoryService:
         if event["event_id"] in existing_ids:
             return
         with self.audit_file.open("a", encoding="utf-8") as stream:
+            os.chmod(self.audit_file, 0o600)
             stream.write(json.dumps(event, ensure_ascii=False, sort_keys=True) + "\n")
             stream.flush()
             os.fsync(stream.fileno())
