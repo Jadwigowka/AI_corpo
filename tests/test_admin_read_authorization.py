@@ -83,7 +83,7 @@ class AuditedAdminReadTests(unittest.TestCase):
     def test_runtime_operator_capability_is_audited(self):
         authorize_audited_capability(
             self.root, self.policy, self.actor,
-            "platform_audit_reader", "start_agent_runtime", "agent_runtime/cycles",
+            "agent_runtime_operator", "start_agent_runtime", "agent_runtime/cycles",
         )
         audit = self.root / "agent_manager_data" / "data_access_audit.jsonl"
         rows = [json.loads(line) for line in audit.read_text(encoding="utf-8").splitlines()]
