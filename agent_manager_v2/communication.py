@@ -827,7 +827,11 @@ class AgentMailbox:
             raise CommunicationError("An agent without a current organization cannot send new agent messages.")
         for recipient_id in recipient_ids:
             recipient = self.service.agents.get(recipient_id)
-            if not recipient or recipient.get("runtime_status", "").strip() != "verified":
+            if (
+                not recipient
+                or not isinstance(recipient.get("runtime_status"), str)
+                or recipient["runtime_status"].strip().casefold() != "verified"
+            ):
                 raise CommunicationError(f"Recipient is not a verified agent: {recipient_id}")
             if self.service._organization(recipient) != sender_org:
                 raise CommunicationError("New agent messages are restricted to the sender's current organization.")
