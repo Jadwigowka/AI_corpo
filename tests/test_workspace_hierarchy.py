@@ -294,6 +294,7 @@ class WorkspaceHierarchyIntegrationTests(unittest.TestCase):
             workspace.report = SimpleNamespace(
                 agents=[
                     {"agent_id": "AGENT-A", "hr_employee_id": "HR-A", "current_organization_id": "ORG-A"},
+                    {"agent_id": "AGENT-A2", "hr_employee_id": "HR-B", "current_organization_id": "ORG-A"},
                     {"agent_id": "AGENT-B", "hr_employee_id": "HR-B", "current_organization_id": "ORG-B"},
                 ],
                 hr_records={
@@ -316,6 +317,8 @@ class WorkspaceHierarchyIntegrationTests(unittest.TestCase):
                 workspace._refresh()
 
             self.assertTrue(workspace.tree.exists("AGENT-A"))
+            self.assertTrue(workspace.tree.exists("AGENT-A2"))
+            self.assertEqual(workspace.tree.nodes["AGENT-A2"]["values"][2], "")
             self.assertFalse(workspace.tree.exists("AGENT-B"))
             self.assertTrue(workspace.tree.exists("org::ORG-A"))
             self.assertFalse(workspace.tree.exists("org::ORG-B"))
