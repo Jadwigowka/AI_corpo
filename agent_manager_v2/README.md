@@ -250,3 +250,11 @@ domain writes: `writes_enabled=False` remains mandatory and unchanged.
 - ACL grants are loaded from ignored `agent_manager_data/data_access_permissions.json`; a missing file grants nothing and malformed configuration is rejected.
 - Manual-chat directories are restricted to owner-only filesystem permissions (0700) and chat files to (0600) on POSIX systems. Symlink traversal is rejected and writes use a unique temporary file followed by atomic replacement.
 - This is a security foundation, not complete end-to-end authorization across every GUI, CLI and administrator process. The local machine owner can still inspect local files; the communication subsystem is not end-to-end encrypted.
+
+
+### Runtime ACL enforcement
+- Personal-memory reads pass through the fail-closed ACL as PRIVATE resources owned by the requesting agent.
+- Allowed and denied attempts are recorded in ignored `agent_manager_data/data_access_audit.jsonl`; the log contains metadata, not memory contents.
+- If the audit log cannot be written, the runtime blocks the read.
+- Personal-memory symlinks, path escapes and mismatched profile identities are rejected.
+- This does not yet make administrator GUI/CLI access or all mailbox/report reads subject to one shared ACL controller.
