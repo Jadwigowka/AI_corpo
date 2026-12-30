@@ -12,11 +12,14 @@ MESSAGE_TYPES = ("DIRECT", "INTERNAL", "OFFICIAL", "PUBLIC", "DEV")
 class CommunicationWindow:
     """Administrator-operated local message center; it does not launch agents."""
 
-    def __init__(self, root: tk.Tk, service: CommunicationService):
+    def __init__(self, root: tk.Tk, service: CommunicationService, admin_actor):
         if not service.enabled:
             raise CommunicationError("Communication must be explicitly enabled before opening the GUI.")
+        if admin_actor is None:
+            raise CommunicationError("A verified administrator identity is required.")
         self.root = root
         self.service = service
+        self.admin_actor = admin_actor
         self.root.title("AI Society — Agent Manager v2")
         self.root.geometry("1240x780")
         self.agent_ids = sorted(service.agents)
@@ -106,14 +109,14 @@ class CommunicationWindow:
 
     def _current_messages(self) -> list[dict]:
         agent_id = self.agent_var.get()
-        return self.service.admin_inbox(agent_id) if agent_id else []
+        return self.service.admin_inbox(agent_id, self.admin_actor) if agent_id else []
 
     def refresh(self) -> None:
         agent_id = self.agent_var.get()
         if self.sender_var.get() != agent_id:
             self.sender_var.set(agent_id)
-        incoming = self.service.admin_inbox(agent_id) if agent_id else []
-        outgoing = self.service.sent(agent_id) if agent_id else []
+        incoming = self.service.admin_inbox(agent_id, self.admin_actor) if agent_id else []
+        outgoing = self.service.admin_sent(agent_id, self.admin_actor) if agent_id else []
         query = self.search_var.get().strip().casefold()
         kind = self.filter_var.get()
 
@@ -215,7 +218,7 @@ class CommunicationWindow:
         messagebox.showinfo("Wysłano", "Wiadomość została zapisana w lokalnej skrzynce.", parent=self.root)
 
 
-def launch_communication_gui(service: CommunicationService) -> None:
+def launch_communication_gui(service: CommunicationService, admin_actor) -> None:
     root = tk.Tk()
-    CommunicationWindow(root, service)
+    CommunicationWindow(root, service, admin_actor)
     root.mainloop()

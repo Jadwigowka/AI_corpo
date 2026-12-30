@@ -47,3 +47,12 @@ Ograniczenie: ACL jest obecnie osobnym, testowanym prymitywem polityki. Nie ozna
 - Błąd zapisu audytu blokuje odczyt (fail-closed).
 - Runtime odrzuca dowiązania symboliczne i pliki profilu, których tożsamość nie odpowiada agentowi.
 - Ograniczenie: lokalny proces Agent Managera pozostaje zaufanym punktem wykonawczym. GUI administratora, raporty i odczyty mailboxa nie są jeszcze wszystkie objęte jednym audytowanym kontrolerem ACL.
+
+
+## Audyt i autoryzacja skrzynki administratora
+- Panel poczty wymaga lokalnie uwierzytelnionej tożsamości administratora z ważnym dowodem HMAC.
+- Dostęp do podglądu skrzynek wymaga jawnego grantu `communications_admin` w `agent_manager_data/domain_permissions.json` dla konkretnej organizacji.
+- Administrator może przeglądać wyłącznie skrzynki agentów należących do swojej organizacji; próby odmowy i udane odczyty są zapisywane do `agent_manager_data/data_access_audit.jsonl`.
+- Audyt przechowuje metadane dostępu, nie temat ani treść wiadomości. Brak możliwości zapisania audytu blokuje odczyt.
+- Wylogowanie usuwa aktywną politykę administratora z usługi komunikacji. Bez zalogowania GUI poczty nie otworzy się.
+- Nadal jest to lokalny sandbox: właściciel systemu operacyjnego i zaufany proces Agent Managera pozostają poza granicą ochrony. Nie jest to szyfrowanie end-to-end ani system odporny na przejęcie procesu lokalnego.
