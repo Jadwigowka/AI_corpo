@@ -1,7 +1,9 @@
 import json
+import os
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from agent_manager_v2.shared_memory_service import SharedMemoryError, SharedMemoryService
 
@@ -84,6 +86,104 @@ class SharedMemoryServiceTests(unittest.TestCase):
                 source="Agent report",
             )
 
+
+
+    def test_owner_approval_publishes_to_public_memory_and_records_audit(self):
+        proposal = self.service.propose(
+            agent_id="AGENT-001", category="WORLD_FACT",
+            title="Approved public fact",
+            content="The public registry was reviewed by the owner.",
+            source="Verified registry record REG-001.",
+            credibility="CONFIRMED",
+        )
+        secret = "test-shared-memory-owner-secret-32-bytes"
+        with patch.dict(os.environ, {"AI_CORPO_SHARED_MEMORY_OWNER_SECRET": secret}):
+            approved = self.service.review_proposal(
+                proposal["proposal_id"], "APPROVE",
+                owner_secret=secret, reason="Source checked.",
+            )
+            replay = self.service.review_proposal(
+                proposal["proposal_id"], "APPROVE",
+                owner_secret=secret, reason="Source checked.",
+            )
+        self.assertEqual(approved["approval_status"], "APPROVED")
+        self.assertTrue(replay["idempotent_replay"])
+        public = self.service.read_public_memory()["WORLD_MEMORY.md"]
+        self.assertIn(proposal["proposal_id"], public)
+        self.assertIn("The public registry was reviewed by the owner.", public)
+        audit_lines = (
+            self.root / "agent_manager_data/shared_memory_review_audit.jsonl"
+        ).read_text(encoding="utf-8").splitlines()
+        self.assertEqual(len(audit_lines), 1)
+        self.assertEqual(json.loads(audit_lines[0])["decision"], "APPROVED")
+
+    def test_event_approval_publishes_to_event_log(self):
+        proposal = self.service.propose(
+            agent_id="AGENT-001", category="EVENT",
+            title="Approved event",
+            content="A verified event occurred in the sandbox.",
+            source="Event record EVT-001.",
+        )
+        secret = "test-shared-memory-owner-secret-32-bytes"
+        with patch.dict(os.environ, {"AI_CORPO_SHARED_MEMORY_OWNER_SECRET": secret}):
+            self.service.review_proposal(
+                proposal["proposal_id"], "APPROVE", owner_secret=secret
+            )
+        memory = self.service.read_public_memory()
+        self.assertIn(proposal["proposal_id"], memory["EVENT_LOG.md"])
+        self.assertNotIn(proposal["proposal_id"], memory["WORLD_MEMORY.md"])
+
+    def test_rejection_is_audited_but_not_published(self):
+        proposal = self.service.propose(
+            agent_id="AGENT-001", category="WORLD_FACT",
+            title="Rejected fact",
+            content="This claim was not supported by evidence.",
+            source="Unverified report.",
+        )
+        secret = "test-shared-memory-owner-secret-32-bytes"
+        with patch.dict(os.environ, {"AI_CORPO_SHARED_MEMORY_OWNER_SECRET": secret}):
+            rejected = self.service.review_proposal(
+                proposal["proposal_id"], "REJECT",
+                owner_secret=secret, reason="Insufficient evidence.",
+            )
+        self.assertEqual(rejected["approval_status"], "REJECTED")
+        self.assertNotIn(
+            proposal["proposal_id"],
+            self.service.read_public_memory()["WORLD_MEMORY.md"],
+        )
+        self.assertEqual(len(self.service.list_proposals("REJECTED")), 1)
+
+    def test_review_fails_closed_without_owner_secret(self):
+        proposal = self.service.propose(
+            agent_id="AGENT-001", category="WORLD_FACT",
+            title="Pending fact",
+            content="Awaiting an owner decision.",
+            source="Test source.",
+        )
+        with patch.dict(os.environ, {}, clear=True):
+            with self.assertRaisesRegex(SharedMemoryError, "review is disabled"):
+                self.service.review_proposal(
+                    proposal["proposal_id"], "APPROVE", owner_secret="anything"
+                )
+        self.assertEqual(
+            self.service.list_proposals("PROPOSED")[0]["proposal_id"],
+            proposal["proposal_id"],
+        )
+
+    def test_public_memory_refresh_reads_newly_published_content_without_recreation(self):
+        proposal = self.service.propose(
+            agent_id="AGENT-001", category="WORLD_FACT",
+            title="Hot refreshed fact",
+            content="Newly approved content is visible on the next context read.",
+            source="Verified source.",
+        )
+        secret = "test-shared-memory-owner-secret-32-bytes"
+        with patch.dict(os.environ, {"AI_CORPO_SHARED_MEMORY_OWNER_SECRET": secret}):
+            self.service.review_proposal(
+                proposal["proposal_id"], "APPROVE", owner_secret=secret
+            )
+        refreshed = self.service.read_public_memory()
+        self.assertIn(proposal["proposal_id"], refreshed["WORLD_MEMORY.md"])
 
 if __name__ == "__main__":
     unittest.main()

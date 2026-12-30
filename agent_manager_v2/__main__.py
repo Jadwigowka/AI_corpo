@@ -8,6 +8,7 @@ from pathlib import Path
 from .communication import CommunicationError, CommunicationService
 from .registry import RegistryLoader
 from .platform_audit import PlatformAuditor
+from .shared_memory_service import SharedMemoryError, SharedMemoryService
 
 
 def main() -> int:
@@ -23,6 +24,10 @@ def main() -> int:
     modes.add_argument("--sent", metavar="AGENT_ID", help="Read an agent's sent messages (administrator operation)")
     modes.add_argument("--send", action="store_true", help="Send a message as an agent (administrator operation)")
     modes.add_argument("--gui", action="store_true", help="Open the local administrator communication GUI")
+    modes.add_argument("--shared-memory-list", action="store_true", help="List local shared-memory proposals")
+    modes.add_argument("--shared-memory-approve", metavar="PROPOSAL_ID", help="Approve and publish one shared-memory proposal")
+    modes.add_argument("--shared-memory-reject", metavar="PROPOSAL_ID", help="Reject one shared-memory proposal")
+    parser.add_argument("--reason", default="", help="Optional owner review reason")
     parser.add_argument("--from-agent", dest="sender_id")
     parser.add_argument("--to", dest="recipients", action="append", default=[])
     parser.add_argument("--subject", default="")
@@ -33,6 +38,24 @@ def main() -> int:
     args = parser.parse_args()
 
     root = args.root.resolve()
+    if args.shared_memory_list or args.shared_memory_approve or args.shared_memory_reject:
+        shared_memory = SharedMemoryService(root)
+        try:
+            if args.shared_memory_list:
+                print(json.dumps(shared_memory.list_proposals(), ensure_ascii=False, indent=2))
+                return 0
+            from getpass import getpass
+            proposal_id = args.shared_memory_approve or args.shared_memory_reject
+            decision = "APPROVE" if args.shared_memory_approve else "REJECT"
+            secret = getpass("Shared Memory owner secret: ")
+            result = shared_memory.review_proposal(
+                proposal_id, decision, owner_secret=secret, reason=args.reason,
+            )
+            print(json.dumps(result, ensure_ascii=False, indent=2))
+            return 0
+        except SharedMemoryError as exc:
+            print(f"Shared Memory error: {exc}", file=sys.stderr)
+            return 2
     if args.usage_report:
         from .usage import UsageTracker
         print(json.dumps(UsageTracker(root).summary(), ensure_ascii=False, indent=2))
