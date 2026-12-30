@@ -285,3 +285,7 @@ domain writes: `writes_enabled=False` remains mandatory and unchanged.
 - CLI `--inbox` and `--sent` use the same verified `communications_admin` grant and organization boundary as the GUI; they no longer call participant mailbox methods with a caller-supplied agent ID.
 - CLI `--send` requires `communications_admin` and may send only as a registered agent in the administrator's own organization. The operation is audited without recording message content.
 - CLI `--usage-report` requires `usage_report_reader` and is audited before reading local usage telemetry.
+
+### Global versus organization-scoped grants
+
+`GLOBAL` is the explicit scope for capabilities that expose world-wide data: `shared_memory_admin`, `platform_audit_reader`, `domain_report_reader`, `usage_report_reader`, and `company_simulator_operator`. The grant is keyed by `organization_id: "GLOBAL"`; it is not inherited from an ordinary organization grant. `agent_registry_reader` and `agent_runtime_operator` remain organization-scoped: the GUI and CLI show/operate only on agents and HR records assigned to the administrator's organization. A `GLOBAL` actor with the corresponding organization-scoped grant can manage all organizations. `communications_admin` remains organization-scoped unless the administrator is explicitly authenticated with organization ID `GLOBAL` and has a `GLOBAL` grant.
