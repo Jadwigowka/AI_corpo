@@ -1523,21 +1523,51 @@ class AgentManagerWorkspace:
                 f"Brak dostępu do rejestru. Wymagana rola agent_registry_reader. {exc}"
             )
             return
+        actor_org = self.domain_admin_actor.organization_id
+        if actor_org == "GLOBAL":
+            view_agents = list(self.report.agents)
+            view_hr_records = self.report.hr_records
+            view_organizations = self.report.organizations
+        else:
+            view_agents = []
+            for row in self.report.agents:
+                hr_id = row.get("hr_employee_id", "").strip()
+                hr = self.report.hr_records.get(hr_id, {})
+                row_org = (
+                    row.get("current_organization_id", "").strip()
+                    or hr.get("_organization_id", "").strip()
+                    or row.get("pending_organization_id", "").strip()
+                )
+                if row_org == actor_org:
+                    view_agents.append(row)
+            view_hr_records = {
+                employee_id: record
+                for employee_id, record in self.report.hr_records.items()
+                if record.get("_organization_id", "").strip() == actor_org
+            }
+            view_organizations = {
+                actor_org: self.report.organizations.get(actor_org, {})
+            }
+        view_agent_ids = {row["agent_id"] for row in view_agents}
+        view_launchable = [
+            agent_id for agent_id in self.report.launchable_agents
+            if agent_id in view_agent_ids
+        ]
         linked_hr_ids = {
             row.get("hr_employee_id", "").strip()
-            for row in self.report.agents
+            for row in view_agents
             if row.get("hr_employee_id", "").strip()
         }
-        unlinked_hr_count = len(set(self.report.hr_records) - linked_hr_ids)
+        unlinked_hr_count = len(set(view_hr_records) - linked_hr_ids)
         self.registry_summary.set(
-            f"Agenci: {len(self.report.agents)} | rekordy HR: {len(self.report.hr_records)} "
+            f"Organizacja: {actor_org} | agenci: {len(view_agents)} | rekordy HR: {len(view_hr_records)} "
             f"| HR bez powiązanego agenta: {unlinked_hr_count} "
-            f"| runtime-eligible: {len(self.report.launchable_agents)} "
+            f"| runtime-eligible: {len(view_launchable)} "
             f"| registry audit: {'OK' if self.report.ok else 'ERROR'}"
         )
         self.departments = sorted({
             row.get("department", "").strip()
-            for row in self.report.hr_records.values()
+            for row in view_hr_records.values()
             if row.get("department", "").strip()
         })
         if hasattr(self, "department_box"):
@@ -1550,10 +1580,10 @@ class AgentManagerWorkspace:
         # are independent organizational units.
         hierarchy = {}
         unemployed = []
-        for row in self.report.agents:
+        for row in view_agents:
             agent_id = row["agent_id"]
             hr_id = row.get("hr_employee_id", "").strip()
-            hr = self.report.hr_records.get(hr_id, {})
+            hr = view_hr_records.get(hr_id, {})
             current_org = row.get("current_organization_id", "").strip()
             pending_org = row.get("pending_organization_id", "").strip()
             hr_org = hr.get("_organization_id", "").strip()
@@ -1564,7 +1594,7 @@ class AgentManagerWorkspace:
                 unemployed.append(row)
                 continue
 
-            org = self.report.organizations.get(org_id, {})
+            org = view_organizations.get(org_id, {})
             org_name = org.get("name", org_id)
             org_label = f"{org_name} ({org_id})"
             team = (
@@ -1617,7 +1647,7 @@ class AgentManagerWorkspace:
             # current HR records. Teams are generated from manager_id chains.
             for department, roles in org_data["teams"].items():
                 parent_agent_id = self._department_reporting_parent(
-                    org_id, department, self.report.hr_records, self.report.agents
+                    org_id, department, view_hr_records, view_agents
                 )
                 department_node = f"{org_node}::team::{department}"
                 if parent_agent_id and self.tree.exists(parent_agent_id):
@@ -1718,7 +1748,7 @@ class AgentManagerWorkspace:
                     self.checkbox_selected.update(self._checkbox_agent_ids(corporation_node))
                     self.checkbox_mode = True
             # Preserve only IDs that still exist after a validated registry refresh.
-            self.checkbox_selected.intersection_update(self.agents)
+            self.checkbox_selected.intersection_update(view_agent_ids)
             self.checkbox_labels = {}
             pending = list(self.tree.get_children())
             while pending:
@@ -1764,10 +1794,23 @@ class AgentManagerWorkspace:
             and self.agents[agent_id].get("employment_status", "").strip() == "unemployed"
         ]
 
+    def _agent_organization(self, agent_id):
+        agent = self.agents.get(agent_id, {})
+        hr = self.report.hr_records.get(agent.get("hr_employee_id", ""), {})
+        return (
+            agent.get("current_organization_id", "").strip()
+            or hr.get("_organization_id", "").strip()
+            or agent.get("pending_organization_id", "").strip()
+        )
+
     def _department_ids(self):
         department = self.department.get()
-        return [row["agent_id"] for row in self.report.agents
-                if self.report.hr_records.get(row.get("hr_employee_id", ""), {}).get("department", "") == department]
+        actor_org = self.domain_admin_actor.organization_id
+        return [
+            row["agent_id"] for row in self.report.agents
+            if self.report.hr_records.get(row.get("hr_employee_id", ""), {}).get("department", "") == department
+            and (actor_org == "GLOBAL" or self._agent_organization(row["agent_id"]) == actor_org)
+        ]
 
     def _launch_blocker_text(self, agent_ids):
         lines = []
@@ -1789,6 +1832,15 @@ class AgentManagerWorkspace:
             messagebox.showerror("Brak uprawnień do uruchamiania agentów", str(exc), parent=self.root)
             return
         requested = list(dict.fromkeys(ids))
+        actor_org = self.domain_admin_actor.organization_id
+        if actor_org != "GLOBAL":
+            foreign = [
+                agent_id for agent_id in requested
+                if agent_id in self.agents and self._agent_organization(agent_id) != actor_org
+            ]
+            if foreign:
+                self._log("Pominięto agentów spoza organizacji administratora: " + ", ".join(foreign))
+            requested = [agent_id for agent_id in requested if agent_id not in foreign]
         unknown = [agent_id for agent_id in requested if agent_id not in self.agents]
         if unknown:
             messagebox.showerror(
@@ -1904,6 +1956,12 @@ class AgentManagerWorkspace:
             self._selected() + self._selected_candidates()
         )
         selected_ids = list(dict.fromkeys(selected_ids))
+        actor_org = self.domain_admin_actor.organization_id
+        if actor_org != "GLOBAL":
+            selected_ids = [
+                agent_id for agent_id in selected_ids
+                if self._agent_organization(agent_id) == actor_org
+            ]
         employee_ids, candidate_ids, blocked_ids = partition_selected_agents(
             selected_ids, self.agents, self.report.launchable_agents
         )
@@ -1954,7 +2012,7 @@ class AgentManagerWorkspace:
         try:
             authorize_audited_capability(
                 self.root_path, self.domain_admin_policy, self.domain_admin_actor,
-                "agent_runtime_operator", "open_company_simulator", "simulator/company",
+                "company_simulator_operator", "open_company_simulator", "simulator/company",
             )
         except AuthorizationError as exc:
             messagebox.showerror("Brak uprawnień", str(exc), parent=self.root)
