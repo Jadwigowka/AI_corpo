@@ -75,6 +75,28 @@ The domain write platform is implemented as a gated foundation. It supports plan
 - `employment.py` and `employment_validation.py`: prepare and cross-validate formal hiring and a later manager-confirmed start. Hiring updates the accepted application, Society, HR and position in one operation; confirming a pending start updates Society, HR and position in one operation. The service validates the before/after transition independently of the proposal builder.
 - `domain_write_service.py`: coordinates authorization, planning, validation, idempotency and the single-commit adapter.
 - `backup_restore.py`: builds checksummed text snapshots and restores only into an empty destination.
+  - `create_external_backup(files, commit_sha, destination, repository_root)` writes a checksummed bundle atomically outside the repository. It refuses in-repository destinations and never overwrites an existing backup. `restore_backup_bundle(bundle_bytes, destination)` verifies the complete manifest before writing and requires an empty destination.
+
+### External backup and restore
+
+Backups are local files, not Git commits. Choose an external directory on a separate disk or backup volume; do not place backup files inside the repository or commit them. The caller must supply the text files to include and the full commit SHA they represent:
+
+```python
+from pathlib import Path
+from agent_manager_v2.backup_restore import create_external_backup, restore_backup_bundle
+
+repository = Path.cwd()
+backup = create_external_backup(
+    files=selected_text_files,
+    commit_sha=repository_commit_sha,
+    destination=Path("/mnt/backup-drive/AI_corpo/ai-corpo.backup"),
+    repository_root=repository,
+)
+
+restore_backup_bundle(backup.read_bytes(), Path("/tmp/ai-corpo-restore"))
+```
+
+The restore destination must be empty. The backup API supports UTF-8 text files only; never include `.env`, provider/API credentials, private keys or other secrets. The external destination should be on a different physical device from the working repository if protection against disk failure is required.
 - `tests/test_domain_write_platform.py` and `tests/test_atomic_employment.py`: test planner, authorization, GitHub adapter, atomic hiring, manager-confirmed employment start, cross-register consistency and disabled-by-default writes with fake transports.
 - `economy_ledger.py`: read-only double-entry SRT ledger validator; it enforces balanced transactions, chronological non-negative balances, linked exact reversals, closed-account rules, `DEVELOPMENT_REWARD` transfers from funded budgets and no ordinary SRT issuance.
 - `simulator_development/REWARD_POLICY.md`: reward contracts for owner-accepted simulator features. Rewards must be agreed before work starts and paid from an existing funded SRT budget; no live payout workflow is enabled.
