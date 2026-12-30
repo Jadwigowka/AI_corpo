@@ -99,6 +99,22 @@ class AgentManagerCliAccessTests(unittest.TestCase):
         service.admin_sent.assert_called_once_with("AGENT-A", self.actor)
         service.sent.assert_not_called()
 
+
+    def test_threads_command_uses_authorized_admin_thread_list(self):
+        code, _output, service = self._run_mail_command(
+            ["--threads", "AGENT-A"], lambda _service: None
+        )
+        self.assertEqual(code, 0)
+        service.admin_threads.assert_called_once_with("AGENT-A", self.actor)
+
+    def test_thread_command_requires_and_uses_mailbox_agent(self):
+        code, _output, service = self._run_mail_command(
+            ["--thread", "T-1", "--mailbox-agent", "AGENT-A"],
+            lambda _service: None,
+        )
+        self.assertEqual(code, 0)
+        service.admin_thread.assert_called_once_with("AGENT-A", "T-1", self.actor)
+
     def test_send_uses_audited_admin_send_api(self):
         code, _output, service = self._run_mail_command(
             [
