@@ -63,6 +63,8 @@ class AgentManagerCliAccessTests(unittest.TestCase):
             set_admin_authorization=Mock(),
             admin_inbox=unittest.mock.Mock(return_value=[{"message_id": "M-IN"}]),
             admin_sent=unittest.mock.Mock(return_value=[{"message_id": "M-SENT"}]),
+            admin_threads=unittest.mock.Mock(return_value=[{"thread_id": "T-1"}]),
+            admin_thread=unittest.mock.Mock(return_value=[{"message_id": "M-THREAD"}]),
             admin_send=unittest.mock.Mock(return_value={"message_id": "M-SEND"}),
             inbox=unittest.mock.Mock(),
             sent=unittest.mock.Mock(),
