@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import json
+from pathlib import Path
 from dataclasses import dataclass
 from types import MappingProxyType
 from typing import Mapping
@@ -89,3 +91,39 @@ class AuthorizationPolicy:
         allowed = self._grants.get((actor.organization_id, role), frozenset())
         if actor.actor_id not in allowed:
             raise AuthorizationError(f"Actor lacks the required {role!r} permission.")
+
+
+
+def load_domain_permission_grants(root_path: str | Path) -> dict[tuple[str, str], frozenset[str]]:
+    """Load local administrator grants; a missing file means no permissions."""
+    path = Path(root_path) / "agent_manager_data" / "domain_permissions.json"
+    if not path.exists():
+        return {}
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise ValueError(f"Cannot read domain permission configuration: {exc}") from exc
+    if not isinstance(payload, dict) or set(payload) != {"version", "grants"}:
+        raise ValueError("Domain permission configuration must contain only version and grants.")
+    if payload.get("version") != 1 or not isinstance(payload.get("grants"), list):
+        raise ValueError("Unsupported domain permission configuration format.")
+    allowed_roles = set(AuthorizationPolicy.REQUIRED_ROLE.values())
+    grants: dict[tuple[str, str], frozenset[str]] = {}
+    for item in payload["grants"]:
+        if not isinstance(item, dict) or set(item) != {"organization_id", "role", "actor_ids"}:
+            raise ValueError("Each permission grant must contain organization_id, role and actor_ids.")
+        organization_id = item["organization_id"]
+        role = item["role"]
+        actor_ids = item["actor_ids"]
+        if (
+            not isinstance(organization_id, str) or not organization_id.strip()
+            or not isinstance(role, str) or role not in allowed_roles
+            or not isinstance(actor_ids, list) or not actor_ids
+            or any(not isinstance(actor_id, str) or not actor_id.strip() for actor_id in actor_ids)
+        ):
+            raise ValueError("Invalid organization, role or actor_ids in permission grant.")
+        key = (organization_id, role)
+        if key in grants:
+            raise ValueError(f"Duplicate permission grant for {organization_id}/{role}.")
+        grants[key] = frozenset(actor_ids)
+    return grants

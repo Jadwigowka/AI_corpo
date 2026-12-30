@@ -3,6 +3,7 @@ from __future__ import annotations
 import csv
 import io
 import os
+import hmac
 from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import quote
@@ -22,7 +23,7 @@ from .employment_validation import validate_hired_employment_consistency
 from .economy_ledger import validate_economy_ledger
 from .github_data_adapter import GitHubDataAdapter, UrllibGitHubTransport
 from .github_snapshot import GitHubSnapshotReader
-from .authorization import AuthorizationPolicy
+from .authorization import ActorAuthenticator, AuthorizationPolicy, load_domain_permission_grants
 from .domain_write_service import DomainWriteService
 from .write_api import DomainWritePlanner
 from .platform_audit import PlatformAuditor
@@ -253,6 +254,93 @@ class AgentManagerWorkspace:
         employment_scroll.pack(side="right", fill="y")
         self.employment_summary = tk.StringVar(value="Dane pracowników pojawią się po odczycie snapshotu.")
         ttk.Label(self.domain_tab, textvariable=self.employment_summary).pack(anchor="w", pady=(4, 0))
+        self._build_domain_admin_access()
+
+    def _build_domain_admin_access(self):
+        frame = ttk.LabelFrame(
+            self.domain_tab,
+            text="Dostęp administratora do operacji domenowych",
+            padding=8,
+        )
+        frame.pack(fill="x", pady=(8, 0))
+        self.domain_admin_status = tk.StringVar(
+            value="Niezalogowany — zapisy domenowe pozostają wyłączone."
+        )
+        ttk.Label(frame, textvariable=self.domain_admin_status).pack(anchor="w")
+        ttk.Button(
+            frame,
+            text="Uwierzytelnij administratora",
+            command=self._authenticate_domain_admin,
+        ).pack(side="left", pady=(6, 0))
+        ttk.Button(
+            frame,
+            text="Wyloguj",
+            command=self._logout_domain_admin,
+        ).pack(side="left", padx=6, pady=(6, 0))
+        self.domain_admin_actor = None
+        self.domain_admin_authenticator = None
+        self.domain_admin_policy = AuthorizationPolicy({})
+
+    def _logout_domain_admin(self):
+        self.domain_admin_actor = None
+        self.domain_admin_authenticator = None
+        self.domain_admin_policy = AuthorizationPolicy({})
+        if hasattr(self, "domain_write_service"):
+            self.domain_write_service.set_authorization(self.domain_admin_policy)
+        self.domain_admin_status.set(
+            "Niezalogowany — zapisy domenowe pozostają wyłączone."
+        )
+
+    def _authenticate_domain_admin(self):
+        actor_id = simpledialog.askstring(
+            "Logowanie administratora", "ID administratora:", parent=self.root
+        )
+        if not actor_id or not actor_id.strip():
+            return
+        organization_id = simpledialog.askstring(
+            "Logowanie administratora", "ID organizacji:", parent=self.root
+        )
+        if not organization_id or not organization_id.strip():
+            return
+        secret = simpledialog.askstring(
+            "Logowanie administratora",
+            "Podaj lokalny DOMAIN_AUTH_SECRET:",
+            show="*",
+            parent=self.root,
+        )
+        if secret is None:
+            return
+        try:
+            load_env_file(self.root_path)
+            configured_secret = os.getenv("DOMAIN_AUTH_SECRET", "")
+            if not configured_secret or not hmac.compare_digest(secret, configured_secret):
+                raise PermissionError("Podany sekret nie pasuje do lokalnego DOMAIN_AUTH_SECRET.")
+            grants = load_domain_permission_grants(self.root_path)
+            authenticator = ActorAuthenticator(configured_secret)
+            actor = authenticator.authenticate(actor_id.strip(), organization_id.strip())
+            policy = AuthorizationPolicy(grants, authenticator)
+            roles = sorted(
+                role for (org_id, role), actor_ids in grants.items()
+                if org_id == actor.organization_id and actor.actor_id in actor_ids
+            )
+            if not roles:
+                raise PermissionError(
+                    "Ten administrator nie ma żadnego grantu dla wskazanej organizacji."
+                )
+            if not authenticator.verify(actor):
+                raise PermissionError("Nie udało się zweryfikować tożsamości administratora.")
+            self.domain_admin_actor = actor
+            self.domain_admin_authenticator = authenticator
+            self.domain_admin_policy = policy
+            if hasattr(self, "domain_write_service"):
+                self.domain_write_service.set_authorization(policy)
+            self.domain_admin_status.set(
+                f"Zalogowano: {actor.actor_id} | {actor.organization_id} | role: {', '.join(roles)} "
+                "| zapisy nadal WYŁĄCZONE"
+            )
+        except (ValueError, OSError, PermissionError) as exc:
+            self._logout_domain_admin()
+            messagebox.showerror("Logowanie nieudane", str(exc), parent=self.root)
 
     def _run_platform_audit(self):
         report = PlatformAuditor(self.root_path).run()
@@ -306,10 +394,10 @@ class AgentManagerWorkspace:
         transport = UrllibGitHubTransport(token)
         reader = GitHubSnapshotReader(transport, repository, branch)
         adapter = GitHubDataAdapter(transport, repository, branch)
-        # No trusted grants are configured and writes_enabled is always false here.
+        # Authenticated grants are supplied by the local admin session; writes remain disabled.
         self.domain_write_service = DomainWriteService(
             planner=DomainWritePlanner(),
-            authorization=AuthorizationPolicy({}),
+            authorization=self.domain_admin_policy,
             adapter=adapter,
             writes_enabled=False,
         )
