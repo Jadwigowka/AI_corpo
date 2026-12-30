@@ -188,6 +188,38 @@ class CommunicationServiceTests(unittest.TestCase):
 
 
 
+
+    def test_new_agent_messages_are_limited_to_verified_same_organization_peers(self):
+        with self.assertRaisesRegex(CommunicationError, "same organization"):
+            self.mailbox_a.send(
+                ["AGENT-C"], "Cross-org", "This should be blocked."
+            )
+        with self.assertRaisesRegex(CommunicationError, "verified agent"):
+            self.mailbox_a.send(
+                ["CANDIDATE-D"], "Candidate", "Unverified recipients are blocked."
+            )
+        with self.assertRaisesRegex(CommunicationError, "only DIRECT or INTERNAL"):
+            self.mailbox_a.send(
+                ["AGENT-B"], "Public", "Agent broadcast is not allowed.",
+                message_type="PUBLIC",
+            )
+
+    def test_agent_can_reply_to_an_existing_cross_organization_candidate_message(self):
+        application = self.service.send(
+            sender_id="CANDIDATE-D",
+            recipient_ids=["AGENT-A"],
+            subject="Application",
+            body="I would like to apply.",
+        )
+        reply = self.mailbox_a.reply(
+            application["message_id"],
+            "Re: Application",
+            "Please provide more details.",
+        )
+        self.assertEqual(reply["sender_id"], "AGENT-A")
+        self.assertEqual(reply["recipient_ids"], ["CANDIDATE-D"])
+        self.assertEqual(reply["thread_id"], application["thread_id"])
+
     def test_agent_threads_are_scoped_to_messages_the_agent_participates_in(self):
         original = self.service.send(
             sender_id="AGENT-A",
