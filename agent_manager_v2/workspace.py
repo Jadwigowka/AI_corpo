@@ -394,7 +394,7 @@ class AgentManagerWorkspace:
         transport = UrllibGitHubTransport(token)
         reader = GitHubSnapshotReader(transport, repository, branch)
         adapter = GitHubDataAdapter(transport, repository, branch)
-        # No trusted grants are configured and writes_enabled is always false here.
+        # Authenticated grants are supplied by the local admin session; writes remain disabled.
         self.domain_write_service = DomainWriteService(
             planner=DomainWritePlanner(),
             authorization=self.domain_admin_policy,
