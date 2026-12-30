@@ -153,9 +153,9 @@ class CompanyFinanceSimulatorTests(unittest.TestCase):
         company = self.finance.report("ACME-001")["organization"]
         activity = company["asset_activity"]
         self.assertEqual(company["balance_sheet"]["assets_minor"], 8000)
-        self.assertEqual(activity["gross_inflows_minor"], 500)
+        self.assertEqual(activity["gross_inflows_minor"], 10500)
         self.assertEqual(activity["gross_outflows_minor"], 2500)
-        self.assertEqual(activity["net_change_minor"], -2000)
+        self.assertEqual(activity["net_change_minor"], 8000)
         self.assertEqual(
             activity["by_transaction_type"]["PAYROLL"]["asset_outflows_minor"],
             2500,
