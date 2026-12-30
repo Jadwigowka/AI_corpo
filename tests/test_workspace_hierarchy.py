@@ -412,6 +412,8 @@ class UnemployedPlacementTests(unittest.TestCase):
         )
         workspace.tree = FakeTree()
         workspace.registry_summary = SimpleNamespace(set=lambda _value: None)
+        workspace.root_path = Path(".")
+        workspace.domain_admin_policy = None
         workspace.domain_admin_actor = SimpleNamespace(organization_id="GLOBAL")
         workspace.activity = {}
         workspace.assignments = SimpleNamespace(
