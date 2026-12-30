@@ -286,7 +286,7 @@ class AgentManagerWorkspace:
         self.domain_admin_authenticator = None
         self.domain_admin_policy = AuthorizationPolicy({})
         if hasattr(self, "domain_write_service"):
-            self.domain_write_service._authorization = self.domain_admin_policy
+            self.domain_write_service.set_authorization(self.domain_admin_policy)
         self.domain_admin_status.set(
             "Niezalogowany — zapisy domenowe pozostają wyłączone."
         )
@@ -333,7 +333,7 @@ class AgentManagerWorkspace:
             self.domain_admin_authenticator = authenticator
             self.domain_admin_policy = policy
             if hasattr(self, "domain_write_service"):
-                self.domain_write_service._authorization = policy
+                self.domain_write_service.set_authorization(policy)
             self.domain_admin_status.set(
                 f"Zalogowano: {actor.actor_id} | {actor.organization_id} | role: {', '.join(roles)} "
                 "| zapisy nadal WYŁĄCZONE"
