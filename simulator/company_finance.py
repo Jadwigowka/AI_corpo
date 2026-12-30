@@ -11,6 +11,12 @@ from .store import utc_iso
 _ACCOUNT_TYPES = ("ASSET", "LIABILITY", "EQUITY", "REVENUE", "EXPENSE")
 
 
+def _format_signed_srt(amount_minor: int) -> str:
+    sign = "-" if amount_minor < 0 else ""
+    absolute = abs(amount_minor)
+    return f"{sign}{absolute // 100}.{absolute % 100:02d}"
+
+
 class CompanyFinanceSimulator:
     """Read-only organization financial statements derived from the SRT ledger."""
 
@@ -70,7 +76,7 @@ class CompanyFinanceSimulator:
                 "account_type": account["account_type"],
                 "status": account["status"],
                 "balance_minor": balance,
-                "balance_srt": _format_srt(balance),
+                "balance_srt": _format_signed_srt(balance),
             })
 
         transaction_index = {item["transaction_id"]: item for item in transactions}
