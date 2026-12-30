@@ -69,3 +69,8 @@ Ograniczenie: ACL jest obecnie osobnym, testowanym prymitywem polityki. Nie ozna
 - GUI i CLI weryfikują dowód HMAC administratora oraz zapisują udane i odrzucone próby do `agent_manager_data/data_access_audit.jsonl` przed odczytem raportu.
 - Audyt jest fail-closed i odrzuca ścieżki będące symlinkami. Wylogowanie czyści widoki raportów i danych HR w GUI.
 - To kontrola na poziomie aplikacji. Właściciel systemu operacyjnego i zaufany proces Agent Managera pozostają poza granicą ochrony.
+
+## Testy granic między agentami i organizacjami
+- Test integracyjny łączy lokalną pocztę, administracyjny odczyt skrzynek, Shared Memory i ACL zasobów organizacji.
+- Potwierdza izolację skrzynek uczestników, odmowę administratorowi z obcej organizacji, odmowę odczytu dokumentów obcej organizacji oraz audyt odmów.
+- Weryfikuje, że audyt dostępu nie zawiera tematów, treści wiadomości ani treści propozycji.
