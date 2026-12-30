@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections import Counter, defaultdict
+from collections import defaultdict
 from typing import Any
 
 from .economy import EconomySimulator, _format_srt
@@ -42,16 +42,6 @@ class CompanyFinanceSimulator:
                 ),
             })
         return sorted(organizations, key=lambda item: item["organization_id"])
-
-    @staticmethod
-    def _money_fields(values: dict[str, int]) -> dict[str, dict[str, Any]]:
-        return {
-            account_type.lower(): {
-                "balance_minor": values.get(account_type, 0),
-                "balance_srt": _format_srt(values.get(account_type, 0)),
-            }
-            for account_type in _ACCOUNT_TYPES
-        }
 
     def _organization_report(
         self,
@@ -246,20 +236,18 @@ class CompanyFinanceSimulator:
             )
             for organization in organizations
         ]
+        balance_fields = {
+            "ASSET": ("balance_sheet", "assets_minor"),
+            "LIABILITY": ("balance_sheet", "liabilities_minor"),
+            "EQUITY": ("balance_sheet", "equity_minor"),
+            "REVENUE": ("income_statement", "recorded_revenue_minor"),
+            "EXPENSE": ("income_statement", "recorded_expenses_minor"),
+        }
         type_totals = {
             account_type: sum(
-                item["balance_sheet"]["assets_minor"]
-                if account_type == "ASSET"
-                else item["balance_sheet"]["liabilities_minor"]
-                if account_type == "LIABILITY"
-                else item["balance_sheet"]["equity_minor"]
-                if account_type == "EQUITY"
-                else item["income_statement"]["recorded_revenue_minor"]
-                if account_type == "REVENUE"
-                else item["income_statement"]["recorded_expenses_minor"]
-                for item in reports
+                item[section][field] for item in reports
             )
-            for account_type in _ACCOUNT_TYPES
+            for account_type, (section, field) in balance_fields.items()
         }
         totals = {
             "organizations": len(reports),
