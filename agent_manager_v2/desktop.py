@@ -246,7 +246,7 @@ class CommunicationWindow:
             )
         self.preview.configure(state="normal")
         self.preview.delete("1.0", tk.END)
-        self.preview.insert("1.0", ("\\n\\n" + ("-" * 48) + "\\n\\n").join(blocks))
+        self.preview.insert("1.0", ("\n\n" + ("-" * 48) + "\n\n").join(blocks))
         self.preview.configure(state="disabled")
 
     def reply(self) -> None:
