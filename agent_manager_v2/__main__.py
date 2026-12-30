@@ -185,23 +185,14 @@ def main() -> int:
                 return 0
             if not args.sender_id:
                 parser.error("--send requires --from-agent")
-            sender = service.agents.get(args.sender_id)
-            sender_org = (sender or {}).get("current_organization_id", "").strip()
-            if sender is None or sender_org != actor.organization_id:
-                raise CommunicationError(
-                    "Administrator may send only as a registered agent in their own organization."
-                )
-            authorize_audited_capability(
-                root, policy, actor, "communications_admin",
-                "send_as_agent", f"agent/{args.sender_id}",
-            )
-            message = service.send(
+            message = service.admin_send(
                 sender_id=args.sender_id,
                 recipient_ids=args.recipients,
                 subject=args.subject,
                 body=args.body,
                 message_type=args.message_type,
                 reply_to=args.reply_to,
+                actor=actor,
             )
             print(json.dumps(message, ensure_ascii=False, indent=2))
             return 0
