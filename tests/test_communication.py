@@ -97,7 +97,6 @@ class CommunicationServiceTests(unittest.TestCase):
     def test_participant_mailbox_reads_are_audited_without_message_content(self):
         message = self._send()
         self.mailbox_b.get(message["message_id"])
-        self.mailbox_c.get if False else None
         with self.assertRaisesRegex(CommunicationError, "Only the original sender or a recipient"):
             self.service.get_message(message["message_id"], "AGENT-C")
         audit_path = self.root / "agent_manager_data" / "data_access_audit.jsonl"
