@@ -172,43 +172,43 @@ class CompanyFinanceSimulator:
             "account_movements": account_movement_rows,
             "balance_sheet": {
                 "assets_minor": assets,
-                "assets_srt": _format_srt(assets),
+                "assets_srt": _format_signed_srt(assets),
                 "liabilities_minor": liabilities,
-                "liabilities_srt": _format_srt(liabilities),
+                "liabilities_srt": _format_signed_srt(liabilities),
                 "equity_minor": equity,
-                "equity_srt": _format_srt(equity),
+                "equity_srt": _format_signed_srt(equity),
                 "net_assets_minor": assets - liabilities,
-                "net_assets_srt": _format_srt(assets - liabilities),
+                "net_assets_srt": _format_signed_srt(assets - liabilities),
             },
             "income_statement": {
                 "recorded_revenue_minor": revenue,
-                "recorded_revenue_srt": _format_srt(revenue),
+                "recorded_revenue_srt": _format_signed_srt(revenue),
                 "recorded_expenses_minor": expenses,
-                "recorded_expenses_srt": _format_srt(expenses),
+                "recorded_expenses_srt": _format_signed_srt(expenses),
                 "recorded_result_minor": recorded_result,
-                "recorded_result_srt": _format_srt(recorded_result),
+                "recorded_result_srt": _format_signed_srt(recorded_result),
                 "complete_profitability_statement": False,
             },
             "ledger_reconciliation": {
                 "accounting_identity_residual_minor": accounting_residual,
-                "accounting_identity_residual_srt": _format_srt(accounting_residual),
+                "accounting_identity_residual_srt": _format_signed_srt(accounting_residual),
                 "accounting_identity_balanced": accounting_residual == 0,
                 "basis": "POSTED_ACCOUNT_BALANCES_ONLY",
             },
             "asset_activity": {
                 "transaction_count": transaction_count,
                 "gross_inflows_minor": asset_inflows,
-                "gross_inflows_srt": _format_srt(asset_inflows),
+                "gross_inflows_srt": _format_signed_srt(asset_inflows),
                 "gross_outflows_minor": asset_outflows,
-                "gross_outflows_srt": _format_srt(asset_outflows),
+                "gross_outflows_srt": _format_signed_srt(asset_outflows),
                 "net_change_minor": asset_inflows - asset_outflows,
-                "net_change_srt": _format_srt(asset_inflows - asset_outflows),
+                "net_change_srt": _format_signed_srt(asset_inflows - asset_outflows),
                 "by_transaction_type": {
                     key: {
                         **value,
-                        "asset_inflows_srt": _format_srt(value["asset_inflows_minor"]),
-                        "asset_outflows_srt": _format_srt(value["asset_outflows_minor"]),
-                        "net_asset_change_srt": _format_srt(value["net_asset_change_minor"]),
+                        "asset_inflows_srt": _format_signed_srt(value["asset_inflows_minor"]),
+                        "asset_outflows_srt": _format_signed_srt(value["asset_outflows_minor"]),
+                        "net_asset_change_srt": _format_signed_srt(value["net_asset_change_minor"]),
                     }
                     for key, value in sorted(activity_by_type.items())
                 },
@@ -278,7 +278,7 @@ class CompanyFinanceSimulator:
             "asset_inflows_minor",
             "asset_outflows_minor",
         ):
-            totals[key.replace("_minor", "_srt")] = _format_srt(totals[key])
+            totals[key.replace("_minor", "_srt")] = _format_signed_srt(totals[key])
 
         result = {
             "mode": "SANDBOX",
