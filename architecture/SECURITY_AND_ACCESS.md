@@ -74,3 +74,9 @@ Ograniczenie: ACL jest obecnie osobnym, testowanym prymitywem polityki. Nie ozna
 - Test integracyjny łączy lokalną pocztę, administracyjny odczyt skrzynek, Shared Memory i ACL zasobów organizacji.
 - Potwierdza izolację skrzynek uczestników, odmowę administratorowi z obcej organizacji, odmowę odczytu dokumentów obcej organizacji oraz audyt odmów.
 - Weryfikuje, że audyt dostępu nie zawiera tematów, treści wiadomości ani treści propozycji.
+
+## Rejestr agentów i operacje runtime
+- Główny widok agentów/HR, podsumowanie rejestru oraz ręczne i automatyczne odświeżanie wymagają `agent_registry_reader`; każda próba odczytu jest audytowana.
+- CLI `--list` i `--dry-run` wymagają tej samej roli.
+- Uruchamianie agentów, czat ręczny i otwarcie symulatora firm wymagają oddzielnego grantu `agent_runtime_operator`. Przycisk STOP pozostaje dostępny jako funkcja bezpieczeństwa.
+- Wylogowanie i zmiana tożsamości administratora czyszczą drzewo agentów, wybór działu i zaznaczenia checkboxów.
