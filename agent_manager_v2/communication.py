@@ -723,6 +723,13 @@ class CommunicationService:
             "reply_to": reply_to,
             "attachments": [],
         }
+        self._record_access_audit(
+            sender_id,
+            message,
+            "ALLOWED",
+            action="send_mailbox_message",
+            organization_id=self._organization(sender) or None,
+        )
         self._append_jsonl(self.mailbox_file, message)
 
         # Delivery is recorded when the recipient actually retrieves the inbox,
