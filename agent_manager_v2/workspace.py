@@ -1474,30 +1474,16 @@ class AgentManagerWorkspace:
 
         self.report = report
         self.agents = {row["agent_id"]: row for row in report.agents}
-        self.departments = sorted({
-            row.get("department", "").strip()
-            for row in report.hr_records.values()
-            if row.get("department", "").strip()
-        })
-
         # Keep the read-only UI and runtime gates on the same validated snapshot.
         self.gateway.report = report
         self.gateway.agents = dict(self.agents)
         self.runner.report = report
         self.communication.agents = dict(self.agents)
-        self.department_box.configure(values=self.departments)
-        if self.department.get() not in self.departments:
-            self.department.set(self.departments[0] if self.departments else "")
-
         self._refresh()
         self._last_registry_signature = signature
         self._last_failed_registry_signature = None
         self._registry_refresh_pending = False
-        self._log(
-            f"Rejestry odświeżone: {len(report.agents)} agentów, "
-            f"{len(report.hr_records)} rekordów HR, "
-            f"{len(report.organizations)} organizacji."
-        )
+        self._log("Rejestry odświeżone i zwalidowane dla uprawnionej organizacji.")
         return True
 
     def _poll_registry_sources(self):
