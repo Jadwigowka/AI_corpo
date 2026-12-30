@@ -45,7 +45,7 @@ Ograniczenie interpretacyjne: raport nie wylicza zbiorczego wyniku produktywnoś
 - [ ] Brak prawdziwych transakcji, sald i emisji.
 
 ## Etap 4 — instytucje i organizacje
-- [ ] Osobna decyzja o aktywacji rządu.
+- [x] Osobna decyzja o aktywacji rządu.
 - [ ] Osobna decyzja o aktywacji każdej korporacji.
 - [ ] Zatwierdzone statuty, role i rejestry.
 
