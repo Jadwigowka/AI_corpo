@@ -318,8 +318,7 @@ class WorkspaceHierarchyIntegrationTests(unittest.TestCase):
                 workspace._refresh()
 
             self.assertTrue(workspace.tree.exists("AGENT-A"))
-            self.assertTrue(workspace.tree.exists("AGENT-A2"))
-            self.assertEqual(workspace.tree.nodes["AGENT-A2"]["values"][2], "")
+            self.assertFalse(workspace.tree.exists("AGENT-A2"))
             self.assertFalse(workspace.tree.exists("AGENT-B"))
             self.assertTrue(workspace.tree.exists("org::ORG-A"))
             self.assertFalse(workspace.tree.exists("org::ORG-B"))
