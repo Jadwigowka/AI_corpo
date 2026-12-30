@@ -153,6 +153,19 @@ class CommunicationServiceTests(unittest.TestCase):
         self.assertTrue(any(row["action"] == "admin_read_mailbox" for row in rows))
         self.assertNotIn("body", rows[-1])
 
+
+    def test_global_communications_admin_can_read_any_organization_mailbox(self):
+        message = self._send()
+        global_actor = self.authenticator.authenticate("GLOBAL-ADMIN", "GLOBAL")
+        global_policy = AuthorizationPolicy(
+            {("GLOBAL", "communications_admin"): frozenset({"GLOBAL-ADMIN"})},
+            self.authenticator,
+        )
+        self.service.set_admin_authorization(global_policy)
+        self.assertEqual(len(self.service.admin_inbox("AGENT-C", global_actor)), 0)
+        self.assertEqual(len(self.service.admin_inbox("AGENT-B", global_actor)), 1)
+        self.assertEqual(self.service.admin_inbox("AGENT-B", global_actor)[0]["message_id"], message["message_id"])
+
     def test_admin_mailbox_reads_are_audited_and_fail_closed(self):
         message = self._send()
         self.service.admin_inbox("AGENT-B", self.admin_actor)
