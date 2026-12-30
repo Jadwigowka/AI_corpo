@@ -5,9 +5,11 @@ from pathlib import Path
 
 from agent_manager_v2.authorization import (
     ActorAuthenticator,
+    AuthorizationError,
     AuthorizationPolicy,
     load_domain_permission_grants,
 )
+from agent_manager_v2.write_api import DomainCommand, DomainCommandType
 
 
 class DomainPermissionConfigTests(unittest.TestCase):
@@ -54,15 +56,62 @@ class DomainPermissionConfigTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 load_domain_permission_grants(directory)
 
-    def test_authenticator_proof_still_required_with_loaded_grant(self):
+    def test_policy_authorizes_valid_proof_and_grant(self):
         authenticator = ActorAuthenticator("test-secret-that-is-at-least-32-bytes-long")
         policy = AuthorizationPolicy(
             {("AI-CORPO-000", "recruitment_write"): frozenset({"HR-001"})},
             authenticator,
         )
-        self.assertTrue(authenticator.verify(
-            authenticator.authenticate("HR-001", "AI-CORPO-000")
-        ))
+        actor = authenticator.authenticate("HR-001", "AI-CORPO-000")
+        command = DomainCommand(
+            operation_id="AUTH-TEST-0001",
+            command_type=DomainCommandType.CREATE_APPLICATION,
+            actor_id="HR-001",
+            actor_organization="AI-CORPO-000",
+            reason="Authorization test",
+            expected_head_sha="a" * 40,
+            expected_record_versions={},
+        )
+        policy.authorize(actor, command)
+
+    def test_policy_rejects_invalid_proof(self):
+        authenticator = ActorAuthenticator("test-secret-that-is-at-least-32-bytes-long")
+        policy = AuthorizationPolicy(
+            {("AI-CORPO-000", "recruitment_write"): frozenset({"HR-001"})},
+            authenticator,
+        )
+        actor = authenticator.authenticate("HR-001", "AI-CORPO-000")
+        forged_actor = type(actor)(actor.actor_id, actor.organization_id, "0" * 64)
+        command = DomainCommand(
+            operation_id="AUTH-TEST-0002",
+            command_type=DomainCommandType.CREATE_APPLICATION,
+            actor_id="HR-001",
+            actor_organization="AI-CORPO-000",
+            reason="Authorization test",
+            expected_head_sha="a" * 40,
+            expected_record_versions={},
+        )
+        with self.assertRaises(AuthorizationError):
+            policy.authorize(forged_actor, command)
+
+    def test_policy_rejects_actor_without_grant(self):
+        authenticator = ActorAuthenticator("test-secret-that-is-at-least-32-bytes-long")
+        policy = AuthorizationPolicy(
+            {("AI-CORPO-000", "recruitment_write"): frozenset({"HR-001"})},
+            authenticator,
+        )
+        actor = authenticator.authenticate("HR-002", "AI-CORPO-000")
+        command = DomainCommand(
+            operation_id="AUTH-TEST-0003",
+            command_type=DomainCommandType.CREATE_APPLICATION,
+            actor_id="HR-002",
+            actor_organization="AI-CORPO-000",
+            reason="Authorization test",
+            expected_head_sha="a" * 40,
+            expected_record_versions={},
+        )
+        with self.assertRaises(AuthorizationError):
+            policy.authorize(actor, command)
 
 
 if __name__ == "__main__":
