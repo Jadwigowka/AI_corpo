@@ -279,10 +279,14 @@ class AgentManagerWorkspace:
         ).pack(side="left", padx=6, pady=(6, 0))
         self.domain_admin_actor = None
         self.domain_admin_authenticator = None
+        self.domain_admin_policy = AuthorizationPolicy({})
 
     def _logout_domain_admin(self):
         self.domain_admin_actor = None
         self.domain_admin_authenticator = None
+        self.domain_admin_policy = AuthorizationPolicy({})
+        if hasattr(self, "domain_write_service"):
+            self.domain_write_service._authorization = self.domain_admin_policy
         self.domain_admin_status.set(
             "Niezalogowany — zapisy domenowe pozostają wyłączone."
         )
@@ -327,6 +331,9 @@ class AgentManagerWorkspace:
                 raise PermissionError("Nie udało się zweryfikować tożsamości administratora.")
             self.domain_admin_actor = actor
             self.domain_admin_authenticator = authenticator
+            self.domain_admin_policy = policy
+            if hasattr(self, "domain_write_service"):
+                self.domain_write_service._authorization = policy
             self.domain_admin_status.set(
                 f"Zalogowano: {actor.actor_id} | {actor.organization_id} | role: {', '.join(roles)} "
                 "| zapisy nadal WYŁĄCZONE"
@@ -390,10 +397,7 @@ class AgentManagerWorkspace:
         # No trusted grants are configured and writes_enabled is always false here.
         self.domain_write_service = DomainWriteService(
             planner=DomainWritePlanner(),
-            authorization=AuthorizationPolicy(
-                load_domain_permission_grants(self.root_path),
-                self.domain_admin_authenticator,
-            ),
+            authorization=self.domain_admin_policy,
             adapter=adapter,
             writes_enabled=False,
         )
