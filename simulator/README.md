@@ -60,6 +60,8 @@ Podstawowe komendy CLI sandboxa:
 
     python -m simulator --sandbox-seed-registries
     python -m simulator --sandbox-company-report
+    python -m simulator --sandbox-company-finance-report
+    python -m simulator --sandbox-company-finance-report AI-CORPO-000
     python -m simulator --sandbox-world-report
     python -m simulator --sandbox-run-days 1
     python -m simulator --sandbox-list-projects
@@ -758,6 +760,12 @@ Jeżeli budżet jest za mały, nagroda pozostaje ACCEPTED_AWAITING_FUNDS; po uzu
 
 Dziennik zdarzeń sandboxa jest źródłem prawdy. CSV w economy/ledger/ pozostają schematami referencyjnymi. Oficjalny świat pozostaje wyłączony; system nie wykonuje oficjalnych płatności, emisji ani uruchamiania agentów.
 
+### Sprawozdanie finansowe firmy
+
+`--sandbox-company-finance-report` generuje raport księgowy dla wszystkich organizacji, a `--sandbox-company-finance-report ORG_ID` ogranicza wynik do jednej firmy. Raport odczytuje salda kont SRT i wpisy księgi: aktywa, zobowiązania, kapitał, zaksięgowane przychody i koszty, ruchy kont aktywów według typu transakcji oraz rozbieżność równania księgowego.
+
+To jest raport z rzeczywiście zapisanych kont, a nie pełny rachunek zysków i strat ani wycena majątku. Przepływy takie jak sprzedaż i wypłata payroll nie są automatycznie rozpoznawane jako przychód lub koszt, dopóki odpowiednie dekrety nie zostaną zaksięgowane na kontach `REVENUE` i `EXPENSE`. Raport jest tylko do odczytu i działa wyłącznie w sandboxie.
+
 ### Zintegrowany raport świata sandbox
 
-`--sandbox-world-report` zwraca jeden, tylko do odczytu raport obejmujący firmy i zatrudnienie, payroll i wypłacone wynagrodzenia, księgę SRT, rynek, partie i wybory, parlament, rząd, ministerstwa oraz akty prawne. Raport nie wykonuje cykli, nie przesuwa zegara i nie zmienia oficjalnego świata. Jest przeznaczony do sprawdzania zależności między modułami przed dalszym rozwijaniem automatycznych procesów gospodarczych i administracyjnych.
+`--sandbox-world-report` zwraca jeden, tylko do odczytu raport obejmujący firmy i zatrudnienie, salda oraz ruchy finansowe firm, payroll i wypłacone wynagrodzenia, budżet publiczny i wpływy podatkowe, księgę SRT, rynek, partie i wybory, parlament, rząd, ministerstwa oraz akty prawne. Raport nie wykonuje cykli, nie przesuwa zegara i nie zmienia oficjalnego świata. Jest przeznaczony do sprawdzania zależności między modułami przed dalszym rozwijaniem automatycznych procesów gospodarczych i administracyjnych.

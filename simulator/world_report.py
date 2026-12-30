@@ -3,6 +3,7 @@ from __future__ import annotations
 from typing import Any
 
 from .companies import CompanySimulator
+from .company_finance import CompanyFinanceSimulator
 from .economy import EconomySimulator
 from .government import GovernmentSimulator
 from .legislation import LegislationSimulator
@@ -26,6 +27,7 @@ class WorldReportSimulator:
     def report(self) -> dict[str, Any]:
         status = self.engine.status()
         company = CompanySimulator(self.engine).report()
+        company_finance = CompanyFinanceSimulator(self.engine).report()
         economy_simulator = EconomySimulator(self.engine)
         economy = economy_simulator.report()
         public_budget = economy_simulator.public_budget_report()
@@ -42,6 +44,16 @@ class WorldReportSimulator:
             "simulation": status,
             "summary": {
                 "organizations": company["totals"]["organizations"],
+                "companies_with_financial_accounts": company_finance["totals"]["organizations_with_accounts"],
+                "company_financial_accounts": company_finance["totals"]["accounts"],
+                "company_recorded_assets_minor": company_finance["totals"]["asset_balances_minor"],
+                "company_recorded_liabilities_minor": company_finance["totals"]["liability_balances_minor"],
+                "company_recorded_equity_minor": company_finance["totals"]["equity_balances_minor"],
+                "company_recorded_revenue_minor": company_finance["totals"]["recorded_revenue_minor"],
+                "company_recorded_expenses_minor": company_finance["totals"]["recorded_expenses_minor"],
+                "company_recorded_result_minor": company_finance["totals"]["recorded_result_minor"],
+                "company_asset_inflows_minor": company_finance["totals"]["asset_inflows_minor"],
+                "company_asset_outflows_minor": company_finance["totals"]["asset_outflows_minor"],
                 "employees": company["totals"]["employees"],
                 "active_employees": company["totals"]["active_employees"],
                 "projects": company["totals"]["projects"],
@@ -82,6 +94,7 @@ class WorldReportSimulator:
             },
             "domains": {
                 "companies": company,
+                "company_finance": company_finance,
                 "economy": economy,
                 "public_budget": public_budget,
                 "politics": politics,

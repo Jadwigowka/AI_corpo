@@ -38,9 +38,18 @@ class WorldReportSimulatorTests(unittest.TestCase):
         self.assertFalse(report["official_world_modified"])
         self.assertEqual(
             set(report["domains"]),
-            {"companies", "economy", "public_budget", "politics", "parliament", "government", "legislation", "payroll", "government_execution"},
+            {"companies", "company_finance", "economy", "public_budget", "politics", "parliament", "government", "legislation", "payroll", "government_execution"},
         )
         self.assertEqual(report["summary"]["organizations"], 0)
+        self.assertEqual(report["summary"]["companies_with_financial_accounts"], 0)
+        self.assertEqual(report["summary"]["company_financial_accounts"], 0)
+        self.assertEqual(report["summary"]["company_recorded_assets_minor"], 0)
+        self.assertEqual(report["summary"]["company_recorded_liabilities_minor"], 0)
+        self.assertEqual(report["summary"]["company_recorded_equity_minor"], 0)
+        self.assertEqual(report["summary"]["company_recorded_revenue_minor"], 0)
+        self.assertEqual(report["summary"]["company_recorded_expenses_minor"], 0)
+        self.assertEqual(report["summary"]["company_recorded_result_minor"], 0)
+        self.assertFalse(report["domains"]["company_finance"]["complete_profitability_reporting"])
         self.assertEqual(report["summary"]["economy_accounts"], 0)
         self.assertEqual(report["summary"]["payroll_salary_policies"], 0)
         self.assertEqual(report["summary"]["payroll_tax_policies"], 0)
