@@ -3,6 +3,10 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
+import fcntl
+import os
+import uuid
+from datetime import datetime, timezone
 from pathlib import Path
 from dataclasses import dataclass
 from types import MappingProxyType
@@ -104,6 +108,68 @@ class AuthorizationPolicy:
 
 
 
+def _record_admin_read_audit(
+    root_path: str | Path,
+    actor: AuthenticatedActor | None,
+    action: str,
+    resource_id: str,
+    decision: str,
+) -> None:
+    root = Path(root_path).resolve()
+    data_dir = root / "agent_manager_data"
+    audit_file = data_dir / "data_access_audit.jsonl"
+    if root not in audit_file.parents or data_dir.is_symlink() or audit_file.is_symlink():
+        raise OSError("Administrator audit paths must remain inside the data directory and cannot be symlinks.")
+    data_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
+    os.chmod(data_dir, 0o700)
+    flags = os.O_WRONLY | os.O_APPEND | os.O_CREAT
+    if hasattr(os, "O_NOFOLLOW"):
+        flags |= os.O_NOFOLLOW
+    descriptor = os.open(audit_file, flags, 0o600)
+    with os.fdopen(descriptor, "a", encoding="utf-8") as stream:
+        os.fchmod(stream.fileno(), 0o600)
+        fcntl.flock(stream.fileno(), fcntl.LOCK_EX)
+        event = {
+            "event_id": uuid.uuid4().hex,
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+            "actor_id": getattr(actor, "actor_id", "UNKNOWN"),
+            "actor_organization_id": getattr(actor, "organization_id", None),
+            "action": action,
+            "resource_id": resource_id,
+            "classification": "CONFIDENTIAL",
+            "decision": decision,
+        }
+        stream.write(json.dumps(event, ensure_ascii=False, separators=(",", ":")) + "\n")
+        stream.flush()
+        os.fsync(stream.fileno())
+        fcntl.flock(stream.fileno(), fcntl.LOCK_UN)
+
+
+def authorize_audited_read(
+    root_path: str | Path,
+    policy: AuthorizationPolicy | None,
+    actor: AuthenticatedActor | None,
+    role: str,
+    action: str,
+    resource_id: str,
+) -> None:
+    """Require a verified role grant and audit both allowed and denied report reads."""
+    try:
+        if policy is None or actor is None:
+            raise AuthorizationError("A verified administrator identity is required.")
+        policy.authorize_read(actor, role)
+    except (AttributeError, PermissionError, TypeError) as exc:
+        try:
+            _record_admin_read_audit(root_path, actor, action, resource_id, "DENIED")
+        except OSError as audit_exc:
+            raise AuthorizationError(f"Access denied; audit logging failed: {audit_exc}") from audit_exc
+        raise AuthorizationError(str(exc)) from exc
+    try:
+        _record_admin_read_audit(root_path, actor, action, resource_id, "ALLOWED")
+    except OSError as exc:
+        raise AuthorizationError(f"Access blocked because audit logging failed: {exc}") from exc
+
+
 def load_domain_permission_grants(root_path: str | Path) -> dict[tuple[str, str], frozenset[str]]:
     """Load local administrator grants; a missing file means no permissions."""
     path = Path(root_path) / "agent_manager_data" / "domain_permissions.json"
@@ -117,7 +183,7 @@ def load_domain_permission_grants(root_path: str | Path) -> dict[tuple[str, str]
         raise ValueError("Domain permission configuration must contain only version and grants.")
     if payload.get("version") != 1 or not isinstance(payload.get("grants"), list):
         raise ValueError("Unsupported domain permission configuration format.")
-    allowed_roles = set(AuthorizationPolicy.REQUIRED_ROLE.values()) | {"communications_admin", "shared_memory_admin"}
+    allowed_roles = set(AuthorizationPolicy.REQUIRED_ROLE.values()) | {"communications_admin", "shared_memory_admin", "platform_audit_reader", "domain_report_reader"}
     grants: dict[tuple[str, str], frozenset[str]] = {}
     for item in payload["grants"]:
         if not isinstance(item, dict) or set(item) != {"organization_id", "role", "actor_ids"}:

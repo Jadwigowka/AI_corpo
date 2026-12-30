@@ -10,7 +10,7 @@ from .communication import CommunicationError, CommunicationService
 from .registry import RegistryLoader
 from .platform_audit import PlatformAuditor
 from .shared_memory_service import SharedMemoryError, SharedMemoryService
-from .authorization import ActorAuthenticator, AuthorizationPolicy, load_domain_permission_grants
+from .authorization import ActorAuthenticator, AuthorizationError, AuthorizationPolicy, authorize_audited_read, load_domain_permission_grants
 from .providers import load_env_file
 
 
@@ -72,14 +72,32 @@ def main() -> int:
         from .usage import UsageTracker
         print(json.dumps(UsageTracker(root).summary(), ensure_ascii=False, indent=2))
         return 0
-    report = RegistryLoader(root).load()
-    if args.audit:
-        print(json.dumps(report.summary(), ensure_ascii=False, indent=2))
-        return 0 if report.ok else 2
-    if args.platform_audit:
+    if args.audit or args.platform_audit:
+        try:
+            load_env_file(root)
+            domain_secret = os.getenv("DOMAIN_AUTH_SECRET", "")
+            if len(domain_secret.encode("utf-8")) < 32:
+                raise AuthorizationError("Configure DOMAIN_AUTH_SECRET with at least 32 UTF-8 bytes.")
+            actor_id = input("Administrator ID: ").strip()
+            organization_id = input("Organization ID: ").strip()
+            authenticator = ActorAuthenticator(domain_secret)
+            actor = authenticator.authenticate(actor_id, organization_id)
+            policy = AuthorizationPolicy(load_domain_permission_grants(root), authenticator)
+            role = "domain_report_reader" if args.audit else "platform_audit_reader"
+            action = "read_registry_audit" if args.audit else "read_platform_audit"
+            resource = "reports/registry_audit" if args.audit else "reports/platform_audit"
+            authorize_audited_read(root, policy, actor, role, action, resource)
+        except (AuthorizationError, ValueError, OSError) as exc:
+            print(f"Report access denied: {exc}", file=sys.stderr)
+            return 2
+        if args.audit:
+            report = RegistryLoader(root).load()
+            print(json.dumps(report.summary(), ensure_ascii=False, indent=2))
+            return 0 if report.ok else 2
         platform_report = PlatformAuditor(root).run()
         print(json.dumps(platform_report.summary(), ensure_ascii=False, indent=2))
         return 0 if platform_report.ok else 2
+    report = RegistryLoader(root).load()
     if not report.ok:
         print("Registry audit failed:", file=sys.stderr)
         for error in report.errors:

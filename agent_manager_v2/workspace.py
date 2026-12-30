@@ -23,7 +23,7 @@ from .employment_validation import validate_hired_employment_consistency
 from .economy_ledger import validate_economy_ledger
 from .github_data_adapter import GitHubDataAdapter, UrllibGitHubTransport
 from .github_snapshot import GitHubSnapshotReader
-from .authorization import ActorAuthenticator, AuthorizationPolicy, load_domain_permission_grants
+from .authorization import ActorAuthenticator, AuthorizationError, AuthorizationPolicy, authorize_audited_read, load_domain_permission_grants
 from .domain_write_service import DomainWriteService
 from .write_api import DomainWritePlanner
 from .platform_audit import PlatformAuditor
@@ -297,8 +297,28 @@ class AgentManagerWorkspace:
                 self.shared_memory_tree.delete(item)
             self.shared_memory_status.set("Zaloguj się z rolą shared_memory_admin, aby odczytać kolejkę.")
             self._set_shared_memory_details("Dostęp do propozycji wymaga uprawnienia shared_memory_admin.")
+        if hasattr(self, "platform_tree"):
+            for item in self.platform_tree.get_children():
+                self.platform_tree.delete(item)
+            self.platform_status.set("Audyt ukryty po wylogowaniu.")
+            self.platform_counts.set("Zaloguj się z rolą platform_audit_reader.")
+            self.platform_errors.configure(state="normal")
+            self.platform_errors.delete("1.0", tk.END)
+            self.platform_errors.insert("1.0", "Dostęp do raportu wymaga uprawnienia platform_audit_reader.")
+            self.platform_errors.configure(state="disabled")
+        if hasattr(self, "employment_tree"):
+            for item in self.employment_tree.get_children():
+                self.employment_tree.delete(item)
+            self.employment_summary.set("Dane HR ukryte po wylogowaniu.")
+        if hasattr(self, "domain_snapshot_text"):
+            self.domain_snapshot_text.configure(state="normal")
+            self.domain_snapshot_text.delete("1.0", tk.END)
+            self.domain_snapshot_text.insert("1.0", "Dostęp do snapshotu wymaga uprawnienia domain_report_reader.")
+            self.domain_snapshot_text.configure(state="disabled")
+            self.domain_status.set("Snapshot ukryty po wylogowaniu.")
 
     def _authenticate_domain_admin(self):
+        self._logout_domain_admin()
         actor_id = simpledialog.askstring(
             "Logowanie administratora", "ID administratora:", parent=self.root
         )
@@ -353,6 +373,21 @@ class AgentManagerWorkspace:
             messagebox.showerror("Logowanie nieudane", str(exc), parent=self.root)
 
     def _run_platform_audit(self):
+        try:
+            authorize_audited_read(
+                self.root_path, self.domain_admin_policy, self.domain_admin_actor,
+                "platform_audit_reader", "read_platform_audit", "reports/platform_audit",
+            )
+        except AuthorizationError as exc:
+            for item in self.platform_tree.get_children():
+                self.platform_tree.delete(item)
+            self.platform_counts.set("Brak autoryzowanego dostępu do raportu.")
+            self.platform_status.set("AUDYT ZABLOKOWANY")
+            self.platform_errors.configure(state="normal")
+            self.platform_errors.delete("1.0", tk.END)
+            self.platform_errors.insert("1.0", str(exc))
+            self.platform_errors.configure(state="disabled")
+            return
         report = PlatformAuditor(self.root_path).run()
         for item in self.platform_tree.get_children():
             self.platform_tree.delete(item)
@@ -952,6 +987,10 @@ class AgentManagerWorkspace:
 
     def _load_domain_snapshot(self):
         try:
+            authorize_audited_read(
+                self.root_path, self.domain_admin_policy, self.domain_admin_actor,
+                "domain_report_reader", "read_domain_hr_snapshot", "reports/domain_hr_snapshot",
+            )
             reader = self._domain_components()
             snapshot = reader.read_snapshot()
             validate_application_registries(snapshot.files, allow_hired=True)
@@ -985,7 +1024,11 @@ class AgentManagerWorkspace:
                 f"Odczyt lub walidacja nie powiodły się:\n{type(exc).__name__}: {exc}\n\n"
                 "Nie wykonano żadnego zapisu."
             )
-            self.domain_status.set("Status: błąd połączenia lub walidacji")
+            self.domain_status.set("Status: błąd połączenia, autoryzacji lub walidacji")
+            if isinstance(exc, AuthorizationError):
+                for item in self.employment_tree.get_children():
+                    self.employment_tree.delete(item)
+                self.employment_summary.set("Brak autoryzowanego dostępu do danych HR.")
         self.domain_snapshot_text.configure(state="normal")
         self.domain_snapshot_text.delete("1.0", tk.END)
         self.domain_snapshot_text.insert("1.0", summary)
