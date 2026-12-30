@@ -22,7 +22,11 @@ class CommunicationWindow:
         self.admin_actor = admin_actor
         self.root.title("AI Society — Agent Manager v2")
         self.root.geometry("1240x780")
-        self.agent_ids = sorted(service.agents)
+        self.agent_ids = sorted(
+            agent_id for agent_id, row in service.agents.items()
+            if admin_actor.organization_id == "GLOBAL"
+            or service._organization(row) == admin_actor.organization_id
+        )
         self.messages: list[dict] = []
         self._build()
         if self.agent_ids:
