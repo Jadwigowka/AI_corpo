@@ -21,8 +21,8 @@ class AuditedAdminReadTests(unittest.TestCase):
         self.actor = self.authenticator.authenticate("ADMIN-001", "CORP-A")
         self.policy = AuthorizationPolicy(
             {
-                ("CORP-A", "platform_audit_reader"): frozenset({"ADMIN-001"}),
-                ("CORP-A", "domain_report_reader"): frozenset({"ADMIN-001"}),
+                ("GLOBAL", "platform_audit_reader"): frozenset({"ADMIN-001"}),
+                ("GLOBAL", "domain_report_reader"): frozenset({"ADMIN-001"}),
             },
             self.authenticator,
         )
@@ -97,11 +97,11 @@ class AuditedAdminReadTests(unittest.TestCase):
         path.write_text(json.dumps({
             "version": 1,
             "grants": [
-                {"organization_id": "CORP-A", "role": "platform_audit_reader", "actor_ids": ["ADMIN-001"]},
-                {"organization_id": "CORP-A", "role": "domain_report_reader", "actor_ids": ["ADMIN-001"]},
+                {"organization_id": "GLOBAL", "role": "platform_audit_reader", "actor_ids": ["ADMIN-001"]},
+                {"organization_id": "GLOBAL", "role": "domain_report_reader", "actor_ids": ["ADMIN-001"]},
                 {"organization_id": "CORP-A", "role": "agent_registry_reader", "actor_ids": ["ADMIN-001"]},
                 {"organization_id": "CORP-A", "role": "agent_runtime_operator", "actor_ids": ["ADMIN-001"]},
-                {"organization_id": "CORP-A", "role": "usage_report_reader", "actor_ids": ["ADMIN-001"]},
+                {"organization_id": "GLOBAL", "role": "usage_report_reader", "actor_ids": ["ADMIN-001"]},
             ],
         }), encoding="utf-8")
         grants = load_domain_permission_grants(self.root)
