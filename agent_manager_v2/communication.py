@@ -111,7 +111,7 @@ class CommunicationService:
         target = self.agents.get(agent_id)
         if target is None:
             raise CommunicationError("Unknown mailbox agent ID.")
-        if self._organization(target) != actor.organization_id:
+        if actor.organization_id != "GLOBAL" and self._organization(target) != actor.organization_id:
             raise CommunicationError("Administrator cannot read a mailbox outside their organization.")
 
     def admin_inbox(self, agent_id: str, actor=None) -> list[dict[str, Any]]:
