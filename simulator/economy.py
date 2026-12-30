@@ -1488,50 +1488,144 @@ class EconomySimulator:
                     or transaction.get("reverses_transaction_id")
                 ):
                     raise EconomyError("Stored economy transaction metadata is invalid.")
+                accounting = payload.get("accounting")
                 if transaction.get("transaction_type") == "PAYROLL":
                     if (
                         transaction.get("actor_id") != "OWNER"
                         or transaction.get("timestamp") != event["occurred_at"]
                     ):
                         raise EconomyError("PAYROLL transactions require OWNER authorization and a matching posting timestamp.")
-                    if len(posted_entries) != 2:
-                        raise EconomyError("A payroll payment must contain exactly two journal entries.")
-                    payroll_rows = []
+                    if accounting is None:
+                        if len(posted_entries) != 2:
+                            raise EconomyError("A legacy payroll payment must contain exactly two journal entries.")
+                        payroll_rows = []
+                        for entry in posted_entries:
+                            if not isinstance(entry, dict):
+                                raise EconomyError("Stored payroll journal entry is invalid.")
+                            account_id = str(entry.get("account_id", ""))
+                            account = next((item for item in accounts if item["account_id"] == account_id), None)
+                            try:
+                                amount = int(entry.get("amount_minor"))
+                            except (TypeError, ValueError):
+                                amount = 0
+                            if account is None or account.get("status") != "ACTIVE" or account.get("currency") != "SRT" or account.get("account_type") != "ASSET" or amount <= 0:
+                                raise EconomyError("Payroll journal entries require active SRT asset accounts and positive amounts.")
+                            payroll_rows.append((account.get("owner_type"), str(entry.get("side", "")), amount))
+                        credits = [item for item in payroll_rows if item[1] == "CREDIT"]
+                        debits = [item for item in payroll_rows if item[1] == "DEBIT"]
+                        if len(credits) != 1 or len(debits) != 1 or credits[0][0] != "ORGANIZATION" or debits[0][0] != "AGENT" or credits[0][2] != debits[0][2]:
+                            raise EconomyError("PAYROLL must credit one organization asset account and debit one agent asset account for the same amount.")
+                    else:
+                        if not isinstance(accounting, dict) or accounting.get("kind") != "PAYROLL_WAGE":
+                            raise EconomyError("PAYROLL accounting metadata is invalid.")
+                        organization_id = _require_identifier(accounting.get("organization_id"), "payroll organization_id")
+                        employee_id = _require_identifier(accounting.get("employee_id"), "payroll employee_id")
+                        gross = accounting.get("gross_amount_minor")
+                        withheld = accounting.get("withheld_amount_minor")
+                        if type(gross) is not int or gross <= 0 or type(withheld) is not int or withheld < 0:
+                            raise EconomyError("Payroll accounting gross and withholding amounts are invalid.")
+                        actual = []
+                        for entry in posted_entries:
+                            if not isinstance(entry, dict):
+                                raise EconomyError("Stored payroll journal entry is invalid.")
+                            account_id = str(entry.get("account_id", ""))
+                            account = next((item for item in accounts if item["account_id"] == account_id), None)
+                            try:
+                                amount = int(entry.get("amount_minor"))
+                            except (TypeError, ValueError):
+                                amount = 0
+                            if account is None or account.get("status") != "ACTIVE" or account.get("currency") != "SRT" or amount <= 0:
+                                raise EconomyError("Payroll accounting entries require active SRT accounts and positive amounts.")
+                            actual.append((account_id, str(entry.get("side", "")), str(amount)))
+                        asset_entries = [
+                            item for item in posted_entries
+                            if next((a for a in accounts if a["account_id"] == str(item.get("account_id", ""))), {}).get("account_type") == "ASSET"
+                        ]
+                        credits = [item for item in asset_entries if item.get("side") == "CREDIT"]
+                        debits = [item for item in asset_entries if item.get("side") == "DEBIT"]
+                        if len(asset_entries) != 2 or len(credits) != 1 or len(debits) != 1:
+                            raise EconomyError("Recognized payroll must contain exactly two cash asset entries.")
+                        source_id = str(credits[0].get("account_id", ""))
+                        destination_id = str(debits[0].get("account_id", ""))
+                        source = next((a for a in accounts if a["account_id"] == source_id), None)
+                        destination = next((a for a in accounts if a["account_id"] == destination_id), None)
+                        net = int(credits[0]["amount_minor"])
+                        if source is None or destination is None or source.get("owner_type") != "ORGANIZATION" or source.get("owner_id") != organization_id or destination.get("owner_type") != "AGENT" or destination.get("owner_id") != employee_id or net != int(debits[0]["amount_minor"]) or gross != net + withheld:
+                            raise EconomyError("Recognized payroll cash entries and gross salary do not reconcile.")
+                        expense_id = _require_identifier(accounting.get("employer_expense_account_id"), "employer_expense_account_id")
+                        income_id = _require_identifier(accounting.get("employee_income_account_id"), "employee_income_account_id")
+                        expected = [
+                            (source_id, "CREDIT", str(net)),
+                            (destination_id, "DEBIT", str(net)),
+                            (expense_id, "DEBIT", str(gross)),
+                            (income_id, "CREDIT", str(gross)),
+                        ]
+                        def require_account(account_id: str, owner_type: str, owner_id: str, account_type: str) -> None:
+                            account = next((a for a in accounts if a["account_id"] == account_id), None)
+                            if account is None or account.get("owner_type") != owner_type or account.get("owner_id") != owner_id or account.get("account_type") != account_type or account.get("currency") != "SRT" or account.get("status") != "ACTIVE":
+                                raise EconomyError(f"Payroll {account_type} account ownership or status is invalid.")
+                        require_account(expense_id, "ORGANIZATION", organization_id, "EXPENSE")
+                        require_account(income_id, "AGENT", employee_id, "REVENUE")
+                        liability_id = accounting.get("employer_tax_payable_account_id") or ""
+                        employee_tax_id = accounting.get("employee_tax_expense_account_id") or ""
+                        if withheld:
+                            liability_id = _require_identifier(liability_id, "employer_tax_payable_account_id")
+                            employee_tax_id = _require_identifier(employee_tax_id, "employee_tax_expense_account_id")
+                            require_account(liability_id, "ORGANIZATION", organization_id, "LIABILITY")
+                            require_account(employee_tax_id, "AGENT", employee_id, "EXPENSE")
+                            expected.extend([(liability_id, "CREDIT", str(withheld)), (employee_tax_id, "DEBIT", str(withheld))])
+                        elif liability_id or employee_tax_id:
+                            raise EconomyError("Zero-withholding payroll must not post tax accounting accounts.")
+                        if sorted(actual) != sorted(expected):
+                            raise EconomyError("Recognized payroll journal entries do not match gross pay, withholding and cash transfer.")
+                elif accounting is not None:
+                    if not isinstance(accounting, dict) or accounting.get("kind") != "PAYROLL_TAX_REMITTANCE" or transaction.get("actor_id") != "OWNER" or transaction.get("timestamp") != event["occurred_at"] or transaction.get("transaction_type") != "INTERNAL_TRANSFER" or not str(transaction.get("operation_id", "")).startswith("PAYROLLTAX-") or not str(transaction.get("reference", "")).startswith("PAYROLL-TAX-"):
+                        raise EconomyError("Payroll tax remittance accounting metadata is invalid.")
+                    organization_id = _require_identifier(accounting.get("organization_id"), "payroll organization_id")
+                    government_id = _require_identifier(accounting.get("government_id"), "payroll government_id")
+                    actual = []
                     for entry in posted_entries:
                         if not isinstance(entry, dict):
-                            raise EconomyError("Stored payroll journal entry is invalid.")
+                            raise EconomyError("Stored payroll tax remittance journal entry is invalid.")
                         account_id = str(entry.get("account_id", ""))
-                        account = next(
-                            (item for item in accounts if item["account_id"] == account_id),
-                            None,
-                        )
+                        account = next((a for a in accounts if a["account_id"] == account_id), None)
                         try:
                             amount = int(entry.get("amount_minor"))
                         except (TypeError, ValueError):
                             amount = 0
-                        if account is None or (
-                            account.get("status") != "ACTIVE"
-                            or account.get("currency") != "SRT"
-                            or account.get("account_type") != "ASSET"
-                        ) or amount <= 0:
-                            raise EconomyError("Payroll journal entries require active SRT asset accounts and positive amounts.")
-                        payroll_rows.append((
-                            account.get("owner_type"),
-                            str(entry.get("side", "")),
-                            amount,
-                        ))
-                    credits = [item for item in payroll_rows if item[1] == "CREDIT"]
-                    debits = [item for item in payroll_rows if item[1] == "DEBIT"]
-                    if (
-                        len(credits) != 1
-                        or len(debits) != 1
-                        or credits[0][0] != "ORGANIZATION"
-                        or debits[0][0] != "AGENT"
-                        or credits[0][2] != debits[0][2]
-                    ):
-                        raise EconomyError(
-                            "PAYROLL must credit one organization asset account and debit one agent asset account for the same amount."
-                        )
+                        if account is None or account.get("status") != "ACTIVE" or account.get("currency") != "SRT" or amount <= 0:
+                            raise EconomyError("Payroll tax remittance requires active SRT accounts and positive amounts.")
+                        actual.append((account_id, str(entry.get("side", "")), str(amount)))
+                    asset_entries = [
+                        item for item in posted_entries
+                        if next((a for a in accounts if a["account_id"] == str(item.get("account_id", ""))), {}).get("account_type") == "ASSET"
+                    ]
+                    credits = [item for item in asset_entries if item.get("side") == "CREDIT"]
+                    debits = [item for item in asset_entries if item.get("side") == "DEBIT"]
+                    if len(asset_entries) != 2 or len(credits) != 1 or len(debits) != 1:
+                        raise EconomyError("Payroll tax remittance must contain exactly two cash asset entries.")
+                    source_id, destination_id = str(credits[0]["account_id"]), str(debits[0]["account_id"])
+                    source = next((a for a in accounts if a["account_id"] == source_id), None)
+                    destination = next((a for a in accounts if a["account_id"] == destination_id), None)
+                    amount = int(credits[0]["amount_minor"])
+                    if source is None or destination is None or source.get("owner_type") != "ORGANIZATION" or source.get("owner_id") != organization_id or destination.get("owner_type") != "GOVERNMENT" or destination.get("owner_id") != government_id or amount != int(debits[0]["amount_minor"]):
+                        raise EconomyError("Payroll tax remittance cash entries must transfer the correct amount from employer to government.")
+                    liability_id = _require_identifier(accounting.get("employer_tax_payable_account_id"), "employer_tax_payable_account_id")
+                    revenue_id = _require_identifier(accounting.get("government_tax_revenue_account_id"), "government_tax_revenue_account_id")
+                    expected = sorted([
+                        (source_id, "CREDIT", str(amount)),
+                        (destination_id, "DEBIT", str(amount)),
+                        (liability_id, "DEBIT", str(amount)),
+                        (revenue_id, "CREDIT", str(amount)),
+                    ])
+                    liability = next((a for a in accounts if a["account_id"] == liability_id), None)
+                    revenue = next((a for a in accounts if a["account_id"] == revenue_id), None)
+                    if liability is None or liability.get("owner_type") != "ORGANIZATION" or liability.get("owner_id") != organization_id or liability.get("account_type") != "LIABILITY" or liability.get("currency") != "SRT" or liability.get("status") != "ACTIVE":
+                        raise EconomyError("Payroll tax payable account must belong to the employer.")
+                    if revenue is None or revenue.get("owner_type") != "GOVERNMENT" or revenue.get("owner_id") != government_id or revenue.get("account_type") != "REVENUE" or revenue.get("currency") != "SRT" or revenue.get("status") != "ACTIVE":
+                        raise EconomyError("Payroll tax revenue account must belong to the receiving government.")
+                    if sorted(actual) != expected:
+                        raise EconomyError("Payroll tax remittance journal entries do not match the authorized accounts and amount.")
                 transactions.append({
                     field: str(transaction.get(field, ""))
                     for field in TRANSACTION_FIELDS
@@ -3127,8 +3221,8 @@ class EconomySimulator:
             item for item in entries
             if item["transaction_id"] == transaction_id
         ]
-        if len(original_entries) != 2:
-            raise EconomyError("Payroll withholding transfer must have exactly two original journal entries.")
+        if len(original_entries) not in {2, 4}:
+            raise EconomyError("Payroll withholding transfer must have two legacy or four recognized journal entries.")
         account_index = {item["account_id"]: item for item in accounts}
         for entry in original_entries:
             account = account_index.get(entry["account_id"])
