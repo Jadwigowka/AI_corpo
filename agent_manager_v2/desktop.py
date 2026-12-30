@@ -9,6 +9,14 @@ from .communication import CommunicationError, CommunicationService
 MESSAGE_TYPES = ("DIRECT", "INTERNAL", "OFFICIAL", "PUBLIC", "DEV")
 
 
+def visible_mailbox_agent_ids(service: CommunicationService, admin_actor) -> list[str]:
+    return sorted(
+        agent_id for agent_id, row in service.agents.items()
+        if admin_actor.organization_id == "GLOBAL"
+        or service._organization(row) == admin_actor.organization_id
+    )
+
+
 class CommunicationWindow:
     """Administrator-operated local message center; it does not launch agents."""
 
@@ -22,11 +30,7 @@ class CommunicationWindow:
         self.admin_actor = admin_actor
         self.root.title("AI Society — Agent Manager v2")
         self.root.geometry("1240x780")
-        self.agent_ids = sorted(
-            agent_id for agent_id, row in service.agents.items()
-            if admin_actor.organization_id == "GLOBAL"
-            or service._organization(row) == admin_actor.organization_id
-        )
+        self.agent_ids = visible_mailbox_agent_ids(service, admin_actor)
         self.messages: list[dict] = []
         self._build()
         if self.agent_ids:
