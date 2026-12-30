@@ -47,6 +47,9 @@ class ManualChatStore:
         resolved_folder = folder.resolve()
         if self.root not in resolved_data.parents or resolved_data not in resolved_folder.parents:
             raise SessionError("Agent chat path escapes its private data directory.")
+        for directory in (data_root, agent_root, folder):
+            if directory.is_dir():
+                os.chmod(directory, 0o700)
         return folder
 
     def _prepare_folder(self, agent_id: str) -> Path:
@@ -71,6 +74,7 @@ class ManualChatStore:
         rows = []
         safe_paths = [path for path in folder.glob("*.json") if not path.is_symlink() and path.is_file()]
         for path in sorted(safe_paths, key=lambda item: item.stat().st_mtime, reverse=True):
+            os.chmod(path, 0o600)
             try:
                 data = json.loads(path.read_text(encoding="utf-8"))
                 rows.append({
@@ -86,6 +90,7 @@ class ManualChatStore:
         path = self._path(agent_id, chat_id)
         if not path.is_file():
             return []
+        os.chmod(path, 0o600)
         try:
             data = json.loads(path.read_text(encoding="utf-8"))
             # v1 manual-chat files used employee_id; accept that legacy field
