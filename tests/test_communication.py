@@ -8,7 +8,7 @@ import unittest
 from types import SimpleNamespace
 from pathlib import Path
 
-from agent_manager_v2.runtime import AgentRuntimeGateway, RuntimeGateError
+from agent_manager_v2.runtime import AgentRuntimeGateway, RuntimeGateError\nfrom agent_manager_v2.authorization import ActorAuthenticator, AuthorizationPolicy, AuthenticatedActor
 from agent_manager_v2.communication import (
     AgentMailbox,
     CommunicationError,
@@ -43,6 +43,13 @@ class CommunicationServiceTests(unittest.TestCase):
             },
         ]
         self.service = CommunicationService(self.root, self.agents, enabled=True)
+        self.authenticator = ActorAuthenticator("a" * 32)
+        self.admin_actor = self.authenticator.authenticate("ADMIN-1", "ORG-1")
+        self.admin_policy = AuthorizationPolicy(
+            {("ORG-1", "communications_admin"): frozenset({"ADMIN-1"})},
+            self.authenticator,
+        )
+        self.service.set_admin_authorization(self.admin_policy)
         self.mailbox_a = AgentMailbox(self.service, "AGENT-A")
         self.mailbox_b = AgentMailbox(self.service, "AGENT-B")
         self.mailbox_c = AgentMailbox(self.service, "AGENT-C")
@@ -85,7 +92,7 @@ class CommunicationServiceTests(unittest.TestCase):
 
     def test_administrator_inbox_view_does_not_impersonate_agent_delivery(self):
         message = self._send()
-        admin_view = self.service.admin_inbox("AGENT-B")
+        admin_view = self.service.admin_inbox("AGENT-B", self.admin_actor)
         self.assertEqual(len(admin_view), 1)
         self.assertEqual(admin_view[0]["status"], "SENT")
         self.assertEqual(self.mailbox_a.sent()[0]["status"], "SENT")
@@ -117,6 +124,40 @@ class CommunicationServiceTests(unittest.TestCase):
         with self.assertRaisesRegex(CommunicationError, "audit logging failed"):
             self.mailbox_b.get(message["message_id"])
         self.assertEqual(outside.read_text(encoding="utf-8"), "")
+
+    def test_admin_mailbox_reads_require_verified_org_scoped_grant_and_are_audited(self):
+        message = self._send()
+        with self.assertRaisesRegex(CommunicationError, "Administrator authentication"):
+            self.service.admin_inbox("AGENT-B")
+        with self.assertRaisesRegex(CommunicationError, "outside their organization"):
+            self.service.admin_inbox(
+                "AGENT-C",
+                self.authenticator.authenticate("ADMIN-1", "ORG-1"),
+            )
+        forged = type("ForgedActor", (), {
+            "actor_id": "ADMIN-1", "organization_id": "ORG-1", "proof": "invalid"
+        })()
+        with self.assertRaisesRegex(CommunicationError, "not authorized"):
+            self.service.admin_inbox("AGENT-B", forged)
+        rows = [
+            json.loads(line)
+            for line in (self.root / "agent_manager_data" / "data_access_audit.jsonl")
+            .read_text(encoding="utf-8").splitlines()
+        ]
+        self.assertIn("DENIED", [row["decision"] for row in rows])
+        self.assertTrue(any(row["action"] == "admin_read_mailbox" for row in rows))
+        self.assertNotIn("body", rows[-1])
+
+    def test_admin_mailbox_reads_are_audited_and_fail_closed(self):
+        message = self._send()
+        self.service.admin_inbox("AGENT-B", self.admin_actor)
+        audit_path = self.root / "agent_manager_data" / "data_access_audit.jsonl"
+        rows = [json.loads(line) for line in audit_path.read_text(encoding="utf-8").splitlines()]
+        self.assertEqual(rows[-1]["actor_id"], "ADMIN-1")
+        self.assertEqual(rows[-1]["action"], "admin_read_mailbox")
+        self.assertEqual(rows[-1]["decision"], "ALLOWED")
+        self.assertNotIn("subject", rows[-1])
+        self.assertNotIn("body", rows[-1])
 
     def test_read_receipt_is_idempotent(self):
         message = self._send()
