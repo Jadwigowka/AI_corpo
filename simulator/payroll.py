@@ -587,10 +587,15 @@ class PayrollSimulator:
                     tax_entries = entries_by_transaction.get(
                         tax_transaction["transaction_id"], [],
                     )
-                    tax_credits = [item for item in tax_entries if item["side"] == "CREDIT"]
-                    tax_debits = [item for item in tax_entries if item["side"] == "DEBIT"]
+                    tax_asset_entries = [
+                        item for item in tax_entries
+                        if account_index.get(item["account_id"], {}).get("account_type") == "ASSET"
+                    ]
+                    tax_credits = [item for item in tax_asset_entries if item["side"] == "CREDIT"]
+                    tax_debits = [item for item in tax_asset_entries if item["side"] == "DEBIT"]
                     if (
-                        len(tax_entries) != 2
+                        len(tax_entries) not in {2, 4}
+                        or len(tax_asset_entries) != 2
                         or len(tax_credits) != 1
                         or len(tax_debits) != 1
                         or tax_credits[0]["amount_minor"] != str(withheld)
@@ -617,6 +622,34 @@ class PayrollSimulator:
                         raise SimulationError(
                             f"Payroll withholding accounts are inconsistent for {employee_id}/{period}."
                         )
+                    if len(tax_entries) == 4:
+                        accounting_entries = [
+                            item for item in tax_entries
+                            if account_index.get(item["account_id"], {}).get("account_type") != "ASSET"
+                        ]
+                        payable_debits = [
+                            item for item in accounting_entries
+                            if item["side"] == "DEBIT"
+                            and account_index[item["account_id"]]["account_type"] == "LIABILITY"
+                        ]
+                        revenue_credits = [
+                            item for item in accounting_entries
+                            if item["side"] == "CREDIT"
+                            and account_index[item["account_id"]]["account_type"] == "REVENUE"
+                        ]
+                        if len(payable_debits) != 1 or len(revenue_credits) != 1:
+                            raise SimulationError("Payroll tax remittance must clear one employer liability and recognize one government revenue.")
+                        payable = account_index[payable_debits[0]["account_id"]]
+                        revenue = account_index[revenue_credits[0]["account_id"]]
+                        if (
+                            payable["owner_type"] != "ORGANIZATION"
+                            or payable["owner_id"] != organization_id
+                            or revenue["owner_type"] != "GOVERNMENT"
+                            or revenue["owner_id"] != tax_account["owner_id"]
+                            or payable_debits[0]["amount_minor"] != str(withheld)
+                            or revenue_credits[0]["amount_minor"] != str(withheld)
+                        ):
+                            raise SimulationError("Payroll tax remittance accounting entries do not match their owners or assessed amount.")
 
                     net_transaction = transactions_by_operation.get(
                         self._operation_id(organization_id, employee_id, period),
@@ -640,11 +673,16 @@ class PayrollSimulator:
                     net_entries = entries_by_transaction.get(
                         net_transaction["transaction_id"], [],
                     )
-                    net_credits = [item for item in net_entries if item["side"] == "CREDIT"]
-                    net_debits = [item for item in net_entries if item["side"] == "DEBIT"]
+                    net_asset_entries = [
+                        item for item in net_entries
+                        if account_index.get(item["account_id"], {}).get("account_type") == "ASSET"
+                    ]
+                    net_credits = [item for item in net_asset_entries if item["side"] == "CREDIT"]
+                    net_debits = [item for item in net_asset_entries if item["side"] == "DEBIT"]
                     payee_account = account_index.get(expected_payee)
                     if (
-                        len(net_entries) != 2
+                        len(net_entries) not in {2, 6}
+                        or len(net_asset_entries) != 2
                         or len(net_credits) != 1
                         or len(net_debits) != 1
                         or net_credits[0]["account_id"] != source_account_id
