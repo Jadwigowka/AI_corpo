@@ -97,6 +97,14 @@ class PayrollSimulatorTests(unittest.TestCase):
         )
         self.engine.record_domain_event("economy.transaction_posted", payload)
 
+    def _reverse_transaction(self, transaction_id):
+        self.engine.advance_time(hours=1)
+        return self.economy.reverse_payroll_withholding(
+            transaction_id,
+            "Test correction of payroll tax transfer",
+            self.owner_secret,
+        )
+
     def _set_standard_salaries(self):
         self.payroll.set_salary(
             "ACME-001", "AGENT-001", 1250, "2026-01",
@@ -307,6 +315,17 @@ class PayrollSimulatorTests(unittest.TestCase):
             self.economy._load_snapshot()
 
 
+    def test_payroll_withholding_reversal_rejects_unrelated_transactions(self):
+        with self.assertRaisesRegex(
+            EconomyError,
+            "Only an owner-authorized payroll withholding transfer may be reversed",
+        ):
+            self.economy.reverse_payroll_withholding(
+                "TXN-00000001",
+                "Attempt to reverse opening capital",
+                self.owner_secret,
+            )
+
     def test_owner_approved_withholding_splits_gross_salary_and_replays(self):
         self.economy.open_account(
             "PUBLIC-PAYROLL-TAX", "GOVERNMENT", "GOVERNMENT", "OWNER",
@@ -315,7 +334,7 @@ class PayrollSimulatorTests(unittest.TestCase):
             EconomySimulator,
             "_require_active_tax_law",
             return_value={"publication_reference": "GAZETTE-PAYROLL-TAX-001"},
-        ):
+        ) as active_law_check:
             policy = self.payroll.set_withholding_policy(
                 "PAYROLL-TAX-ACME-2026-01",
                 "ACME-001",
@@ -368,11 +387,87 @@ class PayrollSimulatorTests(unittest.TestCase):
                 payroll_report["payroll_tax_withholding"]["status"],
                 "CONFIGURED",
             )
+            reversal = self._reverse_transaction(
+                result["payments"][0]["tax_transaction_id"],
+            )
+            self.assertTrue(reversal["reversed"])
+            repeated_reversal = self.economy.reverse_payroll_withholding(
+                result["payments"][0]["tax_transaction_id"],
+                "Test correction of payroll tax transfer",
+                self.owner_secret,
+            )
+            self.assertTrue(repeated_reversal["idempotent_replay"])
+            with self.assertRaisesRegex(EconomyError, "different details"):
+                self.economy.reverse_payroll_withholding(
+                    result["payments"][0]["tax_transaction_id"],
+                    "Different correction reason",
+                    self.owner_secret,
+                )
             integrated_report = WorldReportSimulator(self.engine).report()
             self.assertEqual(integrated_report["summary"]["payroll_paid_minor"], 3000)
             self.assertEqual(integrated_report["summary"]["payroll_gross_paid_minor"], 3000)
             self.assertEqual(integrated_report["summary"]["payroll_net_paid_minor"], 2700)
             self.assertEqual(integrated_report["summary"]["payroll_withheld_minor"], 300)
+            self.assertEqual(integrated_report["summary"]["payroll_withholding_gross_minor"], 300)
+            self.assertEqual(integrated_report["summary"]["payroll_withholding_reversed_minor"], 125)
+            self.assertEqual(integrated_report["summary"]["payroll_withholding_net_collected_minor"], 175)
+            self.assertEqual(
+                integrated_report["summary"]["public_budget_payroll_withholding_gross_minor"],
+                300,
+            )
+            self.assertEqual(
+                integrated_report["summary"]["public_budget_payroll_withholding_reversed_minor"],
+                125,
+            )
+            self.assertEqual(
+                integrated_report["summary"]["public_budget_payroll_withholding_collected_minor"],
+                175,
+            )
+            self.assertEqual(
+                integrated_report["domains"]["public_budget"]["totals"]["payroll_withholding_collected_minor"],
+                175,
+            )
+            tax_transaction = next(
+                item for item in report["transactions"]
+                if item["operation_id"].startswith("PAYROLLTAX-")
+            )
+            tax_event_sequence = next(
+                sequence
+                for sequence, event in enumerate(self.engine.state["domain_events"], start=1)
+                if event["event_type"] == "economy.transaction_posted"
+                and event["payload"]["transaction"]["transaction_id"]
+                == tax_transaction["transaction_id"]
+            )
+            budget_report = self.economy.public_budget_report()
+            active_law_check.assert_any_call(
+                "LAW-PAYROLL-TAX-001",
+                tax_transaction["timestamp"],
+                tax_event_sequence,
+            )
+            self.assertEqual(budget_report["totals"]["payroll_withholding_gross_minor"], 300)
+            self.assertEqual(budget_report["totals"]["payroll_withholding_reversed_minor"], 125)
+            self.assertEqual(budget_report["totals"]["payroll_withholding_collected_minor"], 175)
+            self.assertEqual(
+                budget_report["totals"]["payroll_withholding_transaction_count"],
+                1,
+            )
+            self.assertEqual(
+                budget_report["totals"]["payroll_withholding_reversal_count"],
+                1,
+            )
+            budget_tax_account = next(
+                item for item in budget_report["government_budget_accounts"]
+                if item["account_id"] == "PUBLIC-PAYROLL-TAX"
+            )
+            self.assertEqual(
+                budget_tax_account["payroll_withholding_collected_minor"],
+                175,
+            )
+            self.assertEqual(
+                budget_tax_account["payroll_withholding_reversed_minor"],
+                125,
+            )
+            self.assertEqual(budget_tax_account["balance_minor"], 175)
             with self.assertRaisesRegex(SimulationError, "already completed"):
                 self.payroll.run(
                     "ACME-001", "2026-01", "ACME-PAYROLL", self.owner_secret,
@@ -385,6 +480,9 @@ class PayrollSimulatorTests(unittest.TestCase):
             self.assertEqual(replay_report["completed_batch_count"], 1)
             self.assertEqual(replay_report["total_payroll_paid_minor"], 3000)
             self.assertEqual(replay_report["total_payroll_withheld_minor"], 300)
+            self.assertEqual(replay_report["total_payroll_withholding_gross_minor"], 300)
+            self.assertEqual(replay_report["total_payroll_withholding_reversed_minor"], 125)
+            self.assertEqual(replay_report["total_payroll_withholding_net_collected_minor"], 175)
             self.assertTrue(replay.audit()["ok"])
 
     def test_withholding_batch_resumes_after_net_payment_without_double_pay(self):
@@ -410,14 +508,14 @@ class PayrollSimulatorTests(unittest.TestCase):
             original_transfer = self.payroll.economy.transfer
             calls = {"count": 0}
 
-            def interrupt_before_first_withholding(*args, **kwargs):
+            def interrupt_before_second_employee_payment(*args, **kwargs):
                 calls["count"] += 1
-                if calls["count"] == 2:
-                    raise SimulationError("simulated interruption before withholding")
+                if calls["count"] == 3:
+                    raise SimulationError("simulated interruption before second employee payment")
                 return original_transfer(*args, **kwargs)
 
-            self.payroll.economy.transfer = interrupt_before_first_withholding
-            with self.assertRaisesRegex(SimulationError, "before withholding"):
+            self.payroll.economy.transfer = interrupt_before_second_employee_payment
+            with self.assertRaisesRegex(SimulationError, "before second employee"):
                 self.payroll.run(
                     "ACME-001", "2026-01", "ACME-PAYROLL", self.owner_secret,
                 )
@@ -425,9 +523,18 @@ class PayrollSimulatorTests(unittest.TestCase):
             partial = self.payroll.preview(
                 "ACME-001", "2026-01", "ACME-PAYROLL",
             )
-            self.assertEqual(partial["already_paid_minor"], 1125)
-            self.assertEqual(partial["remaining_payable_minor"], 1875)
-            self.assertEqual(partial["payments"][0]["already_paid_minor"], 1125)
+            self.assertEqual(partial["already_paid_minor"], 1250)
+            self.assertEqual(partial["remaining_payable_minor"], 1750)
+            self.assertEqual(partial["payments"][0]["already_paid_minor"], 1250)
+            partial_budget = self.economy.public_budget_report()
+            self.assertEqual(
+                partial_budget["totals"]["payroll_withholding_collected_minor"],
+                125,
+            )
+            self.assertEqual(
+                partial_budget["totals"]["payroll_withholding_transaction_count"],
+                1,
+            )
 
             self.payroll.economy.transfer = original_transfer
             resumed = self.payroll.run(
@@ -435,7 +542,7 @@ class PayrollSimulatorTests(unittest.TestCase):
             )
             self.assertEqual(resumed["total_paid_minor"], 3000)
             self.assertTrue(resumed["payments"][0]["idempotent_replay"])
-            self.assertFalse(resumed["payments"][0]["tax_idempotent_replay"])
+            self.assertTrue(resumed["payments"][0]["tax_idempotent_replay"])
             self.assertEqual(self.economy.report()["transaction_count"], 5)
             self.assertEqual(self.payroll.report()["total_payroll_withheld_minor"], 300)
 

@@ -55,6 +55,34 @@ class PayrollCliTests(unittest.TestCase):
             "owner-secret",
         )
 
+    def test_reverse_withholding_command_requires_owner_secret(self):
+        output = io.StringIO()
+        with (
+            patch(
+                "sys.argv",
+                [
+                    "simulator", "--root", str(self.root),
+                    "--sandbox-payroll-reverse-withholding",
+                    "TXN-00000001", "correct a mistaken withholding",
+                ],
+            ),
+            patch("simulator.__main__.getpass", return_value="owner-secret"),
+            patch(
+                "simulator.__main__.EconomySimulator.reverse_payroll_withholding",
+                return_value={"reversed": True, "created": True},
+            ) as reverse,
+            redirect_stdout(output),
+        ):
+            code = main()
+
+        self.assertEqual(code, 0)
+        self.assertTrue(json.loads(output.getvalue())["reversed"])
+        reverse.assert_called_once_with(
+            "TXN-00000001",
+            "correct a mistaken withholding",
+            "owner-secret",
+        )
+
     def test_payroll_report_command_uses_isolated_sandbox(self):
         output = io.StringIO()
         with patch(

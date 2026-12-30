@@ -1431,6 +1431,95 @@ class EconomySimulator:
                         for field in JOURNAL_FIELDS
                     })
 
+            elif event_type == "economy.payroll_withholding_reversed":
+                self._verify_owner_payload_signature(event_type, payload)
+                transaction = payload.get("transaction")
+                posted_entries = payload.get("entries")
+                original_transaction_id = payload.get("original_transaction_id")
+                reason = payload.get("reason")
+                if (
+                    not isinstance(transaction, dict)
+                    or not isinstance(posted_entries, list)
+                    or not isinstance(original_transaction_id, str)
+                    or not original_transaction_id.strip()
+                    or not isinstance(reason, str)
+                    or not reason.strip()
+                    or len(reason) > 1000
+                ):
+                    raise EconomyError("Stored payroll withholding reversal payload is invalid.")
+                original = next(
+                    (
+                        item for item in transactions
+                        if item["transaction_id"] == original_transaction_id
+                    ),
+                    None,
+                )
+                if original is None or (
+                    original["transaction_type"] != "INTERNAL_TRANSFER"
+                    or not original["operation_id"].startswith("PAYROLLTAX-")
+                    or not original["reference"].startswith("PAYROLL-TAX-")
+                    or original["actor_id"] != "OWNER"
+                ):
+                    raise EconomyError(
+                        "Only an owner-authorized payroll withholding transfer may be reversed."
+                    )
+                if any(
+                    item["transaction_type"] == "REVERSAL"
+                    and item["reverses_transaction_id"] == original_transaction_id
+                    for item in transactions
+                ):
+                    raise EconomyError("Payroll withholding transaction has already been reversed.")
+                expected_reference = f"PAYROLL-TAX-REVERSAL-{original_transaction_id}"
+                expected_description = (
+                    f"Payroll withholding reversal for {original_transaction_id}: {reason.strip()}"
+                )
+                if (
+                    transaction.get("actor_id") != "OWNER"
+                    or transaction.get("operation_id")
+                    != f"PAYROLL-WITHHOLDING-REVERSAL-{original_transaction_id}"
+                    or transaction.get("transaction_type") != "REVERSAL"
+                    or transaction.get("status") != "POSTED"
+                    or transaction.get("timestamp") != event["occurred_at"]
+                    or transaction.get("reverses_transaction_id") != original_transaction_id
+                    or transaction.get("reference") != expected_reference
+                    or transaction.get("description") != expected_description
+                ):
+                    raise EconomyError("Stored payroll withholding reversal metadata is invalid.")
+                original_entries = [
+                    item for item in entries
+                    if item["transaction_id"] == original_transaction_id
+                ]
+                expected_entries = sorted(
+                    (
+                        item["account_id"],
+                        "CREDIT" if item["side"] == "DEBIT" else "DEBIT",
+                        item["amount_minor"],
+                    )
+                    for item in original_entries
+                )
+                actual_entries = []
+                for item in posted_entries:
+                    if not isinstance(item, dict):
+                        raise EconomyError("Stored payroll withholding reversal entry is invalid.")
+                    actual_entries.append((
+                        str(item.get("account_id", "")),
+                        str(item.get("side", "")),
+                        str(item.get("amount_minor", "")),
+                    ))
+                if sorted(actual_entries) != expected_entries:
+                    raise EconomyError(
+                        "Payroll withholding reversal entries must exactly invert the original transfer."
+                    )
+                transactions.append({
+                    field: str(transaction.get(field, ""))
+                    for field in TRANSACTION_FIELDS
+                })
+                for item in posted_entries:
+                    entries.append({
+                        field: str(item.get(field, ""))
+                        for field in JOURNAL_FIELDS
+                    })
+
             elif event_type == "economy.issuance_requested":
                 request = payload.get("request")
                 if not isinstance(request, dict):
@@ -2672,6 +2761,145 @@ class EconomySimulator:
             "timestamp": timestamp,
         }
 
+
+    def reverse_payroll_withholding(
+        self,
+        transaction_id: str,
+        reason: str,
+        owner_secret: str,
+    ) -> dict[str, Any]:
+        self._verify_owner_secret(owner_secret)
+        transaction_id = _require_identifier(transaction_id, "transaction_id")
+        reason = _require_text(reason, "reversal reason")
+        if len(reason) > 1000:
+            raise EconomyError("Payroll withholding reversal reason must not exceed 1000 characters.")
+
+        accounts, transactions, entries, _ = self._load_snapshot()
+        original = next(
+            (item for item in transactions if item["transaction_id"] == transaction_id),
+            None,
+        )
+        if original is None or (
+            original["transaction_type"] != "INTERNAL_TRANSFER"
+            or not original["operation_id"].startswith("PAYROLLTAX-")
+            or not original["reference"].startswith("PAYROLL-TAX-")
+            or original["actor_id"] != "OWNER"
+        ):
+            raise EconomyError(
+                "Only an owner-authorized payroll withholding transfer may be reversed."
+            )
+
+        operation_id = f"PAYROLL-WITHHOLDING-REVERSAL-{transaction_id}"
+        reference = f"PAYROLL-TAX-REVERSAL-{transaction_id}"
+        description = f"Payroll withholding reversal for {transaction_id}: {reason}"
+        existing = next(
+            (item for item in transactions if item["operation_id"] == operation_id),
+            None,
+        )
+        if existing is not None:
+            if (
+                existing["transaction_type"] == "REVERSAL"
+                and existing["reverses_transaction_id"] == transaction_id
+                and existing["reference"] == reference
+                and existing["description"] == description
+            ):
+                return {
+                    "reversed": True,
+                    "created": False,
+                    "idempotent_replay": True,
+                    "transaction_id": existing["transaction_id"],
+                    "original_transaction_id": transaction_id,
+                    "timestamp": existing["timestamp"],
+                    "official_world_modified": False,
+                }
+            raise EconomyError("Payroll withholding reversal operation ID already exists with different details.")
+
+        if any(
+            item["transaction_type"] == "REVERSAL"
+            and item["reverses_transaction_id"] == transaction_id
+            for item in transactions
+        ):
+            raise EconomyError("Payroll withholding transaction has already been reversed.")
+
+        original_entries = [
+            item for item in entries
+            if item["transaction_id"] == transaction_id
+        ]
+        if len(original_entries) != 2:
+            raise EconomyError("Payroll withholding transfer must have exactly two original journal entries.")
+        account_index = {item["account_id"]: item for item in accounts}
+        for entry in original_entries:
+            account = account_index.get(entry["account_id"])
+            if account is None or account["status"] != "ACTIVE":
+                raise EconomyError(
+                    "Payroll withholding cannot be reversed after an involved account has been closed."
+                )
+
+        transaction_number = len(transactions) + 1
+        reversal_id = f"TXN-{transaction_number:08d}"
+        entry_number = len(entries) + 1
+        timestamp = _next_transaction_timestamp(self.engine.simulation_time, transactions)
+        reversal = {
+            "transaction_id": reversal_id,
+            "operation_id": operation_id,
+            "actor_id": "OWNER",
+            "timestamp": timestamp,
+            "transaction_type": "REVERSAL",
+            "status": "POSTED",
+            "reference": reference,
+            "description": description,
+            "reverses_transaction_id": transaction_id,
+        }
+        reversal_entries = [
+            {
+                "entry_id": f"ENT-{entry_number + index:08d}",
+                "transaction_id": reversal_id,
+                "account_id": item["account_id"],
+                "side": "CREDIT" if item["side"] == "DEBIT" else "DEBIT",
+                "amount_minor": item["amount_minor"],
+            }
+            for index, item in enumerate(original_entries)
+        ]
+        prospective_files = {
+            ACCOUNTS_PATH: _csv_content(ACCOUNT_FIELDS, accounts),
+            TRANSACTIONS_PATH: _csv_content(
+                TRANSACTION_FIELDS, transactions + [reversal],
+            ),
+            JOURNAL_PATH: _csv_content(
+                JOURNAL_FIELDS, entries + reversal_entries,
+            ),
+        }
+        try:
+            validate_economy_ledger(prospective_files)
+        except LedgerValidationError as exc:
+            raise EconomyError(str(exc)) from exc
+
+        payload = {
+            "transaction": reversal,
+            "entries": reversal_entries,
+            "original_transaction_id": transaction_id,
+            "reason": reason,
+        }
+        payload["owner_signature"] = self._sign_owner_payload(
+            "economy.payroll_withholding_reversed",
+            payload,
+            owner_secret,
+        )
+        self.engine.record_domain_event(
+            "economy.payroll_withholding_reversed",
+            payload,
+            occurred_at=timestamp,
+        )
+        return {
+            "reversed": True,
+            "created": True,
+            "idempotent_replay": False,
+            "transaction_id": reversal_id,
+            "original_transaction_id": transaction_id,
+            "amount_minor": sum(int(item["amount_minor"]) for item in original_entries),
+            "timestamp": timestamp,
+            "official_world_modified": False,
+        }
 
     def open_circulation_account(self, actor_id: str, owner_secret: str) -> dict[str, Any]:
         if actor_id != "OWNER":
@@ -4127,6 +4355,10 @@ class EconomySimulator:
         }
         public_contracts = report["public_expenditure_contracts"]
         tax_assessments = report["sales_tax_assessments"]
+        from .payroll import PayrollSimulator
+
+        payroll_withholding = PayrollSimulator(self.engine).withholding_receipts()
+        payroll_receipts = payroll_withholding["receipts"]
 
         budget_rows = []
         for account in government_accounts:
@@ -4140,11 +4372,30 @@ class EconomySimulator:
                 item for item in tax_assessments
                 if item["government_account_id"] == account_id
             ]
+            payroll_tax = [
+                item for item in payroll_receipts
+                if item["government_account_id"] == account_id
+            ]
             tax_due = sum(
                 item["amount_minor"] for item in tax if item["status"] == "DUE"
             )
             tax_collected = sum(
                 item["amount_minor"] for item in tax if item["status"] == "PAID"
+            )
+            payroll_withholding_gross = sum(
+                item["withheld_minor"] for item in payroll_tax
+            )
+            payroll_withholding_reversed = sum(
+                item["reversed_minor"] for item in payroll_tax
+            )
+            payroll_withholding_collected = sum(
+                item["net_collected_minor"] for item in payroll_tax
+            )
+            payroll_withholding_count = sum(
+                item["status"] == "COLLECTED" for item in payroll_tax
+            )
+            payroll_withholding_reversal_count = sum(
+                item["status"] == "REVERSED" for item in payroll_tax
             )
             expenditure_committed = sum(
                 item["amount_minor"] for item in contracts if item["status"] == "APPROVED"
@@ -4173,6 +4424,12 @@ class EconomySimulator:
                 "sales_tax_due_srt": _format_srt(tax_due),
                 "sales_tax_collected_minor": tax_collected,
                 "sales_tax_collected_srt": _format_srt(tax_collected),
+                "payroll_withholding_gross_minor": payroll_withholding_gross,
+                "payroll_withholding_reversed_minor": payroll_withholding_reversed,
+                "payroll_withholding_collected_minor": payroll_withholding_collected,
+                "payroll_withholding_collected_srt": _format_srt(payroll_withholding_collected),
+                "payroll_withholding_transaction_count": payroll_withholding_count,
+                "payroll_withholding_reversal_count": payroll_withholding_reversal_count,
                 "public_expenditure_committed_minor": expenditure_committed,
                 "public_expenditure_paid_minor": expenditure_paid,
                 "public_expenditure_contract_count": len(contracts),
@@ -4202,6 +4459,21 @@ class EconomySimulator:
                 "available_minor": sum(item["available_minor"] for item in budget_rows),
                 "sales_tax_due_minor": sum(item["sales_tax_due_minor"] for item in budget_rows),
                 "sales_tax_collected_minor": sum(item["sales_tax_collected_minor"] for item in budget_rows),
+                "payroll_withholding_gross_minor": sum(
+                    item["payroll_withholding_gross_minor"] for item in budget_rows
+                ),
+                "payroll_withholding_reversed_minor": sum(
+                    item["payroll_withholding_reversed_minor"] for item in budget_rows
+                ),
+                "payroll_withholding_collected_minor": sum(
+                    item["payroll_withholding_collected_minor"] for item in budget_rows
+                ),
+                "payroll_withholding_transaction_count": sum(
+                    item["payroll_withholding_transaction_count"] for item in budget_rows
+                ),
+                "payroll_withholding_reversal_count": sum(
+                    item["payroll_withholding_reversal_count"] for item in budget_rows
+                ),
                 "public_expenditure_committed_minor": sum(
                     item["public_expenditure_committed_minor"] for item in budget_rows
                 ),
@@ -4215,6 +4487,15 @@ class EconomySimulator:
                 "available": _format_srt(sum(item["available_minor"] for item in budget_rows)),
                 "sales_tax_due": _format_srt(sum(item["sales_tax_due_minor"] for item in budget_rows)),
                 "sales_tax_collected": _format_srt(sum(item["sales_tax_collected_minor"] for item in budget_rows)),
+                "payroll_withholding_gross": _format_srt(sum(
+                    item["payroll_withholding_gross_minor"] for item in budget_rows
+                )),
+                "payroll_withholding_reversed": _format_srt(sum(
+                    item["payroll_withholding_reversed_minor"] for item in budget_rows
+                )),
+                "payroll_withholding_collected": _format_srt(sum(
+                    item["payroll_withholding_collected_minor"] for item in budget_rows
+                )),
                 "public_expenditure_committed": _format_srt(sum(
                     item["public_expenditure_committed_minor"] for item in budget_rows
                 )),
@@ -4232,6 +4513,7 @@ class EconomySimulator:
                 for category, values in sorted(by_category.items())
             ],
             "public_expenditure_contracts": public_contracts,
+            "payroll_withholding": payroll_withholding,
         }
 
 
