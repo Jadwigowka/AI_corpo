@@ -257,8 +257,11 @@ class CommunicationServiceTests(unittest.TestCase):
         mailbox = AgentMailbox(self.service, "AGENT-B")
         threads = mailbox.threads()
         self.assertEqual(threads[0]["thread_id"], original["thread_id"])
+        self.assertEqual(threads[0]["unread_count"], 1)
         messages = mailbox.thread(original["thread_id"])
         self.assertEqual(messages[0]["message_id"], original["message_id"])
+        self.assertEqual(messages[0]["recipient_status"]["AGENT-B"]["status"], "READ")
+        self.assertEqual(mailbox.threads()[0]["unread_count"], 0)
 
     def test_admin_thread_reads_are_scoped_to_selected_mailbox_and_global_grant(self):
         original = self.service.send(
