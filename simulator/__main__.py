@@ -8,6 +8,7 @@ from pathlib import Path
 
 from .bootstrap import seed_registry_snapshot
 from .companies import CompanySimulator
+from .company_finance import CompanyFinanceSimulator
 from .economy import EconomySimulator
 from .government import GovernmentError, GovernmentSimulator
 from .government_execution import GovernmentExecutionError, GovernmentExecutionSimulator
@@ -38,6 +39,7 @@ def main() -> int:
     modes.add_argument("--sandbox-seed-registries", action="store_true", help="Import read-only registry snapshots into the isolated sandbox")
     modes.add_argument("--gui", action="store_true", help="Open the local company simulation window in an isolated sandbox")
     modes.add_argument("--sandbox-company-report", action="store_true", help="Show company, workforce and work-queue reports")
+    modes.add_argument("--sandbox-company-finance-report", nargs="?", const="*", metavar="ORG_ID", help="Show read-only SRT ledger financial statements for one organization or all organizations")
     modes.add_argument("--sandbox-world-report", action="store_true", help="Show one read-only report across companies, payroll, government execution, economy, politics, parliament, government and laws")
     modes.add_argument("--sandbox-configure-owner-auth", action="store_true", help="Configure the local owner secret for treasury and issuance approvals")
     modes.add_argument("--sandbox-economy-report", action="store_true", help="Show SRT accounts and balances in the isolated sandbox")
@@ -259,6 +261,7 @@ def main() -> int:
     sandbox_mode = (
         args.sandbox_seed_registries
         or args.sandbox_company_report
+        or args.sandbox_company_finance_report is not None
         or args.sandbox_world_report
         or args.sandbox_configure_owner_auth
         or args.sandbox_economy_report
@@ -1099,6 +1102,12 @@ def main() -> int:
                 result = WorldReportSimulator(engine).report()
             elif args.sandbox_company_report:
                 result = company.report()
+            elif args.sandbox_company_finance_report is not None:
+                organization_id = (
+                    None if args.sandbox_company_finance_report == "*"
+                    else args.sandbox_company_finance_report
+                )
+                result = CompanyFinanceSimulator(engine).report(organization_id)
             elif args.sandbox_run_days is not None:
                 result = company.run_days(args.sandbox_run_days)
             elif args.sandbox_list_work_items:
