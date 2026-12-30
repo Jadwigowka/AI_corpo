@@ -139,7 +139,7 @@ def _record_admin_read_audit(
             "classification": "CONFIDENTIAL",
             "decision": decision,
         }
-        stream.write(json.dumps(event, ensure_ascii=False, separators=(",", ":")) + "\\n")
+        stream.write(json.dumps(event, ensure_ascii=False, separators=(",", ":")) + "\n")
         stream.flush()
         os.fsync(stream.fileno())
         fcntl.flock(stream.fileno(), fcntl.LOCK_UN)
