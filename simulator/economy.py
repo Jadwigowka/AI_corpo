@@ -195,6 +195,16 @@ def _require_identifier(value: str, label: str) -> str:
     return value
 
 
+def _financial_account_identifier(account_type: str, owner_type: str, owner_id: str) -> str:
+    role = str(account_type).strip().upper()
+    if role not in {"EXPENSE", "REVENUE"}:
+        raise EconomyError("Financial account identifiers support EXPENSE or REVENUE.")
+    identity = f"{role}:{str(owner_type).strip().upper()}:{owner_id}"
+    digest = hashlib.sha256(identity.encode("utf-8")).hexdigest()[:24].upper()
+    prefix = "FIN-EXP" if role == "EXPENSE" else "FIN-REV"
+    return f"{prefix}-{digest}"
+
+
 def _format_srt(amount_minor: int) -> str:
     return f"{amount_minor // 100}.{amount_minor % 100:02d}"
 
@@ -297,6 +307,11 @@ class EconomySimulator:
                     "currency": order.get("currency"),
                     "status": "REQUESTED",
                 }
+                for field in ("buyer_expense_account_id", "seller_revenue_account_id"):
+                    if order.get(field) is not None:
+                        customer_orders[order_id][field] = _require_identifier(
+                            order.get(field), field,
+                        )
                 if "buyer_account_id" in order:
                     price = product_prices.get(order["product_id"])
                     if price is None:
@@ -309,6 +324,40 @@ class EconomySimulator:
                         or order.get("currency") != "SRT"
                     ):
                         raise EconomyError("Customer order price snapshot does not match the active product price.")
+                    has_expense_account = bool(order.get("buyer_expense_account_id"))
+                    has_revenue_account = bool(order.get("seller_revenue_account_id"))
+                    if has_expense_account != has_revenue_account:
+                        raise EconomyError("Priced customer orders must configure both expense and revenue accounts.")
+                    if has_expense_account:
+                        buyer_expense = next(
+                            (item for item in accounts
+                             if item["account_id"] == order["buyer_expense_account_id"]),
+                            None,
+                        )
+                        seller_revenue = next(
+                            (item for item in accounts
+                             if item["account_id"] == order["seller_revenue_account_id"]),
+                            None,
+                        )
+                        if buyer_expense is None or (
+                            buyer_expense["owner_type"] != order.get("buyer_owner_type")
+                            or buyer_expense["owner_id"] != order.get("buyer_owner_id")
+                            or buyer_expense["account_type"] != "EXPENSE"
+                            or buyer_expense["currency"] != "SRT"
+                            or buyer_expense["status"] != "ACTIVE"
+                        ):
+                            raise EconomyError("Customer purchase expense account must be an active SRT expense account owned by the buyer.")
+                        if seller_revenue is None or (
+                            seller_revenue["owner_type"] != "ORGANIZATION"
+                            or seller_revenue["owner_id"] != order["organization_id"]
+                            or seller_revenue["account_type"] != "REVENUE"
+                            or seller_revenue["currency"] != "SRT"
+                            or seller_revenue["status"] != "ACTIVE"
+                        ):
+                            raise EconomyError("Customer sale revenue account must be an active SRT revenue account owned by the seller organization.")
+                        priced_revenue_id = price.get("seller_revenue_account_id")
+                        if priced_revenue_id and priced_revenue_id != order["seller_revenue_account_id"]:
+                            raise EconomyError("Customer order revenue account does not match the active product price configuration.")
             elif event_type == "company.customer_order_accepted":
                 order = customer_orders.get(payload.get("order_id"))
                 if order is not None:
@@ -388,10 +437,51 @@ class EconomySimulator:
                     or settlement["unit_price_minor"] * settlement["quantity"] != amount
                 ):
                     raise EconomyError("Customer sale total does not equal quantity multiplied by unit price.")
-                expected_entries = sorted([
+                expected_entries = [
                     (settlement["buyer_account_id"], "CREDIT", str(amount)),
                     (settlement["seller_account_id"], "DEBIT", str(amount)),
-                ])
+                ]
+                if "buyer_expense_account_id" in order or "seller_revenue_account_id" in order:
+                    if (
+                        not order.get("buyer_expense_account_id")
+                        or not order.get("seller_revenue_account_id")
+                        or settlement.get("buyer_expense_account_id") != order["buyer_expense_account_id"]
+                        or settlement.get("seller_revenue_account_id") != order["seller_revenue_account_id"]
+                    ):
+                        raise EconomyError("Sale accounting accounts do not match the accepted order.")
+                    buyer_expense = next(
+                        (item for item in accounts
+                         if item["account_id"] == order["buyer_expense_account_id"]),
+                        None,
+                    )
+                    seller_revenue = next(
+                        (item for item in accounts
+                         if item["account_id"] == order["seller_revenue_account_id"]),
+                        None,
+                    )
+                    if buyer_expense is None or (
+                        buyer_expense["owner_type"] != order.get("buyer_owner_type")
+                        or buyer_expense["owner_id"] != order.get("buyer_owner_id")
+                        or buyer_expense["account_type"] != "EXPENSE"
+                        or buyer_expense["currency"] != "SRT"
+                        or buyer_expense["status"] != "ACTIVE"
+                    ):
+                        raise EconomyError("Sale settlement buyer expense account is invalid.")
+                    if seller_revenue is None or (
+                        seller_revenue["owner_type"] != "ORGANIZATION"
+                        or seller_revenue["owner_id"] != order["organization_id"]
+                        or seller_revenue["account_type"] != "REVENUE"
+                        or seller_revenue["currency"] != "SRT"
+                        or seller_revenue["status"] != "ACTIVE"
+                    ):
+                        raise EconomyError("Sale settlement seller revenue account is invalid.")
+                    expected_entries.extend([
+                        (order["buyer_expense_account_id"], "DEBIT", str(amount)),
+                        (order["seller_revenue_account_id"], "CREDIT", str(amount)),
+                    ])
+                elif settlement.get("buyer_expense_account_id") or settlement.get("seller_revenue_account_id"):
+                    raise EconomyError("Legacy sale settlements cannot add unconfigured accounting accounts.")
+                expected_entries = sorted(expected_entries)
                 actual_entries = []
                 for entry in posted_entries:
                     if not isinstance(entry, dict):
@@ -401,8 +491,8 @@ class EconomySimulator:
                         str(entry.get("side", "")),
                         str(entry.get("amount_minor", "")),
                     ))
-                if len(posted_entries) != 2 or sorted(actual_entries) != expected_entries:
-                    raise EconomyError("Customer sale must debit the buyer and credit the seller for the exact order total.")
+                if len(posted_entries) != len(expected_entries) or sorted(actual_entries) != expected_entries:
+                    raise EconomyError("Customer sale journal entries do not match the accepted order and its accounting recognition.")
                 if (
                     transaction.get("transaction_type") != "INTERNAL_TRANSFER"
                     or transaction.get("status") != "POSTED"
@@ -516,6 +606,10 @@ class EconomySimulator:
                     "set_by": price.get("set_by"),
                     "set_at": event["occurred_at"],
                     "event_id": event["event_id"],
+                    "seller_revenue_account_id": (
+                        _require_identifier(price["seller_revenue_account_id"], "seller_revenue_account_id")
+                        if price.get("seller_revenue_account_id") else None
+                    ),
                 }
                 if price.get("currency") != "SRT" or price.get("set_by") != "OWNER":
                     raise EconomyError("Product prices require SRT currency and owner approval.")
@@ -2545,6 +2639,45 @@ class EconomySimulator:
             "official_world_modified": False,
         }
 
+    def ensure_financial_account(
+        self,
+        owner_type: str,
+        owner_id: str,
+        account_type: str,
+    ) -> dict[str, Any]:
+        """Return a stable owner-specific EXPENSE or REVENUE account, creating it if needed."""
+        owner_type = str(owner_type).strip().upper()
+        owner_id = _require_identifier(owner_id, "owner_id")
+        account_type = str(account_type).strip().upper()
+        if account_type not in {"EXPENSE", "REVENUE"}:
+            raise EconomyError("Financial accounts must be EXPENSE or REVENUE.")
+        if owner_type not in _ALLOWED_OWNER_TYPES:
+            raise EconomyError("Unsupported financial account owner_type.")
+        account_id = _financial_account_identifier(account_type, owner_type, owner_id)
+        accounts, _, _, _ = self._load_snapshot()
+        existing = next(
+            (item for item in accounts if item["account_id"] == account_id),
+            None,
+        )
+        if existing is not None:
+            if (
+                existing["owner_type"] != owner_type
+                or existing["owner_id"] != owner_id
+                or existing["account_type"] != account_type
+                or existing["currency"] != "SRT"
+                or existing["status"] != "ACTIVE"
+            ):
+                raise EconomyError("Existing financial account does not match its deterministic owner and type.")
+            return {"account_id": account_id, "created": False, "account": existing}
+        opened = self.open_account(
+            account_id, owner_type, owner_id, "OWNER", account_type,
+        )
+        return {
+            "account_id": account_id,
+            "created": True,
+            "account": opened["account"],
+        }
+
     def open_account(
         self,
         account_id: str,
@@ -3520,11 +3653,15 @@ class EconomySimulator:
         ):
             raise EconomyError("Seller account must be an ACTIVE SRT asset account owned by the product organization.")
 
+        revenue_account = self.ensure_financial_account(
+            "ORGANIZATION", organization_id, "REVENUE",
+        )
         price = {
             "product_id": product_id,
             "organization_id": organization_id,
             "product_name": str(product["name"]),
             "seller_account_id": seller_account_id,
+            "seller_revenue_account_id": revenue_account["account_id"],
             "unit_price_minor": unit_price_minor,
             "currency": "SRT",
             "approval_reference": approval_reference,
@@ -3546,6 +3683,7 @@ class EconomySimulator:
             "product_name": product["name"],
             "organization_id": organization_id,
             "seller_account_id": seller_account_id,
+            "seller_revenue_account_id": revenue_account["account_id"],
             "unit_price_minor": unit_price_minor,
             "unit_price_srt": _format_srt(unit_price_minor),
             "currency": "SRT",
@@ -3630,6 +3768,30 @@ class EconomySimulator:
                 f"Customer lacks available SRT funds: required {total_price_minor}, available {max(available_minor, 0)}."
             )
 
+        buyer_expense_account_id = order.get("buyer_expense_account_id")
+        seller_revenue_account_id = order.get("seller_revenue_account_id")
+        if bool(buyer_expense_account_id) != bool(seller_revenue_account_id):
+            raise EconomyError("Customer order has incomplete financial recognition accounts.")
+        if buyer_expense_account_id:
+            buyer_expense = account_index.get(buyer_expense_account_id)
+            seller_revenue = account_index.get(seller_revenue_account_id)
+            if buyer_expense is None or (
+                buyer_expense["owner_type"] != buyer["owner_type"]
+                or buyer_expense["owner_id"] != buyer["owner_id"]
+                or buyer_expense["account_type"] != "EXPENSE"
+                or buyer_expense["currency"] != "SRT"
+                or buyer_expense["status"] != "ACTIVE"
+            ):
+                raise EconomyError("Customer purchase expense account is not an active SRT expense account owned by the buyer.")
+            if seller_revenue is None or (
+                seller_revenue["owner_type"] != "ORGANIZATION"
+                or seller_revenue["owner_id"] != order["organization_id"]
+                or seller_revenue["account_type"] != "REVENUE"
+                or seller_revenue["currency"] != "SRT"
+                or seller_revenue["status"] != "ACTIVE"
+            ):
+                raise EconomyError("Customer sale revenue account is not an active SRT revenue account owned by the seller organization.")
+
         timestamp = _next_transaction_timestamp(self.engine.simulation_time, transactions)
         transaction_id = f"TXN-{len(transactions) + 1:08d}"
         entry_number = len(entries) + 1
@@ -3644,21 +3806,24 @@ class EconomySimulator:
             "description": f"Customer sale settlement for {order_id}",
             "reverses_transaction_id": "",
         }
+        entry_specs = [
+            (buyer_account_id, "CREDIT"),
+            (seller_account_id, "DEBIT"),
+        ]
+        if buyer_expense_account_id:
+            entry_specs.extend([
+                (buyer_expense_account_id, "DEBIT"),
+                (seller_revenue_account_id, "CREDIT"),
+            ])
         posted_entries = [
             {
-                "entry_id": f"ENT-{entry_number:08d}",
+                "entry_id": f"ENT-{entry_number + index:08d}",
                 "transaction_id": transaction_id,
-                "account_id": buyer_account_id,
-                "side": "CREDIT",
+                "account_id": account_id,
+                "side": side,
                 "amount_minor": str(total_price_minor),
-            },
-            {
-                "entry_id": f"ENT-{entry_number + 1:08d}",
-                "transaction_id": transaction_id,
-                "account_id": seller_account_id,
-                "side": "DEBIT",
-                "amount_minor": str(total_price_minor),
-            },
+            }
+            for index, (account_id, side) in enumerate(entry_specs)
         ]
         prospective_files = {
             ACCOUNTS_PATH: _csv_content(ACCOUNT_FIELDS, accounts),
@@ -3687,6 +3852,9 @@ class EconomySimulator:
             "total_price_minor": total_price_minor,
             "currency": "SRT",
         }
+        if buyer_expense_account_id:
+            settlement["buyer_expense_account_id"] = buyer_expense_account_id
+            settlement["seller_revenue_account_id"] = seller_revenue_account_id
         event_type = "company.customer_order_settled"
         payload = {
             "settlement": settlement,
@@ -3755,6 +3923,8 @@ class EconomySimulator:
             "currency": "SRT",
             "buyer_account_id": buyer_account_id,
             "seller_account_id": seller_account_id,
+            "buyer_expense_account_id": buyer_expense_account_id or "",
+            "seller_revenue_account_id": seller_revenue_account_id or "",
             "transaction_id": transaction_id,
             "event_id": event.event_id,
             "owner_authorized": True,
