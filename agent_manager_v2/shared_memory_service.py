@@ -193,7 +193,35 @@ class SharedMemoryService:
 
         with self._locked() as lock:
             try:
-                proposals = self.list_proposals()
+                proposals = []
+                if self.proposals_file.exists():
+                    seen_ids: set[str] = set()
+                    for line_number, line in enumerate(
+                        self.proposals_file.read_text(encoding="utf-8").splitlines(), start=1
+                    ):
+                        if not line.strip():
+                            continue
+                        try:
+                            item = json.loads(line)
+                        except json.JSONDecodeError as exc:
+                            raise SharedMemoryError(
+                                f"Malformed proposal record at line {line_number}."
+                            ) from exc
+                        if not isinstance(item, dict):
+                            raise SharedMemoryError(
+                                f"Invalid proposal record at line {line_number}."
+                            )
+                        item_id = item.get("proposal_id")
+                        if not isinstance(item_id, str) or item_id in seen_ids:
+                            raise SharedMemoryError(
+                                f"Missing or duplicate proposal ID at line {line_number}."
+                            )
+                        seen_ids.add(item_id)
+                        if item.get("approval_status") not in {"PROPOSED", "APPROVED", "REJECTED"}:
+                            raise SharedMemoryError(
+                                f"Invalid proposal status at line {line_number}."
+                            )
+                        proposals.append(item)
                 proposal = next(
                     (item for item in proposals if item["proposal_id"] == proposal_id),
                     None,
