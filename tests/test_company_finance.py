@@ -95,7 +95,7 @@ class CompanyFinanceSimulatorTests(unittest.TestCase):
         self.assertEqual(before_sequence, after_sequence)
         self.assertEqual(report["mode"], "SANDBOX")
         self.assertFalse(report["official_world_modified"])
-        self.assertEqual(report["organizations"], 1)
+        self.assertEqual(len(report["organizations"]), 1)
         company = report["organization"]
         self.assertEqual(company["name"], "Acme Test Company")
         self.assertFalse(company["financial_operations_enabled"])
