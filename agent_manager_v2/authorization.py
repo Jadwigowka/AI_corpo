@@ -191,9 +191,15 @@ def authorize_audited_read(
 
 def load_domain_permission_grants(root_path: str | Path) -> dict[tuple[str, str], frozenset[str]]:
     """Load local administrator grants; a missing file means no permissions."""
-    path = Path(root_path) / "agent_manager_data" / "domain_permissions.json"
+    root = Path(root_path).resolve()
+    data_dir = root / "agent_manager_data"
+    path = data_dir / "domain_permissions.json"
+    if data_dir.is_symlink() or path.is_symlink():
+        raise ValueError("Domain permission configuration paths must not be symlinks.")
     if not path.exists():
         return {}
+    if not path.is_file():
+        raise ValueError("Domain permission configuration must be a regular file.")
     try:
         payload = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
