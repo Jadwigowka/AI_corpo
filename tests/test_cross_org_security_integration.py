@@ -56,6 +56,10 @@ class CrossOrganizationSecurityIntegrationTests(unittest.TestCase):
             content="A public fact awaiting review.",
             source="Cross-organization integration fixture.",
         )
+        global_shared_memory = SharedMemoryService(
+            self.root, self.admin_policy, self.admin_actor
+        )
+        self.assertEqual(len(global_shared_memory.list_proposals()), 1)
         foreign_admin = self.authenticator.authenticate("ADMIN-B", "ORG-B")
         foreign_shared_memory = SharedMemoryService(
             self.root, self.admin_policy, foreign_admin
