@@ -606,14 +606,14 @@ class EconomySimulator:
                     "set_by": price.get("set_by"),
                     "set_at": event["occurred_at"],
                     "event_id": event["event_id"],
-                    "seller_revenue_account_id": (
-                        _require_identifier(price["seller_revenue_account_id"], "seller_revenue_account_id")
-                        if price.get("seller_revenue_account_id") else None
-                    ),
                 }
+                if price.get("seller_revenue_account_id"):
+                    product_prices[product_id]["seller_revenue_account_id"] = _require_identifier(
+                        price["seller_revenue_account_id"], "seller_revenue_account_id",
+                    )
                 if price.get("currency") != "SRT" or price.get("set_by") != "OWNER":
                     raise EconomyError("Product prices require SRT currency and owner approval.")
-                revenue_account_id = product_prices[product_id]["seller_revenue_account_id"]
+                revenue_account_id = product_prices[product_id].get("seller_revenue_account_id")
                 if revenue_account_id:
                     revenue_account = next(
                         (item for item in accounts if item["account_id"] == revenue_account_id),
