@@ -764,7 +764,7 @@ Dziennik zdarzeń sandboxa jest źródłem prawdy. CSV w economy/ledger/ pozosta
 
 `--sandbox-company-finance-report` generuje raport księgowy dla wszystkich organizacji, a `--sandbox-company-finance-report ORG_ID` ogranicza wynik do jednej firmy. Raport odczytuje salda kont SRT i wpisy księgi: aktywa, zobowiązania, kapitał, zaksięgowane przychody i koszty, ruchy kont aktywów według typu transakcji oraz rozbieżność równania księgowego.
 
-To jest raport z rzeczywiście zapisanych kont, a nie pełny rachunek zysków i strat ani wycena majątku. Przepływy takie jak sprzedaż i wypłata payroll nie są automatycznie rozpoznawane jako przychód lub koszt, dopóki odpowiednie dekrety nie zostaną zaksięgowane na kontach `REVENUE` i `EXPENSE`. Raport jest tylko do odczytu i działa wyłącznie w sandboxie.
+To jest raport z rzeczywiście zapisanych kont, a nie pełny rachunek zysków i strat ani wycena majątku. Zatwierdzone, wycenione sprzedaże klientom i transakcje międzyfirmowe księgują w jednym podpisanym wpisie zarówno przepływ SRT, jak i przychód sprzedawcy oraz koszt zakupu nabywcy. Dla każdej strony transakcji wykorzystywane są stabilne konta `REVENUE` i `EXPENSE` przypisane do właściciela. Wypłaty payroll nie są jeszcze rozpoznawane w rachunku wyników. Raport nie wycenia zapasów ani kosztu własnego sprzedaży, więc nie jest kompletnym rachunkiem zysków i strat. Jest tylko do odczytu i działa wyłącznie w sandboxie.
 
 ### Zintegrowany raport świata sandbox
 
