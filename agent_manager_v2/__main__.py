@@ -61,6 +61,7 @@ def main() -> int:
     modes.add_argument("--shared-memory-reject", metavar="PROPOSAL_ID", help="Reject one shared-memory proposal")
     parser.add_argument("--reason", default="", help="Optional owner review reason")
     parser.add_argument("--from-agent", dest="sender_id")
+    parser.add_argument("--mailbox-agent", help="Mailbox agent ID required with --thread")
     parser.add_argument("--to", dest="recipients", action="append", default=[])
     parser.add_argument("--subject", default="")
     parser.add_argument("--body", default="")
@@ -169,7 +170,7 @@ def main() -> int:
             from .workspace import launch_agent_manager
             launch_agent_manager(root, report, service)
             return 0
-        if args.inbox or args.sent or args.send:
+        if args.inbox or args.sent or args.threads or args.thread or args.send:
             if not args.enable_communication:
                 raise CommunicationError("Mailbox and send operations require --enable-communication.")
             actor, policy = _authenticate_cli_admin(root)
@@ -181,6 +182,20 @@ def main() -> int:
             if args.sent:
                 for message in service.admin_sent(args.sent, actor):
                     print(json.dumps(message, ensure_ascii=False, indent=2))
+                return 0
+            if args.threads:
+                print(json.dumps(
+                    service.admin_threads(args.threads, actor),
+                    ensure_ascii=False, indent=2,
+                ))
+                return 0
+            if args.thread:
+                if not args.mailbox_agent:
+                    parser.error("--thread requires --mailbox-agent")
+                print(json.dumps(
+                    service.admin_thread(args.mailbox_agent, args.thread, actor),
+                    ensure_ascii=False, indent=2,
+                ))
                 return 0
             if not args.sender_id:
                 parser.error("--send requires --from-agent")
