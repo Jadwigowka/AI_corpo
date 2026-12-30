@@ -258,3 +258,10 @@ domain writes: `writes_enabled=False` remains mandatory and unchanged.
 - If the audit log cannot be written, the runtime blocks the read.
 - Personal-memory symlinks, path escapes and mismatched profile identities are rejected.
 - This does not yet make administrator GUI/CLI access or all mailbox/report reads subject to one shared ACL controller.
+
+### Shared-memory review authorization
+
+- Reading the proposal queue and reviewing a proposal require a verified local administrator actor with an explicit `shared_memory_admin` grant in `agent_manager_data/domain_permissions.json`.
+- Proposal queue reads and review attempts are recorded in `agent_manager_data/shared_memory_access_audit.jsonl`; the audit contains metadata only.
+- Audit writes are fail-closed and reject symlink targets. The separate owner secret remains required to approve or reject a proposal, so an administrator grant alone cannot publish a change.
+- The GUI clears the proposal cache on administrator logout. The local OS owner and trusted manager process remain outside this application-level boundary.
