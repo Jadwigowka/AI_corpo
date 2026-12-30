@@ -196,6 +196,8 @@ def load_domain_permission_grants(root_path: str | Path) -> dict[tuple[str, str]
     path = data_dir / "domain_permissions.json"
     if data_dir.is_symlink() or path.is_symlink():
         raise ValueError("Domain permission configuration paths must not be symlinks.")
+    if data_dir.exists() and not data_dir.is_dir():
+        raise ValueError("Agent manager data path must be a directory.")
     if not path.exists():
         return {}
     if not path.is_file():
