@@ -57,6 +57,10 @@ class ActorAuthenticator:
 class AuthorizationPolicy:
     """Fail-closed role grants; actor identity must carry a valid local HMAC proof."""
 
+    GLOBAL_SCOPED_ROLES = frozenset({
+        "shared_memory_admin", "platform_audit_reader", "domain_report_reader", "usage_report_reader", "company_simulator_operator", "simulator_proposal_reviewer",
+    })
+
     REQUIRED_ROLE = {
         DomainCommandType.CREATE_APPLICATION: "recruitment_write",
         DomainCommandType.UPDATE_APPLICATION_STATUS: "recruitment_decide",
@@ -88,7 +92,8 @@ class AuthorizationPolicy:
             raise AuthorizationError("Actor identity has no valid proof from the trusted manager authenticator.")
         if not isinstance(role, str) or not role.strip():
             raise AuthorizationError("A read permission role is required.")
-        allowed = self._grants.get((actor.organization_id, role), frozenset())
+        scope = "GLOBAL" if role in self.GLOBAL_SCOPED_ROLES else actor.organization_id
+        allowed = self._grants.get((scope, role), frozenset())
         if actor.actor_id not in allowed:
             raise AuthorizationError(f"Actor lacks the required {role!r} permission.")
 
@@ -145,7 +150,7 @@ def _record_admin_read_audit(
         fcntl.flock(stream.fileno(), fcntl.LOCK_UN)
 
 
-def authorize_audited_read(
+def authorize_audited_capability(
     root_path: str | Path,
     policy: AuthorizationPolicy | None,
     actor: AuthenticatedActor | None,
@@ -153,7 +158,7 @@ def authorize_audited_read(
     action: str,
     resource_id: str,
 ) -> None:
-    """Require a verified role grant and audit both allowed and denied report reads."""
+    """Require a verified role grant and audit allowed/denied privileged access."""
     try:
         if policy is None or actor is None:
             raise AuthorizationError("A verified administrator identity is required.")
@@ -170,11 +175,33 @@ def authorize_audited_read(
         raise AuthorizationError(f"Access blocked because audit logging failed: {exc}") from exc
 
 
+def authorize_audited_read(
+    root_path: str | Path,
+    policy: AuthorizationPolicy | None,
+    actor: AuthenticatedActor | None,
+    role: str,
+    action: str,
+    resource_id: str,
+) -> None:
+    """Require a verified role grant and audit both allowed and denied report reads."""
+    authorize_audited_capability(
+        root_path, policy, actor, role, action, resource_id
+    )
+
+
 def load_domain_permission_grants(root_path: str | Path) -> dict[tuple[str, str], frozenset[str]]:
     """Load local administrator grants; a missing file means no permissions."""
-    path = Path(root_path) / "agent_manager_data" / "domain_permissions.json"
+    root = Path(root_path).resolve()
+    data_dir = root / "agent_manager_data"
+    path = data_dir / "domain_permissions.json"
+    if data_dir.is_symlink() or path.is_symlink():
+        raise ValueError("Domain permission configuration paths must not be symlinks.")
+    if data_dir.exists() and not data_dir.is_dir():
+        raise ValueError("Agent manager data path must be a directory.")
     if not path.exists():
         return {}
+    if not path.is_file():
+        raise ValueError("Domain permission configuration must be a regular file.")
     try:
         payload = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
@@ -183,7 +210,7 @@ def load_domain_permission_grants(root_path: str | Path) -> dict[tuple[str, str]
         raise ValueError("Domain permission configuration must contain only version and grants.")
     if payload.get("version") != 1 or not isinstance(payload.get("grants"), list):
         raise ValueError("Unsupported domain permission configuration format.")
-    allowed_roles = set(AuthorizationPolicy.REQUIRED_ROLE.values()) | {"communications_admin", "shared_memory_admin", "platform_audit_reader", "domain_report_reader"}
+    allowed_roles = set(AuthorizationPolicy.REQUIRED_ROLE.values()) | {"communications_admin", "shared_memory_admin", "platform_audit_reader", "domain_report_reader", "agent_registry_reader", "agent_runtime_operator", "usage_report_reader", "company_simulator_operator", "simulator_proposal_reviewer"}
     grants: dict[tuple[str, str], frozenset[str]] = {}
     for item in payload["grants"]:
         if not isinstance(item, dict) or set(item) != {"organization_id", "role", "actor_ids"}:

@@ -27,7 +27,7 @@ class CrossOrganizationSecurityIntegrationTests(unittest.TestCase):
         self.admin_policy = AuthorizationPolicy(
             {
                 ("ORG-A", "communications_admin"): frozenset({"ADMIN-A"}),
-                ("ORG-A", "shared_memory_admin"): frozenset({"ADMIN-A"}),
+                ("GLOBAL", "shared_memory_admin"): frozenset({"ADMIN-A"}),
             },
             self.authenticator,
         )
@@ -56,7 +56,11 @@ class CrossOrganizationSecurityIntegrationTests(unittest.TestCase):
             content="A public fact awaiting review.",
             source="Cross-organization integration fixture.",
         )
-        foreign_admin = self.authenticator.authenticate("ADMIN-A", "ORG-B")
+        global_shared_memory = SharedMemoryService(
+            self.root, self.admin_policy, self.admin_actor
+        )
+        self.assertEqual(len(global_shared_memory.list_proposals()), 1)
+        foreign_admin = self.authenticator.authenticate("ADMIN-B", "ORG-B")
         foreign_shared_memory = SharedMemoryService(
             self.root, self.admin_policy, foreign_admin
         )

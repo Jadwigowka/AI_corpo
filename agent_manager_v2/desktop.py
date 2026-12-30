@@ -9,6 +9,14 @@ from .communication import CommunicationError, CommunicationService
 MESSAGE_TYPES = ("DIRECT", "INTERNAL", "OFFICIAL", "PUBLIC", "DEV")
 
 
+def visible_mailbox_agent_ids(service: CommunicationService, admin_actor) -> list[str]:
+    return sorted(
+        agent_id for agent_id, row in service.agents.items()
+        if admin_actor.organization_id == "GLOBAL"
+        or service._organization(row) == admin_actor.organization_id
+    )
+
+
 class CommunicationWindow:
     """Administrator-operated local message center; it does not launch agents."""
 
@@ -22,7 +30,7 @@ class CommunicationWindow:
         self.admin_actor = admin_actor
         self.root.title("AI Society — Agent Manager v2")
         self.root.geometry("1240x780")
-        self.agent_ids = sorted(service.agents)
+        self.agent_ids = visible_mailbox_agent_ids(service, admin_actor)
         self.messages: list[dict] = []
         self._build()
         if self.agent_ids:
@@ -199,13 +207,14 @@ class CommunicationWindow:
         raw_recipients = self.to_var.get().strip()
         recipients = [part.strip() for part in raw_recipients.split(",") if part.strip()]
         try:
-            self.service.send(
+            self.service.admin_send(
                 sender_id=sender,
                 recipient_ids=None if kind == "PUBLIC" or (kind == "INTERNAL" and not recipients) else recipients,
                 subject=subject,
                 body=body,
                 message_type=kind,
                 reply_to=self.reply_to,
+                actor=self.admin_actor,
             )
         except CommunicationError as exc:
             messagebox.showerror("Nie wysłano", str(exc), parent=self.root)

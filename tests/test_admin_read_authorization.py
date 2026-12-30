@@ -7,6 +7,7 @@ from agent_manager_v2.authorization import (
     ActorAuthenticator,
     AuthorizationError,
     AuthorizationPolicy,
+    authorize_audited_capability,
     authorize_audited_read,
     load_domain_permission_grants,
 )
@@ -20,8 +21,9 @@ class AuditedAdminReadTests(unittest.TestCase):
         self.actor = self.authenticator.authenticate("ADMIN-001", "CORP-A")
         self.policy = AuthorizationPolicy(
             {
-                ("CORP-A", "platform_audit_reader"): frozenset({"ADMIN-001"}),
-                ("CORP-A", "domain_report_reader"): frozenset({"ADMIN-001"}),
+                ("GLOBAL", "platform_audit_reader"): frozenset({"ADMIN-001"}),
+                ("GLOBAL", "domain_report_reader"): frozenset({"ADMIN-001"}),
+                ("CORP-A", "agent_runtime_operator"): frozenset({"ADMIN-001"}),
             },
             self.authenticator,
         )
@@ -43,6 +45,29 @@ class AuditedAdminReadTests(unittest.TestCase):
         self.assertEqual(rows[0]["classification"], "CONFIDENTIAL")
         self.assertNotIn("content", rows[0])
         self.assertNotIn("report", rows[0])
+
+    def test_agent_registry_role_is_organization_scoped(self):
+        other_org_actor = self.authenticator.authenticate("ADMIN-001", "CORP-B")
+        org_policy = AuthorizationPolicy(
+            {("CORP-A", "agent_registry_reader"): frozenset({"ADMIN-001"})},
+            self.authenticator,
+        )
+        with self.assertRaises(AuthorizationError):
+            authorize_audited_read(
+                self.root, org_policy, other_org_actor,
+                "agent_registry_reader", "read_agent_registry_view", "agent_registry",
+            )
+
+    def test_global_report_role_cannot_be_granted_by_an_ordinary_org_scoped_entry(self):
+        org_only_policy = AuthorizationPolicy(
+            {("CORP-A", "platform_audit_reader"): frozenset({"ADMIN-001"})},
+            self.authenticator,
+        )
+        with self.assertRaises(AuthorizationError):
+            authorize_audited_read(
+                self.root, org_only_policy, self.actor,
+                "platform_audit_reader", "read_platform_audit", "reports/platform_audit",
+            )
 
     def test_missing_role_is_denied_and_audited(self):
         with self.assertRaises(AuthorizationError):
@@ -79,6 +104,25 @@ class AuditedAdminReadTests(unittest.TestCase):
             )
         self.assertEqual(outside.read_text(encoding="utf-8"), "")
 
+    def test_runtime_operator_capability_is_audited(self):
+        authorize_audited_capability(
+            self.root, self.policy, self.actor,
+            "agent_runtime_operator", "start_agent_runtime", "agent_runtime/cycles",
+        )
+        audit = self.root / "agent_manager_data" / "data_access_audit.jsonl"
+        rows = [json.loads(line) for line in audit.read_text(encoding="utf-8").splitlines()]
+        self.assertEqual(rows[-1]["action"], "start_agent_runtime")
+        self.assertEqual(rows[-1]["decision"], "ALLOWED")
+
+    def test_domain_permission_loader_rejects_symlink_configuration(self):
+        data_dir = self.root / "agent_manager_data"
+        data_dir.mkdir()
+        outside = self.root / "outside-permissions.json"
+        outside.write_text(json.dumps({"version": 1, "grants": []}), encoding="utf-8")
+        (data_dir / "domain_permissions.json").symlink_to(outside)
+        with self.assertRaises(ValueError):
+            load_domain_permission_grants(self.root)
+
     def test_domain_grant_loader_accepts_report_reader_roles(self):
         data_dir = self.root / "agent_manager_data"
         data_dir.mkdir()
@@ -86,13 +130,25 @@ class AuditedAdminReadTests(unittest.TestCase):
         path.write_text(json.dumps({
             "version": 1,
             "grants": [
-                {"organization_id": "CORP-A", "role": "platform_audit_reader", "actor_ids": ["ADMIN-001"]},
-                {"organization_id": "CORP-A", "role": "domain_report_reader", "actor_ids": ["ADMIN-001"]},
+                {"organization_id": "GLOBAL", "role": "platform_audit_reader", "actor_ids": ["ADMIN-001"]},
+                {"organization_id": "GLOBAL", "role": "domain_report_reader", "actor_ids": ["ADMIN-001"]},
+                {"organization_id": "CORP-A", "role": "agent_registry_reader", "actor_ids": ["ADMIN-001"]},
+                {"organization_id": "CORP-A", "role": "agent_runtime_operator", "actor_ids": ["ADMIN-001"]},
+                {"organization_id": "GLOBAL", "role": "company_simulator_operator", "actor_ids": ["ADMIN-001"]},
+                {"organization_id": "GLOBAL", "role": "shared_memory_admin", "actor_ids": ["ADMIN-001"]},
+                {"organization_id": "GLOBAL", "role": "simulator_proposal_reviewer", "actor_ids": ["ADMIN-001"]},
+                {"organization_id": "GLOBAL", "role": "usage_report_reader", "actor_ids": ["ADMIN-001"]},
             ],
         }), encoding="utf-8")
         grants = load_domain_permission_grants(self.root)
-        self.assertIn(("CORP-A", "platform_audit_reader"), grants)
-        self.assertIn(("CORP-A", "domain_report_reader"), grants)
+        self.assertIn(("GLOBAL", "platform_audit_reader"), grants)
+        self.assertIn(("GLOBAL", "domain_report_reader"), grants)
+        self.assertIn(("CORP-A", "agent_registry_reader"), grants)
+        self.assertIn(("CORP-A", "agent_runtime_operator"), grants)
+        self.assertIn(("GLOBAL", "company_simulator_operator"), grants)
+        self.assertIn(("GLOBAL", "shared_memory_admin"), grants)
+        self.assertIn(("GLOBAL", "simulator_proposal_reviewer"), grants)
+        self.assertIn(("GLOBAL", "usage_report_reader"), grants)
 
 
 if __name__ == "__main__":

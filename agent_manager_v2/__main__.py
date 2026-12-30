@@ -4,14 +4,43 @@ import argparse
 import json
 import os
 import sys
+from getpass import getpass
 from pathlib import Path
 
+from .authorization import (
+    ActorAuthenticator,
+    AuthorizationError,
+    AuthorizationPolicy,
+    authorize_audited_read,
+    load_domain_permission_grants,
+)
 from .communication import CommunicationError, CommunicationService
-from .registry import RegistryLoader
 from .platform_audit import PlatformAuditor
-from .shared_memory_service import SharedMemoryError, SharedMemoryService
-from .authorization import ActorAuthenticator, AuthorizationError, AuthorizationPolicy, authorize_audited_read, load_domain_permission_grants
 from .providers import load_env_file
+from .registry import RegistryLoader
+from .shared_memory_service import SharedMemoryError, SharedMemoryService
+
+
+def _authenticate_cli_admin(root: Path):
+    load_env_file(root)
+    domain_secret = os.getenv("DOMAIN_AUTH_SECRET", "")
+    if len(domain_secret.encode("utf-8")) < 32:
+        raise AuthorizationError("Configure DOMAIN_AUTH_SECRET with at least 32 UTF-8 bytes.")
+    actor_id = input("Administrator ID: ").strip()
+    organization_id = input("Organization ID: ").strip()
+    authenticator = ActorAuthenticator(domain_secret)
+    actor = authenticator.authenticate(actor_id, organization_id)
+    policy = AuthorizationPolicy(load_domain_permission_grants(root), authenticator)
+    return actor, policy
+
+
+def _agent_organization(row, report):
+    hr = report.hr_records.get(row.get("hr_employee_id", ""), {})
+    current_org = row.get("current_organization_id", "").strip()
+    hr_org = hr.get("_organization_id", "").strip()
+    if current_org and hr_org and current_org != hr_org:
+        return "CONFLICT"
+    return current_org or hr_org or row.get("pending_organization_id", "").strip()
 
 
 def main() -> int:
@@ -43,20 +72,11 @@ def main() -> int:
     root = args.root.resolve()
     if args.shared_memory_list or args.shared_memory_approve or args.shared_memory_reject:
         try:
-            load_env_file(root)
-            domain_secret = os.getenv("DOMAIN_AUTH_SECRET", "")
-            if len(domain_secret.encode("utf-8")) < 32:
-                raise SharedMemoryError("Configure DOMAIN_AUTH_SECRET with at least 32 UTF-8 bytes.")
-            actor_id = input("Administrator ID: ").strip()
-            organization_id = input("Organization ID: ").strip()
-            authenticator = ActorAuthenticator(domain_secret)
-            actor = authenticator.authenticate(actor_id, organization_id)
-            policy = AuthorizationPolicy(load_domain_permission_grants(root), authenticator)
+            actor, policy = _authenticate_cli_admin(root)
             shared_memory = SharedMemoryService(root, policy, actor)
             if args.shared_memory_list:
                 print(json.dumps(shared_memory.list_proposals(), ensure_ascii=False, indent=2))
                 return 0
-            from getpass import getpass
             proposal_id = args.shared_memory_approve or args.shared_memory_reject
             decision = "APPROVE" if args.shared_memory_approve else "REJECT"
             secret = getpass("Shared Memory owner secret: ")
@@ -65,24 +85,27 @@ def main() -> int:
             )
             print(json.dumps(result, ensure_ascii=False, indent=2))
             return 0
-        except (SharedMemoryError, ValueError, OSError) as exc:
+        except (SharedMemoryError, AuthorizationError, ValueError, OSError) as exc:
             print(f"Shared Memory error: {exc}", file=sys.stderr)
             return 2
+
     if args.usage_report:
+        try:
+            actor, policy = _authenticate_cli_admin(root)
+            authorize_audited_read(
+                root, policy, actor, "usage_report_reader",
+                "read_usage_report", "reports/usage",
+            )
+        except (AuthorizationError, ValueError, OSError) as exc:
+            print(f"Usage report access denied: {exc}", file=sys.stderr)
+            return 2
         from .usage import UsageTracker
         print(json.dumps(UsageTracker(root).summary(), ensure_ascii=False, indent=2))
         return 0
+
     if args.audit or args.platform_audit:
         try:
-            load_env_file(root)
-            domain_secret = os.getenv("DOMAIN_AUTH_SECRET", "")
-            if len(domain_secret.encode("utf-8")) < 32:
-                raise AuthorizationError("Configure DOMAIN_AUTH_SECRET with at least 32 UTF-8 bytes.")
-            actor_id = input("Administrator ID: ").strip()
-            organization_id = input("Organization ID: ").strip()
-            authenticator = ActorAuthenticator(domain_secret)
-            actor = authenticator.authenticate(actor_id, organization_id)
-            policy = AuthorizationPolicy(load_domain_permission_grants(root), authenticator)
+            actor, policy = _authenticate_cli_admin(root)
             role = "domain_report_reader" if args.audit else "platform_audit_reader"
             action = "read_registry_audit" if args.audit else "read_platform_audit"
             resource = "reports/registry_audit" if args.audit else "reports/platform_audit"
@@ -97,6 +120,20 @@ def main() -> int:
         platform_report = PlatformAuditor(root).run()
         print(json.dumps(platform_report.summary(), ensure_ascii=False, indent=2))
         return 0 if platform_report.ok else 2
+
+    registry_actor = None
+    if args.list or args.dry_run:
+        try:
+            actor, policy = _authenticate_cli_admin(root)
+            registry_actor = actor
+            authorize_audited_read(
+                root, policy, actor, "agent_registry_reader",
+                "read_agent_registry_cli", "agent_registry",
+            )
+        except (AuthorizationError, ValueError, OSError) as exc:
+            print(f"Registry access denied: {exc}", file=sys.stderr)
+            return 2
+
     report = RegistryLoader(root).load()
     if not report.ok:
         print("Registry audit failed:", file=sys.stderr)
@@ -104,15 +141,23 @@ def main() -> int:
             print(f"- {error}", file=sys.stderr)
         return 2
 
+    visible_agents = report.agents
+    if registry_actor is not None and registry_actor.organization_id != "GLOBAL":
+        visible_agents = [
+            row for row in report.agents
+            if _agent_organization(row, report) == registry_actor.organization_id
+        ]
     if args.list:
-        for agent in sorted(report.agents, key=lambda row: row["agent_id"]):
+        for agent in sorted(visible_agents, key=lambda row: row["agent_id"]):
             print(f'{agent["agent_id"]}\t{agent.get("employment_status", "")}\t{agent.get("current_organization_id", "")}')
         return 0
 
     if args.dry_run:
+        visible_ids = {row["agent_id"] for row in visible_agents}
+        eligible_count = sum(1 for agent_id in report.launchable_agents if agent_id in visible_ids)
         print("DRY-RUN: no model API calls, no agent execution, no file writes.")
-        print(f"Agents loaded: {len(report.agents)}")
-        print(f"Eligible for runtime: {len(report.launchable_agents)}")
+        print(f"Agents loaded: {len(visible_agents)}")
+        print(f"Eligible for runtime: {eligible_count}")
         print("Agent work cycles are independent of world simulation; organization and identity gates still apply.")
         return 0
 
@@ -124,32 +169,33 @@ def main() -> int:
             from .workspace import launch_agent_manager
             launch_agent_manager(root, report, service)
             return 0
-        if args.inbox:
+        if args.inbox or args.sent or args.send:
             if not args.enable_communication:
-                raise CommunicationError("Inbox access requires --enable-communication.")
-            for message in service.inbox(args.inbox):
-                print(json.dumps(message, ensure_ascii=False, indent=2))
-            return 0
-        if args.sent:
-            if not args.enable_communication:
-                raise CommunicationError("Sent-message access requires --enable-communication.")
-            for message in service.sent(args.sent):
-                print(json.dumps(message, ensure_ascii=False, indent=2))
-            return 0
-        if args.send:
+                raise CommunicationError("Mailbox and send operations require --enable-communication.")
+            actor, policy = _authenticate_cli_admin(root)
+            service.set_admin_authorization(policy)
+            if args.inbox:
+                for message in service.admin_inbox(args.inbox, actor):
+                    print(json.dumps(message, ensure_ascii=False, indent=2))
+                return 0
+            if args.sent:
+                for message in service.admin_sent(args.sent, actor):
+                    print(json.dumps(message, ensure_ascii=False, indent=2))
+                return 0
             if not args.sender_id:
                 parser.error("--send requires --from-agent")
-            message = service.send(
+            message = service.admin_send(
                 sender_id=args.sender_id,
                 recipient_ids=args.recipients,
                 subject=args.subject,
                 body=args.body,
                 message_type=args.message_type,
                 reply_to=args.reply_to,
+                actor=actor,
             )
             print(json.dumps(message, ensure_ascii=False, indent=2))
             return 0
-    except CommunicationError as exc:
+    except (CommunicationError, AuthorizationError, ValueError, OSError) as exc:
         print(f"Communication error: {exc}", file=sys.stderr)
         return 2
     return 2

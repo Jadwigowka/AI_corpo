@@ -10,6 +10,7 @@ from pathlib import Path
 
 from agent_manager_v2.runtime import AgentRuntimeGateway, RuntimeGateError
 from agent_manager_v2.authorization import ActorAuthenticator, AuthorizationPolicy, AuthenticatedActor
+from agent_manager_v2.desktop import visible_mailbox_agent_ids
 from agent_manager_v2.communication import (
     AgentMailbox,
     CommunicationError,
@@ -152,6 +153,68 @@ class CommunicationServiceTests(unittest.TestCase):
         self.assertIn("DENIED", [row["decision"] for row in rows])
         self.assertTrue(any(row["action"] == "admin_read_mailbox" for row in rows))
         self.assertNotIn("body", rows[-1])
+
+
+    def test_mailbox_agent_selector_is_scoped_to_admin_organization(self):
+        self.assertEqual(
+            visible_mailbox_agent_ids(self.service, self.admin_actor),
+            ["AGENT-A", "AGENT-B"],
+        )
+        global_actor = self.authenticator.authenticate("GLOBAL-ADMIN", "GLOBAL")
+        self.assertEqual(
+            visible_mailbox_agent_ids(self.service, global_actor),
+            ["AGENT-A", "AGENT-B", "AGENT-C", "CANDIDATE-D"],
+        )
+
+    def test_global_communications_admin_can_read_any_organization_mailbox(self):
+        message = self._send()
+        global_actor = self.authenticator.authenticate("GLOBAL-ADMIN", "GLOBAL")
+        global_policy = AuthorizationPolicy(
+            {("GLOBAL", "communications_admin"): frozenset({"GLOBAL-ADMIN"})},
+            self.authenticator,
+        )
+        self.service.set_admin_authorization(global_policy)
+        self.assertEqual(len(self.service.admin_inbox("AGENT-C", global_actor)), 0)
+        self.assertEqual(len(self.service.admin_inbox("AGENT-B", global_actor)), 1)
+        self.assertEqual(self.service.admin_inbox("AGENT-B", global_actor)[0]["message_id"], message["message_id"])
+        global_send = self.service.admin_send(
+            sender_id="AGENT-C",
+            recipient_ids=["AGENT-A"],
+            subject="Global administrator send",
+            body="Authorized global send.",
+            actor=global_actor,
+        )
+        self.assertEqual(global_send["sender_id"], "AGENT-C")
+
+
+    def test_admin_send_requires_org_scoped_grant_and_audits_without_content(self):
+        message = self.service.admin_send(
+            sender_id="AGENT-A",
+            recipient_ids=["AGENT-B"],
+            subject="Admin send",
+            body="This message body must not enter access audit records.",
+            actor=self.admin_actor,
+        )
+        self.assertEqual(message["sender_id"], "AGENT-A")
+        audit_path = self.root / "agent_manager_data" / "data_access_audit.jsonl"
+        rows = [json.loads(line) for line in audit_path.read_text(encoding="utf-8").splitlines()]
+        allowed_send = next(
+            row for row in rows
+            if row["action"] == "admin_send_as_agent" and row["decision"] == "ALLOWED"
+        )
+        self.assertNotIn("subject", allowed_send)
+        self.assertNotIn("body", allowed_send)
+
+        with self.assertRaisesRegex(CommunicationError, "outside their organization"):
+            self.service.admin_send(
+                sender_id="AGENT-C",
+                recipient_ids=["AGENT-A"],
+                subject="Denied",
+                body="Must not be sent.",
+                actor=self.admin_actor,
+            )
+        rows = [json.loads(line) for line in audit_path.read_text(encoding="utf-8").splitlines()]
+        self.assertEqual(rows[-1]["decision"], "DENIED")
 
     def test_admin_mailbox_reads_are_audited_and_fail_closed(self):
         message = self._send()

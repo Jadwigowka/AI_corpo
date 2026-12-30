@@ -20,7 +20,7 @@ class SharedMemoryServiceTests(unittest.TestCase):
         authenticator = ActorAuthenticator("unit-test-domain-auth-secret-32-bytes")
         actor = authenticator.authenticate("OWNER-001", "AI-CORPO-000")
         policy = AuthorizationPolicy(
-            {("AI-CORPO-000", "shared_memory_admin"): frozenset({"OWNER-001"})},
+            {("GLOBAL", "shared_memory_admin"): frozenset({"OWNER-001"})},
             authenticator,
         )
         self.service = SharedMemoryService(self.root, policy, actor)
@@ -45,6 +45,16 @@ class SharedMemoryServiceTests(unittest.TestCase):
         )), self.service.actor)
         with self.assertRaises(SharedMemoryError):
             denied.list_proposals()
+        events = [json.loads(line) for line in audit.read_text(encoding="utf-8").splitlines()]
+        self.assertEqual(events[-1]["decision"], "DENIED")
+
+        org_only_policy = AuthorizationPolicy(
+            {("AI-CORPO-000", "shared_memory_admin"): frozenset({"OWNER-001"})},
+            ActorAuthenticator("unit-test-domain-auth-secret-32-bytes"),
+        )
+        org_only = SharedMemoryService(self.root, org_only_policy, self.service.actor)
+        with self.assertRaises(SharedMemoryError):
+            org_only.list_proposals()
         events = [json.loads(line) for line in audit.read_text(encoding="utf-8").splitlines()]
         self.assertEqual(events[-1]["decision"], "DENIED")
 

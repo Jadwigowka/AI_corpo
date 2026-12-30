@@ -23,7 +23,7 @@ from .employment_validation import validate_hired_employment_consistency
 from .economy_ledger import validate_economy_ledger
 from .github_data_adapter import GitHubDataAdapter, UrllibGitHubTransport
 from .github_snapshot import GitHubSnapshotReader
-from .authorization import ActorAuthenticator, AuthorizationError, AuthorizationPolicy, authorize_audited_read, load_domain_permission_grants
+from .authorization import ActorAuthenticator, AuthorizationError, AuthorizationPolicy, authorize_audited_capability, authorize_audited_read, load_domain_permission_grants
 from .domain_write_service import DomainWriteService
 from .write_api import DomainWritePlanner
 from .platform_audit import PlatformAuditor
@@ -36,6 +36,7 @@ from .shared_memory_service import SharedMemoryError, SharedMemoryService
 class AgentManagerWorkspace:
     def __init__(self, root: tk.Tk, root_path, report: AuditReport, communication: CommunicationService):
         self.root, self.root_path, self.report, self.communication = root, root_path, report, communication
+        self.admin_sensitive_windows = []
         self.assignments = ModelAssignments(root_path)
         self.client = ChatCompletionClient(root_path, self.assignments)
         self.gateway = AgentRuntimeGateway(root_path, report, communication)
@@ -46,7 +47,7 @@ class AgentManagerWorkspace:
         self.development_github = GitHubAdapter(root_path)
         self.agents = {row["agent_id"]: row for row in report.agents}
         self.activity: dict[str, str] = {}
-        self.departments = sorted({row.get("department", "").strip() for row in report.hr_records.values() if row.get("department", "").strip()})
+        self.departments = []
         self.root.title("AI Society — Agent Manager v2")
         self.root.geometry("1450x850")
         self.root.minsize(1050, 650)
@@ -81,17 +82,13 @@ class AgentManagerWorkspace:
             command=self._open_mail,
         )
         self.mail_button.pack(side="right", padx=(8, 0))
-        linked_hr_ids = {row.get("hr_employee_id", "").strip() for row in self.report.agents if row.get("hr_employee_id", "").strip()}
-        unlinked_hr_count = len(set(self.report.hr_records) - linked_hr_ids)
-        ttk.Label(
-            outer,
-            text=(
-                f"Agenci: {len(self.report.agents)} | rekordy HR: {len(self.report.hr_records)} "
-                f"| HR bez powiązanego agenta: {unlinked_hr_count} "
-                f"| runtime-eligible: {len(self.report.launchable_agents)} "
-                f"| registry audit: {'OK' if self.report.ok else 'ERROR'}"
-            ),
-        ).pack(anchor="w", pady=(2, 8))
+        self.registry_summary = tk.StringVar(
+            value="Zaloguj się z rolą agent_registry_reader, aby wyświetlić rejestr agentów i HR."
+        )
+        self.registry_summary_label = ttk.Label(
+            outer, textvariable=self.registry_summary, wraplength=1100
+        )
+        self.registry_summary_label.pack(anchor="w", pady=(2, 8))
         tabs = ttk.Notebook(outer)
         tabs.pack(fill="both", expand=True)
         self.control_tab = ttk.Frame(tabs, padding=8)
@@ -281,7 +278,17 @@ class AgentManagerWorkspace:
         self.domain_admin_authenticator = None
         self.domain_admin_policy = AuthorizationPolicy({})
 
+    def _close_admin_sensitive_windows(self):
+        for window in list(self.admin_sensitive_windows):
+            try:
+                if window.winfo_exists():
+                    window.destroy()
+            except tk.TclError:
+                pass
+        self.admin_sensitive_windows = []
+
     def _logout_domain_admin(self):
+        self._close_admin_sensitive_windows()
         self.domain_admin_actor = None
         self.domain_admin_authenticator = None
         self.domain_admin_policy = AuthorizationPolicy({})
@@ -291,12 +298,38 @@ class AgentManagerWorkspace:
         self.domain_admin_status.set(
             "Niezalogowany — zapisy domenowe pozostają wyłączone."
         )
+        if hasattr(self, "development_tree"):
+            for item in self.development_tree.get_children():
+                self.development_tree.delete(item)
+            self.development_access_status.set(
+                "Dostęp do propozycji rozwoju wymaga roli globalnej simulator_proposal_reviewer."
+            )
+            self.development_details.configure(state="normal")
+            self.development_details.delete("1.0", tk.END)
+            self.development_details.insert(
+                "1.0", "Zaloguj się z rolą simulator_proposal_reviewer, aby przeglądać propozycje."
+            )
+            self.development_details.configure(state="disabled")
         if hasattr(self, "shared_memory_tree"):
             self._shared_memory_records = {}
             for item in self.shared_memory_tree.get_children():
                 self.shared_memory_tree.delete(item)
             self.shared_memory_status.set("Zaloguj się z rolą shared_memory_admin, aby odczytać kolejkę.")
             self._set_shared_memory_details("Dostęp do propozycji wymaga uprawnienia shared_memory_admin.")
+        if hasattr(self, "tree"):
+            for item in self.tree.get_children():
+                self.tree.delete(item)
+            self.checkbox_labels = {}
+            self._visible_hr_records = {}
+            self.checkbox_selected = set()
+            self.checkbox_mode = False
+            self.registry_summary.set(
+                "Rejestr agentów i HR ukryty po wylogowaniu. Wymagana rola agent_registry_reader."
+            )
+            self.departments = []
+            if hasattr(self, "department_box"):
+                self.department_box.configure(values=[])
+                self.department.set("")
         if hasattr(self, "platform_tree"):
             for item in self.platform_tree.get_children():
                 self.platform_tree.delete(item)
@@ -348,7 +381,11 @@ class AgentManagerWorkspace:
             policy = AuthorizationPolicy(grants, authenticator)
             roles = sorted(
                 role for (org_id, role), actor_ids in grants.items()
-                if org_id == actor.organization_id and actor.actor_id in actor_ids
+                if actor.actor_id in actor_ids
+                and (
+                    org_id == actor.organization_id
+                    or (org_id == "GLOBAL" and role in AuthorizationPolicy.GLOBAL_SCOPED_ROLES)
+                )
             )
             if not roles:
                 raise PermissionError(
@@ -366,8 +403,12 @@ class AgentManagerWorkspace:
                 f"Zalogowano: {actor.actor_id} | {actor.organization_id} | role: {', '.join(roles)} "
                 "| zapisy nadal WYŁĄCZONE"
             )
+            if hasattr(self, "tree"):
+                self._refresh()
             if hasattr(self, "shared_memory_tree"):
                 self._refresh_shared_memory()
+            if hasattr(self, "development_tree"):
+                self._refresh_development_queue()
         except (ValueError, OSError, PermissionError) as exc:
             self._logout_domain_admin()
             messagebox.showerror("Logowanie nieudane", str(exc), parent=self.root)
@@ -671,6 +712,10 @@ class AgentManagerWorkspace:
             "Gałąź zapisu: nie skonfigurowano — zatwierdzanie commitów jest zablokowane."
         )
         ttk.Label(toolbar, textvariable=self.development_branch_status).pack(side="right")
+        self.development_access_status = tk.StringVar(
+            value="Zaloguj się z globalną rolą simulator_proposal_reviewer."
+        )
+        ttk.Label(frame, textvariable=self.development_access_status).pack(anchor="w", pady=(4, 0))
 
         columns = ("agent", "title", "status", "files", "base")
         self.development_tree = ttk.Treeview(
@@ -704,6 +749,22 @@ class AgentManagerWorkspace:
     def _refresh_development_queue(self):
         for item in self.development_tree.get_children():
             self.development_tree.delete(item)
+        try:
+            authorize_audited_read(
+                self.root_path, self.domain_admin_policy, self.domain_admin_actor,
+                "simulator_proposal_reviewer", "read_simulator_proposal_queue",
+                "simulator/development_proposals",
+            )
+        except AuthorizationError as exc:
+            self.development_access_status.set(f"Brak dostępu: {exc}")
+            self.development_details.configure(state="normal")
+            self.development_details.delete("1.0", tk.END)
+            self.development_details.insert(
+                "1.0", "Kolejka propozycji jest ukryta. Wymagany globalny grant simulator_proposal_reviewer."
+            )
+            self.development_details.configure(state="disabled")
+            return
+        self.development_access_status.set("Dostęp autoryzowany i audytowany.")
         for proposal in self.development_proposals.list():
             self.development_tree.insert(
                 "",
@@ -734,6 +795,11 @@ class AgentManagerWorkspace:
             detail = "Wybierz propozycję z kolejki."
         else:
             try:
+                authorize_audited_read(
+                    self.root_path, self.domain_admin_policy, self.domain_admin_actor,
+                    "simulator_proposal_reviewer", "read_simulator_proposal",
+                    f"simulator/proposal/{proposal_id}",
+                )
                 payload = self.development_proposals.get(proposal_id)
                 lines = [
                     f"PROJEKT: {payload['project_id']}",
@@ -765,7 +831,7 @@ class AgentManagerWorkspace:
                 if payload.get("commit_sha"):
                     lines.extend(["COMMIT:", payload["commit_sha"]])
                 detail = "\n".join(lines)
-            except (DevelopmentProposalError, OSError, ValueError) as exc:
+            except (DevelopmentProposalError, AuthorizationError, OSError, ValueError) as exc:
                 detail = f"Nie można odczytać propozycji: {exc}"
 
         self.development_details.configure(state="normal")
@@ -790,6 +856,11 @@ class AgentManagerWorkspace:
             )
             return
         try:
+            authorize_audited_capability(
+                self.root_path, self.domain_admin_policy, self.domain_admin_actor,
+                "simulator_proposal_reviewer", "approve_simulator_proposal",
+                f"simulator/proposal/{proposal_id}",
+            )
             proposal = self.development_proposals.get(proposal_id)
             if proposal.get("status") != "PENDING_OWNER_REVIEW":
                 raise DevelopmentProposalError("Ta propozycja nie oczekuje już na decyzję.")
@@ -854,7 +925,7 @@ class AgentManagerWorkspace:
                 "Zmiany są na gałęzi symulatora. Nie zostały scalone z main.",
                 parent=self.root,
             )
-        except (DevelopmentProposalError, GitHubAdapterError, OSError, ValueError) as exc:
+        except (DevelopmentProposalError, AuthorizationError, GitHubAdapterError, OSError, ValueError) as exc:
             messagebox.showerror("Nie wykonano zapisu", str(exc), parent=self.root)
         finally:
             self._refresh_development_queue()
@@ -867,6 +938,11 @@ class AgentManagerWorkspace:
             )
             return
         try:
+            authorize_audited_capability(
+                self.root_path, self.domain_admin_policy, self.domain_admin_actor,
+                "simulator_proposal_reviewer", "reject_simulator_proposal",
+                f"simulator/proposal/{proposal_id}",
+            )
             proposal = self.development_proposals.get(proposal_id)
             if proposal.get("status") != "PENDING_OWNER_REVIEW":
                 raise DevelopmentProposalError("Ta propozycja nie oczekuje już na decyzję.")
@@ -1229,6 +1305,11 @@ class AgentManagerWorkspace:
             row.get("hr_employee_id", "").strip(): row
             for row in self.report.agents
             if row.get("hr_employee_id", "").strip()
+            and (
+                row.get("current_organization_id", "").strip()
+                or hr_records.get(row.get("hr_employee_id", "").strip(), {}).get("_organization_id", "").strip()
+                or row.get("pending_organization_id", "").strip()
+            ) == org_id
         }
 
         department_records = {
@@ -1370,7 +1451,8 @@ class AgentManagerWorkspace:
 
     def _insert_agent_row(self, parent_id, row):
         agent_id = row["agent_id"]
-        hr = self.report.hr_records.get(row.get("hr_employee_id", "").strip(), {})
+        hr_records = getattr(self, "_visible_hr_records", self.report.hr_records)
+        hr = hr_records.get(row.get("hr_employee_id", "").strip(), {})
         try:
             cfg = self.assignments.resolve(agent_id, hr.get("department", ""))
             model = f'{cfg["provider"]} / {cfg["model"]}'
@@ -1410,7 +1492,7 @@ class AgentManagerWorkspace:
         return tuple(signature)
 
     def _reload_registry_snapshot(self, manual=True):
-        """Reload validated local HR/Society data and regenerate the tree."""
+        """Reload validated local HR/Society data after an audited admin grant."""
         signature = self._registry_source_signature()
         if self.runner.running:
             self._registry_refresh_pending = True
@@ -1422,50 +1504,43 @@ class AgentManagerWorkspace:
                 )
             return False
 
+        try:
+            authorize_audited_read(
+                self.root_path, self.domain_admin_policy, self.domain_admin_actor,
+                "agent_registry_reader", "reload_agent_registry", "agent_registry",
+            )
+        except AuthorizationError as exc:
+            if manual:
+                messagebox.showerror("Brak dostępu", str(exc), parent=self.root)
+            return False
+
         report = RegistryLoader(Path(self.root_path)).load()
         if not report.ok:
-            details = "\n".join(report.errors[:8])
             if manual or signature != self._last_failed_registry_signature:
                 self._log(
-                    "Odrzucono odświeżenie rejestrów — poprzedni poprawny widok pozostaje bez zmian. "
-                    + details.replace("\n", " | ")
+                    "Odrzucono odświeżenie rejestrów — poprzedni poprawny widok pozostaje bez zmian."
                 )
             self._last_failed_registry_signature = signature
             if manual:
                 messagebox.showwarning(
                     "Nie można odświeżyć rejestrów",
-                    "Nowe dane nie przeszły walidacji. Widok pozostaje przy ostatnim poprawnym snapshotcie.\n\n"
-                    + details,
+                    "Nowe dane nie przeszły walidacji. Widok pozostaje przy ostatnim poprawnym snapshotcie.",
                     parent=self.root,
                 )
             return False
 
         self.report = report
         self.agents = {row["agent_id"]: row for row in report.agents}
-        self.departments = sorted({
-            row.get("department", "").strip()
-            for row in report.hr_records.values()
-            if row.get("department", "").strip()
-        })
-
         # Keep the read-only UI and runtime gates on the same validated snapshot.
         self.gateway.report = report
         self.gateway.agents = dict(self.agents)
         self.runner.report = report
         self.communication.agents = dict(self.agents)
-        self.department_box.configure(values=self.departments)
-        if self.department.get() not in self.departments:
-            self.department.set(self.departments[0] if self.departments else "")
-
         self._refresh()
         self._last_registry_signature = signature
         self._last_failed_registry_signature = None
         self._registry_refresh_pending = False
-        self._log(
-            f"Rejestry odświeżone: {len(report.agents)} agentów, "
-            f"{len(report.hr_records)} rekordów HR, "
-            f"{len(report.organizations)} organizacji."
-        )
+        self._log("Rejestry odświeżone i zwalidowane dla uprawnionej organizacji.")
         return True
 
     def _poll_registry_sources(self):
@@ -1475,8 +1550,15 @@ class AgentManagerWorkspace:
 
         signature = self._registry_source_signature()
         if signature != self._last_registry_signature or self._registry_refresh_pending:
-            if not self.runner.running:
-                self._reload_registry_snapshot(manual=False)
+            if not self.runner.running and self.domain_admin_actor is not None:
+                try:
+                    self.domain_admin_policy.authorize_read(
+                        self.domain_admin_actor, "agent_registry_reader"
+                    )
+                except PermissionError:
+                    pass
+                else:
+                    self._reload_registry_snapshot(manual=False)
 
         if self.root.winfo_exists():
             self.root.after(5000, self._poll_registry_sources)
@@ -1485,16 +1567,79 @@ class AgentManagerWorkspace:
         self.checkbox_labels = {}
         for item in self.tree.get_children():
             self.tree.delete(item)
+        try:
+            authorize_audited_read(
+                self.root_path, self.domain_admin_policy, self.domain_admin_actor,
+                "agent_registry_reader", "read_agent_registry_view", "agent_registry",
+            )
+        except AuthorizationError as exc:
+            self._visible_hr_records = {}
+            self.registry_summary.set(
+                f"Brak dostępu do rejestru. Wymagana rola agent_registry_reader. {exc}"
+            )
+            return
+        actor_org = self.domain_admin_actor.organization_id
+        if actor_org == "GLOBAL":
+            view_agents = list(self.report.agents)
+            view_hr_records = self.report.hr_records
+            view_organizations = self.report.organizations
+        else:
+            view_agents = []
+            for row in self.report.agents:
+                hr_id = row.get("hr_employee_id", "").strip()
+                hr = self.report.hr_records.get(hr_id, {})
+                current_org = row.get("current_organization_id", "").strip()
+                hr_org = hr.get("_organization_id", "").strip()
+                if current_org and hr_org and current_org != hr_org:
+                    continue
+                row_org = current_org or hr_org or row.get("pending_organization_id", "").strip()
+                if row_org == actor_org:
+                    view_agents.append(row)
+            view_hr_records = {
+                employee_id: record
+                for employee_id, record in self.report.hr_records.items()
+                if record.get("_organization_id", "").strip() == actor_org
+            }
+            view_organizations = {
+                actor_org: self.report.organizations.get(actor_org, {})
+            }
+        self._visible_hr_records = view_hr_records
+        view_agent_ids = {row["agent_id"] for row in view_agents}
+        view_launchable = [
+            agent_id for agent_id in self.report.launchable_agents
+            if agent_id in view_agent_ids
+        ]
+        linked_hr_ids = {
+            row.get("hr_employee_id", "").strip()
+            for row in view_agents
+            if row.get("hr_employee_id", "").strip()
+        }
+        unlinked_hr_count = len(set(view_hr_records) - linked_hr_ids)
+        self.registry_summary.set(
+            f"Organizacja: {actor_org} | agenci: {len(view_agents)} | rekordy HR: {len(view_hr_records)} "
+            f"| HR bez powiązanego agenta: {unlinked_hr_count} "
+            f"| runtime-eligible: {len(view_launchable)} "
+            f"| registry audit: {'OK' if self.report.ok else 'ERROR'}"
+        )
+        self.departments = sorted({
+            row.get("department", "").strip()
+            for row in view_hr_records.values()
+            if row.get("department", "").strip()
+        })
+        if hasattr(self, "department_box"):
+            self.department_box.configure(values=self.departments)
+            if self.department.get() not in self.departments:
+                self.department.set(self.departments[0] if self.departments else "")
 
         # AI Society has separate top-level units. Only corporations are nested
         # under the corporation category; unemployed residents and government
         # are independent organizational units.
         hierarchy = {}
         unemployed = []
-        for row in self.report.agents:
+        for row in view_agents:
             agent_id = row["agent_id"]
             hr_id = row.get("hr_employee_id", "").strip()
-            hr = self.report.hr_records.get(hr_id, {})
+            hr = view_hr_records.get(hr_id, {})
             current_org = row.get("current_organization_id", "").strip()
             pending_org = row.get("pending_organization_id", "").strip()
             hr_org = hr.get("_organization_id", "").strip()
@@ -1505,7 +1650,7 @@ class AgentManagerWorkspace:
                 unemployed.append(row)
                 continue
 
-            org = self.report.organizations.get(org_id, {})
+            org = view_organizations.get(org_id, {})
             org_name = org.get("name", org_id)
             org_label = f"{org_name} ({org_id})"
             team = (
@@ -1558,7 +1703,7 @@ class AgentManagerWorkspace:
             # current HR records. Teams are generated from manager_id chains.
             for department, roles in org_data["teams"].items():
                 parent_agent_id = self._department_reporting_parent(
-                    org_id, department, self.report.hr_records, self.report.agents
+                    org_id, department, view_hr_records, view_agents
                 )
                 department_node = f"{org_node}::team::{department}"
                 if parent_agent_id and self.tree.exists(parent_agent_id):
@@ -1659,7 +1804,7 @@ class AgentManagerWorkspace:
                     self.checkbox_selected.update(self._checkbox_agent_ids(corporation_node))
                     self.checkbox_mode = True
             # Preserve only IDs that still exist after a validated registry refresh.
-            self.checkbox_selected.intersection_update(self.agents)
+            self.checkbox_selected.intersection_update(view_agent_ids)
             self.checkbox_labels = {}
             pending = list(self.tree.get_children())
             while pending:
@@ -1705,10 +1850,26 @@ class AgentManagerWorkspace:
             and self.agents[agent_id].get("employment_status", "").strip() == "unemployed"
         ]
 
+    def _agent_organization(self, agent_id):
+        agent = self.agents.get(agent_id, {})
+        hr = self.report.hr_records.get(agent.get("hr_employee_id", ""), {})
+        current_org = agent.get("current_organization_id", "").strip()
+        hr_org = hr.get("_organization_id", "").strip()
+        if current_org and hr_org and current_org != hr_org:
+            return "CONFLICT"
+        return current_org or hr_org or agent.get("pending_organization_id", "").strip()
+
     def _department_ids(self):
+        actor = self.domain_admin_actor
+        if actor is None:
+            return []
         department = self.department.get()
-        return [row["agent_id"] for row in self.report.agents
-                if self.report.hr_records.get(row.get("hr_employee_id", ""), {}).get("department", "") == department]
+        actor_org = actor.organization_id
+        return [
+            row["agent_id"] for row in self.report.agents
+            if self.report.hr_records.get(row.get("hr_employee_id", ""), {}).get("department", "") == department
+            and (actor_org == "GLOBAL" or self._agent_organization(row["agent_id"]) == actor_org)
+        ]
 
     def _launch_blocker_text(self, agent_ids):
         lines = []
@@ -1721,7 +1882,24 @@ class AgentManagerWorkspace:
         return "\n".join(lines)
 
     def _start(self, ids, label):
+        try:
+            authorize_audited_capability(
+                self.root_path, self.domain_admin_policy, self.domain_admin_actor,
+                "agent_runtime_operator", "start_agent_runtime", "agent_runtime/cycles",
+            )
+        except AuthorizationError as exc:
+            messagebox.showerror("Brak uprawnień do uruchamiania agentów", str(exc), parent=self.root)
+            return
         requested = list(dict.fromkeys(ids))
+        actor_org = self.domain_admin_actor.organization_id
+        if actor_org != "GLOBAL":
+            foreign = [
+                agent_id for agent_id in requested
+                if agent_id in self.agents and self._agent_organization(agent_id) != actor_org
+            ]
+            if foreign:
+                self._log("Pominięto agentów spoza organizacji administratora: " + ", ".join(foreign))
+            requested = [agent_id for agent_id in requested if agent_id not in foreign]
         unknown = [agent_id for agent_id in requested if agent_id not in self.agents]
         if unknown:
             messagebox.showerror(
@@ -1825,10 +2003,24 @@ class AgentManagerWorkspace:
         self._start(ids, f"corporation {organization_id}")
 
     def _start_checked_mixed(self):
+        try:
+            authorize_audited_capability(
+                self.root_path, self.domain_admin_policy, self.domain_admin_actor,
+                "agent_runtime_operator", "start_agent_runtime", "agent_runtime/cycles",
+            )
+        except AuthorizationError as exc:
+            messagebox.showerror("Brak uprawnień do uruchamiania agentów", str(exc), parent=self.root)
+            return
         selected_ids = sorted(self.checkbox_selected) if self.checkbox_mode else (
             self._selected() + self._selected_candidates()
         )
         selected_ids = list(dict.fromkeys(selected_ids))
+        actor_org = self.domain_admin_actor.organization_id
+        if actor_org != "GLOBAL":
+            selected_ids = [
+                agent_id for agent_id in selected_ids
+                if self._agent_organization(agent_id) == actor_org
+            ]
         employee_ids, candidate_ids, blocked_ids = partition_selected_agents(
             selected_ids, self.agents, self.report.launchable_agents
         )
@@ -1876,8 +2068,19 @@ class AgentManagerWorkspace:
         self._log("STOP requested. An in-flight API request may finish.")
 
     def _open_company_simulator(self):
+        try:
+            authorize_audited_capability(
+                self.root_path, self.domain_admin_policy, self.domain_admin_actor,
+                "company_simulator_operator", "open_company_simulator", "simulator/company",
+            )
+        except AuthorizationError as exc:
+            messagebox.showerror("Brak uprawnień", str(exc), parent=self.root)
+            return
         from simulator.desktop import open_company_simulator
-        open_company_simulator(self.root_path, self.root)
+        simulator_view = open_company_simulator(self.root_path, self.root)
+        simulator_window = getattr(simulator_view, "window", None)
+        if simulator_window is not None:
+            self.admin_sensitive_windows.append(simulator_window)
 
     def _open_mail(self):
         actor = self.domain_admin_actor
@@ -1896,11 +2099,24 @@ class AgentManagerWorkspace:
         window = tk.Toplevel(self.root)
         try:
             CommunicationWindow(window, self.communication, actor)
+            if not hasattr(self, "admin_sensitive_windows"):
+                self.admin_sensitive_windows = []
+            self.admin_sensitive_windows.append(window)
         except Exception:
-            window.destroy()
+            destroy_window = getattr(window, "destroy", None)
+            if callable(destroy_window):
+                destroy_window()
             raise
 
     def _open_chat(self):
+        try:
+            authorize_audited_capability(
+                self.root_path, self.domain_admin_policy, self.domain_admin_actor,
+                "agent_runtime_operator", "open_manual_agent_chat", "agent_runtime/manual_chat",
+            )
+        except AuthorizationError as exc:
+            messagebox.showerror("Brak uprawnień", str(exc), parent=self.root)
+            return
         ids = self._selected()
         if len(ids) != 1:
             messagebox.showwarning("Select one agent", "Select exactly one agent.", parent=self.root)
@@ -1909,6 +2125,7 @@ class AgentManagerWorkspace:
 
     def _chat_window(self, agent_id):
         window = tk.Toplevel(self.root)
+        self.admin_sensitive_windows.append(window)
         window.title(f"Manual chat — {agent_id}")
         window.geometry("850x650")
         history = []

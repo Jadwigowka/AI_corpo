@@ -1,4 +1,5 @@
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -236,8 +237,14 @@ class WorkspaceHierarchyIntegrationTests(unittest.TestCase):
                 },
             },
             organizations={"AI-CORPO-000": {"name": "AI_corpo"}},
+            launchable_agents=[],
+            ok=True,
         )
         workspace.tree = FakeTree()
+        workspace.registry_summary = SimpleNamespace(set=lambda _value: None)
+        workspace.root_path = Path(".")
+        workspace.domain_admin_policy = None
+        workspace.domain_admin_actor = SimpleNamespace(organization_id="GLOBAL")
         workspace.activity = {}
         workspace.assignments = SimpleNamespace(
             resolve=lambda _agent_id, _department: {
@@ -246,7 +253,8 @@ class WorkspaceHierarchyIntegrationTests(unittest.TestCase):
             }
         )
 
-        workspace._refresh()
+        with patch("agent_manager_v2.workspace.authorize_audited_read"):
+            workspace._refresh()
 
         ceo_role = "org::AI-CORPO-000::team::Executive::role::Chief Executive Officer (AI role)::manager::Board"
         hr_department = "org::AI-CORPO-000::team::HR"
@@ -274,6 +282,50 @@ class WorkspaceHierarchyIntegrationTests(unittest.TestCase):
         self.assertEqual(workspace.tree.nodes["GPT-6-CAND-005"]["parent"], programmer_role_2)
         self.assertTrue(workspace.tree.nodes[technical_team_1]["open"])
 
+
+    def test_org_scoped_registry_view_does_not_render_other_organizations(self):
+        from types import SimpleNamespace
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+
+        with TemporaryDirectory() as temporary_directory:
+            workspace = AgentManagerWorkspace.__new__(AgentManagerWorkspace)
+            workspace.root_path = Path(temporary_directory)
+            workspace.domain_admin_actor = SimpleNamespace(organization_id="ORG-A")
+            workspace.domain_admin_policy = None
+            workspace.registry_summary = SimpleNamespace(value="", set=lambda value: setattr(workspace.registry_summary, "value", value))
+            workspace.report = SimpleNamespace(
+                agents=[
+                    {"agent_id": "AGENT-A", "hr_employee_id": "HR-A", "current_organization_id": "ORG-A"},
+                    {"agent_id": "AGENT-A2", "hr_employee_id": "HR-B", "current_organization_id": "ORG-A"},
+                    {"agent_id": "AGENT-B", "hr_employee_id": "HR-B", "current_organization_id": "ORG-B"},
+                ],
+                hr_records={
+                    "HR-A": {"_organization_id": "ORG-A", "department": "Engineering", "role": "Developer"},
+                    "HR-B": {"_organization_id": "ORG-B", "department": "Finance", "role": "Analyst"},
+                },
+                organizations={
+                    "ORG-A": {"name": "Organization A"},
+                    "ORG-B": {"name": "Organization B"},
+                },
+                launchable_agents=["AGENT-A", "AGENT-B"],
+                ok=True,
+            )
+            workspace.tree = FakeTree()
+            workspace.activity = {}
+            workspace.assignments = SimpleNamespace(resolve=lambda _agent_id, _department: {
+                "provider": "openrouter", "model": "test-model",
+            })
+            with patch("agent_manager_v2.workspace.authorize_audited_read"):
+                workspace._refresh()
+
+            self.assertTrue(workspace.tree.exists("AGENT-A"))
+            self.assertFalse(workspace.tree.exists("AGENT-A2"))
+            self.assertFalse(workspace.tree.exists("AGENT-B"))
+            self.assertTrue(workspace.tree.exists("org::ORG-A"))
+            self.assertFalse(workspace.tree.exists("org::ORG-B"))
+            self.assertIn("Organizacja: ORG-A", workspace.registry_summary.value)
+            self.assertNotIn("Organization B", workspace.registry_summary.value)
 
 class RegistrySourceRefreshTests(unittest.TestCase):
     def test_registry_signature_changes_when_hr_or_society_file_changes(self):
@@ -355,8 +407,14 @@ class UnemployedPlacementTests(unittest.TestCase):
                 }
             },
             organizations={"CORP-001": {"name": "Example Corp"}},
+            launchable_agents=[],
+            ok=True,
         )
         workspace.tree = FakeTree()
+        workspace.registry_summary = SimpleNamespace(set=lambda _value: None)
+        workspace.root_path = Path(".")
+        workspace.domain_admin_policy = None
+        workspace.domain_admin_actor = SimpleNamespace(organization_id="GLOBAL")
         workspace.activity = {}
         workspace.assignments = SimpleNamespace(
             resolve=lambda _agent_id, _department: {
@@ -365,7 +423,8 @@ class UnemployedPlacementTests(unittest.TestCase):
             }
         )
 
-        workspace._refresh()
+        with patch("agent_manager_v2.workspace.authorize_audited_read"):
+            workspace._refresh()
 
         unemployed_group = "unit::unemployed"
         self.assertEqual(

@@ -272,3 +272,24 @@ domain writes: `writes_enabled=False` remains mandatory and unchanged.
 - Both GUI and CLI report reads verify the HMAC-backed administrator identity and write allowed/denied metadata to `agent_manager_data/data_access_audit.jsonl` before reading report data.
 - Audit logging is fail-closed and rejects symlink targets. The GUI clears report and HR snapshot contents on administrator logout.
 - These are local application controls; the OS owner and trusted manager process remain outside the boundary.
+
+### Agent registry and runtime GUI access
+
+- The main agent/HR hierarchy and registry summary are hidden until a verified administrator has `agent_registry_reader`; manual and automatic registry refreshes are also gated and audited.
+- CLI `--list` and `--dry-run` use the same role and audit trail.
+- Starting agents, opening manual agent chat and opening the company simulator require the separate `agent_runtime_operator` grant. The STOP control remains available as a safety action.
+- The GUI clears the agent tree, department choices and selected checkboxes on logout or before changing administrator identity.
+
+### CLI administrator operations
+
+- CLI `--inbox` and `--sent` use the same verified `communications_admin` grant and organization boundary as the GUI; they no longer call participant mailbox methods with a caller-supplied agent ID.
+- CLI `--send` requires `communications_admin`; an organization administrator may send only as an agent in that organization, while a `GLOBAL` administrator may send as any registered agent. The operation is audited without recording message content.
+- CLI `--usage-report` requires `usage_report_reader` and is audited before reading local usage telemetry.
+
+### Global versus organization-scoped grants
+
+`GLOBAL` is the explicit scope for capabilities that expose world-wide data: `shared_memory_admin`, `platform_audit_reader`, `domain_report_reader`, `usage_report_reader`, and `company_simulator_operator`. The grant is keyed by `organization_id: "GLOBAL"`; it is not inherited from an ordinary organization grant. `agent_registry_reader` and `agent_runtime_operator` remain organization-scoped: the GUI and CLI show/operate only on agents and HR records assigned to the administrator's organization. A `GLOBAL` actor with the corresponding organization-scoped grant can manage all organizations. `communications_admin` remains organization-scoped unless the administrator is explicitly authenticated with organization ID `GLOBAL` and has a `GLOBAL` grant.
+
+### Simulator development proposals
+
+The development proposal queue and proposal contents require the global `simulator_proposal_reviewer` grant. Reads, approvals and rejections are audited; logout clears the queue/details. A proposal commit still requires the separate explicit owner confirmation for the exact file set and remains limited to the configured non-main branch.

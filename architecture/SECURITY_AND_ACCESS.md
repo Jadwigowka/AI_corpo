@@ -74,3 +74,22 @@ Ograniczenie: ACL jest obecnie osobnym, testowanym prymitywem polityki. Nie ozna
 - Test integracyjny łączy lokalną pocztę, administracyjny odczyt skrzynek, Shared Memory i ACL zasobów organizacji.
 - Potwierdza izolację skrzynek uczestników, odmowę administratorowi z obcej organizacji, odmowę odczytu dokumentów obcej organizacji oraz audyt odmów.
 - Weryfikuje, że audyt dostępu nie zawiera tematów, treści wiadomości ani treści propozycji.
+
+## Rejestr agentów i operacje runtime
+- Główny widok agentów/HR, podsumowanie rejestru oraz ręczne i automatyczne odświeżanie wymagają `agent_registry_reader`; każda próba odczytu jest audytowana.
+- CLI `--list` i `--dry-run` wymagają tej samej roli.
+- Uruchamianie agentów, czat ręczny i otwarcie symulatora firm wymagają oddzielnego grantu `agent_runtime_operator`. Przycisk STOP pozostaje dostępny jako funkcja bezpieczeństwa.
+- Wylogowanie i zmiana tożsamości administratora czyszczą drzewo agentów, wybór działu i zaznaczenia checkboxów.
+
+## Operacje CLI administratora
+- `--inbox` i `--sent` korzystają z uwierzytelnionego `communications_admin` i granicy organizacji; nie wywołują już metod skrzynki jako dowolnie wskazany agent.
+- `--send` wymaga `communications_admin`; administrator organizacji może wysyłać jako agenci tej organizacji, a administrator `GLOBAL` jako dowolny zarejestrowany agent. Audyt nie zapisuje treści wiadomości.
+- `--usage-report` wymaga `usage_report_reader`; próba odczytu jest audytowana przed pobraniem telemetrii kosztów.
+
+## Zakres GLOBAL i granice organizacji
+- `GLOBAL` jest jawnym zakresem dla danych światowych: `shared_memory_admin`, `platform_audit_reader`, `domain_report_reader`, `usage_report_reader` i `company_simulator_operator` wymagają grantu z `organization_id: "GLOBAL"`.
+- `agent_registry_reader` i `agent_runtime_operator` są ograniczone do organizacji administratora. GUI i CLI filtrują agentów oraz rekordy HR do tej organizacji. Administrator z tożsamością `GLOBAL` i odpowiednim grantem może zarządzać wszystkimi organizacjami.
+- `communications_admin` jest domyślnie ograniczony do organizacji; dostęp globalny wymaga jawnego logowania z `organization_id` równym `GLOBAL` i grantu `GLOBAL`.
+
+## Propozycje rozwoju symulatora
+Kolejka i treść propozycji rozwoju wymagają globalnego grantu `simulator_proposal_reviewer`. Odczyty, zatwierdzenia i odrzucenia są audytowane, a wylogowanie czyści kolejkę i szczegóły. Commit nadal wymaga osobnego, jawnego potwierdzenia właściciela dla konkretnego zestawu plików i trafia wyłącznie na skonfigurowaną gałąź inną niż main.
