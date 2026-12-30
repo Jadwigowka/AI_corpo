@@ -3,6 +3,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from agent_manager_v2.sessions import ManualChatStore, SessionError
 from agent_manager_v2.data_access import (
     DataAccessDenied,
     DataAccessPolicy,
@@ -94,6 +95,53 @@ class DataAccessPolicyTests(unittest.TestCase):
             path.write_text(json.dumps(payload), encoding="utf-8")
             with self.assertRaises(ValueError):
                 load_data_access_grants(temporary)
+
+
+class ManualChatStorageIsolationTests(unittest.TestCase):
+    def test_chat_files_and_directories_are_owner_only(self):
+        import os
+        if os.name != "posix":
+            self.skipTest("POSIX permission bits are not available.")
+        with tempfile.TemporaryDirectory() as temporary:
+            store = ManualChatStore(Path(temporary))
+            chat_id = store._safe_chat_id if hasattr(store, "_safe_chat_id") else None
+            import uuid
+            chat_id = str(uuid.uuid4())
+            store.save("AGENT-001", chat_id, [{"role": "user", "content": "private"}])
+            data_dir = Path(temporary) / "agent_manager_data"
+            agent_dir = data_dir / "AGENT-001"
+            chats_dir = agent_dir / "chats"
+            chat_file = chats_dir / f"{chat_id}.json"
+            self.assertEqual(data_dir.stat().st_mode & 0o777, 0o700)
+            self.assertEqual(agent_dir.stat().st_mode & 0o777, 0o700)
+            self.assertEqual(chats_dir.stat().st_mode & 0o777, 0o700)
+            self.assertEqual(chat_file.stat().st_mode & 0o777, 0o600)
+            self.assertEqual(store.load("AGENT-001", chat_id)[0]["content"], "private")
+
+    def test_chat_storage_rejects_agent_directory_symlink_escape(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            outside = root / "outside"
+            outside.mkdir()
+            data_dir = root / "agent_manager_data"
+            data_dir.mkdir()
+            (data_dir / "AGENT-001").symlink_to(outside, target_is_directory=True)
+            store = ManualChatStore(root)
+            with self.assertRaises(SessionError):
+                store.list("AGENT-001")
+
+    def test_chat_storage_rejects_chat_file_symlink(self):
+        import uuid
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            store = ManualChatStore(root)
+            chat_id = str(uuid.uuid4())
+            folder = store._prepare_folder("AGENT-001")
+            outside = root / "outside.json"
+            outside.write_text('{"agent_id":"AGENT-001","chat_id":"' + chat_id + '","messages":[]}', encoding="utf-8")
+            (folder / f"{chat_id}.json").symlink_to(outside)
+            with self.assertRaises(SessionError):
+                store.load("AGENT-001", chat_id)
 
 
 if __name__ == "__main__":
