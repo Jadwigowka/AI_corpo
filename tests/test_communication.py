@@ -177,6 +177,14 @@ class CommunicationServiceTests(unittest.TestCase):
         self.assertEqual(len(self.service.admin_inbox("AGENT-C", global_actor)), 0)
         self.assertEqual(len(self.service.admin_inbox("AGENT-B", global_actor)), 1)
         self.assertEqual(self.service.admin_inbox("AGENT-B", global_actor)[0]["message_id"], message["message_id"])
+        global_send = self.service.admin_send(
+            sender_id="AGENT-C",
+            recipient_ids=["AGENT-A"],
+            subject="Global administrator send",
+            body="Authorized global send.",
+            actor=global_actor,
+        )
+        self.assertEqual(global_send["sender_id"], "AGENT-C")
 
 
     def test_admin_send_requires_org_scoped_grant_and_audits_without_content(self):
