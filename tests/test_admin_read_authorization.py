@@ -23,6 +23,7 @@ class AuditedAdminReadTests(unittest.TestCase):
             {
                 ("GLOBAL", "platform_audit_reader"): frozenset({"ADMIN-001"}),
                 ("GLOBAL", "domain_report_reader"): frozenset({"ADMIN-001"}),
+                ("CORP-A", "agent_runtime_operator"): frozenset({"ADMIN-001"}),
             },
             self.authenticator,
         )
@@ -102,16 +103,18 @@ class AuditedAdminReadTests(unittest.TestCase):
                 {"organization_id": "CORP-A", "role": "agent_registry_reader", "actor_ids": ["ADMIN-001"]},
                 {"organization_id": "CORP-A", "role": "agent_runtime_operator", "actor_ids": ["ADMIN-001"]},
                 {"organization_id": "GLOBAL", "role": "company_simulator_operator", "actor_ids": ["ADMIN-001"]},
+                {"organization_id": "GLOBAL", "role": "shared_memory_admin", "actor_ids": ["ADMIN-001"]},
                 {"organization_id": "GLOBAL", "role": "usage_report_reader", "actor_ids": ["ADMIN-001"]},
             ],
         }), encoding="utf-8")
         grants = load_domain_permission_grants(self.root)
-        self.assertIn(("CORP-A", "platform_audit_reader"), grants)
-        self.assertIn(("CORP-A", "domain_report_reader"), grants)
+        self.assertIn(("GLOBAL", "platform_audit_reader"), grants)
+        self.assertIn(("GLOBAL", "domain_report_reader"), grants)
         self.assertIn(("CORP-A", "agent_registry_reader"), grants)
         self.assertIn(("CORP-A", "agent_runtime_operator"), grants)
         self.assertIn(("GLOBAL", "company_simulator_operator"), grants)
-        self.assertIn(("CORP-A", "usage_report_reader"), grants)
+        self.assertIn(("GLOBAL", "shared_memory_admin"), grants)
+        self.assertIn(("GLOBAL", "usage_report_reader"), grants)
 
 
 if __name__ == "__main__":
