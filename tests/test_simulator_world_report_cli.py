@@ -37,9 +37,12 @@ class IntegratedWorldReportCliTests(unittest.TestCase):
         report = json.loads(output.getvalue())
         self.assertEqual(code, 0)
         self.assertEqual(report["mode"], "SANDBOX")
+        self.assertEqual(report["domains"]["company_finance"]["mode"], "SANDBOX")
+        self.assertFalse(report["domains"]["company_finance"]["complete_profitability_reporting"])
+        self.assertEqual(report["summary"]["company_recorded_assets_minor"], 0)
         self.assertEqual(
             set(report["domains"]),
-            {"companies", "economy", "public_budget", "politics", "parliament", "government", "legislation", "payroll", "government_execution"},
+            {"companies", "company_finance", "economy", "public_budget", "politics", "parliament", "government", "legislation", "payroll", "government_execution"},
         )
         self.assertFalse(report["official_world_modified"])
         self.assertEqual(report["domains"]["payroll"]["salary_policy_count"], 0)
