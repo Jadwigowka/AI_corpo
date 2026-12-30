@@ -63,3 +63,9 @@ Ograniczenie: ACL jest obecnie osobnym, testowanym prymitywem polityki. Nie ozna
 - Brak możliwości zapisu audytu blokuje dostęp. Ścieżka audytu nie może być dowiązaniem symbolicznym.
 - Sam grant administratora nie publikuje zmian: decyzja nadal wymaga osobnego Shared Memory owner secret.
 - Wylogowanie usuwa dane propozycji z pamięci GUI. Lokalny właściciel systemu operacyjnego i zaufany proces Agent Managera pozostają poza granicą ochrony.
+
+## Raporty administratora — autoryzacja i audyt
+- Pełny audyt platformy wymaga grantu `platform_audit_reader`; snapshot rejestrów i podgląd HR wymagają `domain_report_reader` w `agent_manager_data/domain_permissions.json`.
+- GUI i CLI weryfikują dowód HMAC administratora oraz zapisują udane i odrzucone próby do `agent_manager_data/data_access_audit.jsonl` przed odczytem raportu.
+- Audyt jest fail-closed i odrzuca ścieżki będące symlinkami. Wylogowanie czyści widoki raportów i danych HR w GUI.
+- To kontrola na poziomie aplikacji. Właściciel systemu operacyjnego i zaufany proces Agent Managera pozostają poza granicą ochrony.
