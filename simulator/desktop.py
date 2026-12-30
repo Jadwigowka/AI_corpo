@@ -4091,12 +4091,12 @@ class CompanySimulationWindow:
             messagebox.showerror("Błąd audytu", str(exc), parent=self.window)
 
 
-def open_company_simulator(repository_root: Path, parent: tk.Misc | None = None) -> None:
+def open_company_simulator(repository_root: Path, parent: tk.Misc | None = None) -> CompanySimulationWindow:
     if parent is None:
         root = tk.Tk()
         root.withdraw()
         window = CompanySimulationWindow(repository_root, root)
         window.window.protocol("WM_DELETE_WINDOW", root.destroy)
         root.mainloop()
-        return
-    CompanySimulationWindow(repository_root, parent)
+        return window
+    return CompanySimulationWindow(repository_root, parent)
