@@ -8,7 +8,8 @@ import unittest
 from types import SimpleNamespace
 from pathlib import Path
 
-from agent_manager_v2.runtime import AgentRuntimeGateway, RuntimeGateError\nfrom agent_manager_v2.authorization import ActorAuthenticator, AuthorizationPolicy, AuthenticatedActor
+from agent_manager_v2.runtime import AgentRuntimeGateway, RuntimeGateError
+from agent_manager_v2.authorization import ActorAuthenticator, AuthorizationPolicy, AuthenticatedActor
 from agent_manager_v2.communication import (
     AgentMailbox,
     CommunicationError,
