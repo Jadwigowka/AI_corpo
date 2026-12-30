@@ -46,7 +46,7 @@ class AgentManagerWorkspace:
         self.development_github = GitHubAdapter(root_path)
         self.agents = {row["agent_id"]: row for row in report.agents}
         self.activity: dict[str, str] = {}
-        self.departments = sorted({row.get("department", "").strip() for row in report.hr_records.values() if row.get("department", "").strip()})
+        self.departments = []
         self.root.title("AI Society — Agent Manager v2")
         self.root.geometry("1450x850")
         self.root.minsize(1050, 650)
@@ -83,15 +83,13 @@ class AgentManagerWorkspace:
         self.mail_button.pack(side="right", padx=(8, 0))
         linked_hr_ids = {row.get("hr_employee_id", "").strip() for row in self.report.agents if row.get("hr_employee_id", "").strip()}
         unlinked_hr_count = len(set(self.report.hr_records) - linked_hr_ids)
-        ttk.Label(
-            outer,
-            text=(
-                f"Agenci: {len(self.report.agents)} | rekordy HR: {len(self.report.hr_records)} "
-                f"| HR bez powiązanego agenta: {unlinked_hr_count} "
-                f"| runtime-eligible: {len(self.report.launchable_agents)} "
-                f"| registry audit: {'OK' if self.report.ok else 'ERROR'}"
-            ),
-        ).pack(anchor="w", pady=(2, 8))
+        self.registry_summary = tk.StringVar(
+            value="Zaloguj się z rolą agent_registry_reader, aby wyświetlić rejestr agentów i HR."
+        )
+        self.registry_summary_label = ttk.Label(
+            outer, textvariable=self.registry_summary, wraplength=1100
+        )
+        self.registry_summary_label.pack(anchor="w", pady=(2, 8))
         tabs = ttk.Notebook(outer)
         tabs.pack(fill="both", expand=True)
         self.control_tab = ttk.Frame(tabs, padding=8)
@@ -297,6 +295,17 @@ class AgentManagerWorkspace:
                 self.shared_memory_tree.delete(item)
             self.shared_memory_status.set("Zaloguj się z rolą shared_memory_admin, aby odczytać kolejkę.")
             self._set_shared_memory_details("Dostęp do propozycji wymaga uprawnienia shared_memory_admin.")
+        if hasattr(self, "tree"):
+            for item in self.tree.get_children():
+                self.tree.delete(item)
+            self.checkbox_labels = {}
+            self.registry_summary.set(
+                "Rejestr agentów i HR ukryty po wylogowaniu. Wymagana rola agent_registry_reader."
+            )
+            self.departments = []
+            if hasattr(self, "department_box"):
+                self.department_box.configure(values=[])
+                self.department.set("")
         if hasattr(self, "platform_tree"):
             for item in self.platform_tree.get_children():
                 self.platform_tree.delete(item)
@@ -366,6 +375,8 @@ class AgentManagerWorkspace:
                 f"Zalogowano: {actor.actor_id} | {actor.organization_id} | role: {', '.join(roles)} "
                 "| zapisy nadal WYŁĄCZONE"
             )
+            if hasattr(self, "tree"):
+                self._refresh()
             if hasattr(self, "shared_memory_tree"):
                 self._refresh_shared_memory()
         except (ValueError, OSError, PermissionError) as exc:
@@ -1410,7 +1421,16 @@ class AgentManagerWorkspace:
         return tuple(signature)
 
     def _reload_registry_snapshot(self, manual=True):
-        """Reload validated local HR/Society data and regenerate the tree."""
+        """Reload validated local HR/Society data after an audited admin grant."""
+        try:
+            authorize_audited_read(
+                self.root_path, self.domain_admin_policy, self.domain_admin_actor,
+                "agent_registry_reader", "reload_agent_registry", "agent_registry",
+            )
+        except AuthorizationError as exc:
+            if manual:
+                messagebox.showerror("Brak dostępu", str(exc), parent=self.root)
+            return False
         signature = self._registry_source_signature()
         if self.runner.running:
             self._registry_refresh_pending = True
@@ -1475,8 +1495,15 @@ class AgentManagerWorkspace:
 
         signature = self._registry_source_signature()
         if signature != self._last_registry_signature or self._registry_refresh_pending:
-            if not self.runner.running:
-                self._reload_registry_snapshot(manual=False)
+            if not self.runner.running and self.domain_admin_actor is not None:
+                try:
+                    self.domain_admin_policy.authorize_read(
+                        self.domain_admin_actor, "agent_registry_reader"
+                    )
+                except PermissionError:
+                    pass
+                else:
+                    self._reload_registry_snapshot(manual=False)
 
         if self.root.winfo_exists():
             self.root.after(5000, self._poll_registry_sources)
@@ -1485,6 +1512,37 @@ class AgentManagerWorkspace:
         self.checkbox_labels = {}
         for item in self.tree.get_children():
             self.tree.delete(item)
+        try:
+            authorize_audited_read(
+                self.root_path, self.domain_admin_policy, self.domain_admin_actor,
+                "agent_registry_reader", "read_agent_registry_view", "agent_registry",
+            )
+        except AuthorizationError as exc:
+            self.registry_summary.set(
+                f"Brak dostępu do rejestru. Wymagana rola agent_registry_reader. {exc}"
+            )
+            return
+        linked_hr_ids = {
+            row.get("hr_employee_id", "").strip()
+            for row in self.report.agents
+            if row.get("hr_employee_id", "").strip()
+        }
+        unlinked_hr_count = len(set(self.report.hr_records) - linked_hr_ids)
+        self.registry_summary.set(
+            f"Agenci: {len(self.report.agents)} | rekordy HR: {len(self.report.hr_records)} "
+            f"| HR bez powiązanego agenta: {unlinked_hr_count} "
+            f"| runtime-eligible: {len(self.report.launchable_agents)} "
+            f"| registry audit: {'OK' if self.report.ok else 'ERROR'}"
+        )
+        self.departments = sorted({
+            row.get("department", "").strip()
+            for row in self.report.hr_records.values()
+            if row.get("department", "").strip()
+        })
+        if hasattr(self, "department_box"):
+            self.department_box.configure(values=self.departments)
+            if self.department.get() not in self.departments:
+                self.department.set(self.departments[0] if self.departments else "")
 
         # AI Society has separate top-level units. Only corporations are nested
         # under the corporation category; unemployed residents and government
