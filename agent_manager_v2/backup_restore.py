@@ -38,8 +38,17 @@ def verify_backup_bundle(bundle: bytes) -> dict:
         payload = json.loads(bundle.decode("utf-8"))
     except (UnicodeDecodeError, json.JSONDecodeError) as exc:
         raise BackupError("Backup is not valid UTF-8 JSON.") from exc
+    if not isinstance(payload, dict):
+        raise BackupError("Backup root must be a JSON object.")
     if payload.get("format") != "AI_CORPO_BACKUP_V1":
         raise BackupError("Unsupported backup format.")
+    commit_sha = payload.get("commit_sha")
+    if (
+        not isinstance(commit_sha, str)
+        or len(commit_sha) != 40
+        or any(char not in "0123456789abcdef" for char in commit_sha)
+    ):
+        raise BackupError("Backup manifest must contain a full lowercase Git commit SHA.")
     if not isinstance(payload.get("files"), dict):
         raise BackupError("Backup file manifest is missing.")
     _safe_relative_path("manifest.json")
@@ -47,8 +56,15 @@ def verify_backup_bundle(bundle: bytes) -> dict:
         _safe_relative_path(path)
         if not isinstance(entry, dict) or not isinstance(entry.get("content"), str):
             raise BackupError(f"Invalid backup entry for {path!r}.")
+        expected = entry.get("sha256")
+        if (
+            not isinstance(expected, str)
+            or len(expected) != 64
+            or any(char not in "0123456789abcdef" for char in expected)
+        ):
+            raise BackupError(f"Invalid checksum for {path!r}.")
         actual = hashlib.sha256(entry["content"].encode("utf-8")).hexdigest()
-        if actual != entry.get("sha256"):
+        if actual != expected:
             raise BackupError(f"Checksum mismatch for {path!r}.")
     return payload
 
