@@ -298,6 +298,18 @@ class AgentManagerWorkspace:
         self.domain_admin_status.set(
             "Niezalogowany — zapisy domenowe pozostają wyłączone."
         )
+        if hasattr(self, "development_tree"):
+            for item in self.development_tree.get_children():
+                self.development_tree.delete(item)
+            self.development_access_status.set(
+                "Dostęp do propozycji rozwoju wymaga roli globalnej simulator_proposal_reviewer."
+            )
+            self.development_details.configure(state="normal")
+            self.development_details.delete("1.0", tk.END)
+            self.development_details.insert(
+                "1.0", "Zaloguj się z rolą simulator_proposal_reviewer, aby przeglądać propozycje."
+            )
+            self.development_details.configure(state="disabled")
         if hasattr(self, "shared_memory_tree"):
             self._shared_memory_records = {}
             for item in self.shared_memory_tree.get_children():
@@ -395,6 +407,8 @@ class AgentManagerWorkspace:
                 self._refresh()
             if hasattr(self, "shared_memory_tree"):
                 self._refresh_shared_memory()
+            if hasattr(self, "development_tree"):
+                self._refresh_development_queue()
         except (ValueError, OSError, PermissionError) as exc:
             self._logout_domain_admin()
             messagebox.showerror("Logowanie nieudane", str(exc), parent=self.root)
@@ -698,6 +712,10 @@ class AgentManagerWorkspace:
             "Gałąź zapisu: nie skonfigurowano — zatwierdzanie commitów jest zablokowane."
         )
         ttk.Label(toolbar, textvariable=self.development_branch_status).pack(side="right")
+        self.development_access_status = tk.StringVar(
+            value="Zaloguj się z globalną rolą simulator_proposal_reviewer."
+        )
+        ttk.Label(frame, textvariable=self.development_access_status).pack(anchor="w", pady=(4, 0))
 
         columns = ("agent", "title", "status", "files", "base")
         self.development_tree = ttk.Treeview(
@@ -731,6 +749,22 @@ class AgentManagerWorkspace:
     def _refresh_development_queue(self):
         for item in self.development_tree.get_children():
             self.development_tree.delete(item)
+        try:
+            authorize_audited_read(
+                self.root_path, self.domain_admin_policy, self.domain_admin_actor,
+                "simulator_proposal_reviewer", "read_simulator_proposal_queue",
+                "simulator/development_proposals",
+            )
+        except AuthorizationError as exc:
+            self.development_access_status.set(f"Brak dostępu: {exc}")
+            self.development_details.configure(state="normal")
+            self.development_details.delete("1.0", tk.END)
+            self.development_details.insert(
+                "1.0", "Kolejka propozycji jest ukryta. Wymagany globalny grant simulator_proposal_reviewer."
+            )
+            self.development_details.configure(state="disabled")
+            return
+        self.development_access_status.set("Dostęp autoryzowany i audytowany.")
         for proposal in self.development_proposals.list():
             self.development_tree.insert(
                 "",
@@ -761,6 +795,11 @@ class AgentManagerWorkspace:
             detail = "Wybierz propozycję z kolejki."
         else:
             try:
+                authorize_audited_read(
+                    self.root_path, self.domain_admin_policy, self.domain_admin_actor,
+                    "simulator_proposal_reviewer", "read_simulator_proposal",
+                    f"simulator/proposal/{proposal_id}",
+                )
                 payload = self.development_proposals.get(proposal_id)
                 lines = [
                     f"PROJEKT: {payload['project_id']}",
@@ -817,6 +856,11 @@ class AgentManagerWorkspace:
             )
             return
         try:
+            authorize_audited_capability(
+                self.root_path, self.domain_admin_policy, self.domain_admin_actor,
+                "simulator_proposal_reviewer", "approve_simulator_proposal",
+                f"simulator/proposal/{proposal_id}",
+            )
             proposal = self.development_proposals.get(proposal_id)
             if proposal.get("status") != "PENDING_OWNER_REVIEW":
                 raise DevelopmentProposalError("Ta propozycja nie oczekuje już na decyzję.")
@@ -894,6 +938,11 @@ class AgentManagerWorkspace:
             )
             return
         try:
+            authorize_audited_capability(
+                self.root_path, self.domain_admin_policy, self.domain_admin_actor,
+                "simulator_proposal_reviewer", "reject_simulator_proposal",
+                f"simulator/proposal/{proposal_id}",
+            )
             proposal = self.development_proposals.get(proposal_id)
             if proposal.get("status") != "PENDING_OWNER_REVIEW":
                 raise DevelopmentProposalError("Ta propozycja nie oczekuje już na decyzję.")
