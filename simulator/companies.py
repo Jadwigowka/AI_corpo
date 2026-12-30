@@ -4332,11 +4332,23 @@ class CompanySimulator:
             total_price_minor = price["unit_price_minor"] * quantity
             if total_price_minor <= 0 or total_price_minor > 2**63 - 1:
                 raise SimulationError("Priced customer order total is outside the supported SRT range.")
+            seller_revenue_account_id = price.get("seller_revenue_account_id")
+            if not seller_revenue_account_id:
+                seller_revenue_account_id = economy.ensure_financial_account(
+                    "ORGANIZATION", organization_id, "REVENUE",
+                )["account_id"]
+            buyer_expense_account_id = economy.ensure_financial_account(
+                buyer_account["owner_type"],
+                buyer_account["owner_id"],
+                "EXPENSE",
+            )["account_id"]
             order.update({
                 "buyer_account_id": buyer_account_id,
                 "buyer_owner_type": buyer_account["owner_type"],
                 "buyer_owner_id": buyer_account["owner_id"],
                 "seller_account_id": price["seller_account_id"],
+                "buyer_expense_account_id": buyer_expense_account_id,
+                "seller_revenue_account_id": seller_revenue_account_id,
                 "unit_price_minor": price["unit_price_minor"],
                 "total_price_minor": total_price_minor,
                 "currency": "SRT",
