@@ -7,7 +7,7 @@ The legacy root-level `agent_manager.py` remains disabled. Use the v2 package an
 ## Implemented
 
 - Read-only registry loader and audit for Society, organization and HR records, personal-memory folders, world configuration and the declared module registry. A validated read-only domain directory exposes typed AgentIdentity, Organization, EmploymentRecord and Position records, plus lookups for agents, HR, organizations, positions and manager chains. It checks organization profiles, HR-to-Society identity links, status and organization consistency, manager references/cycles, and position occupancy. Provisional position occupants are warnings rather than confirmed employment. The audit fails closed on malformed world settings, missing module directories, unsafe module paths, duplicate module IDs, disabled owner-approval requirements or enabled currency issuance without an implemented approval workflow.
-- Local sandbox messaging: DIRECT, INTERNAL, OFFICIAL, PUBLIC and DEV; inbox/sent, search, type filtering, multi-recipient messages, reply threading, per-recipient DELIVERED/READ receipts, REPLIED status events, restricted local file permissions and runtime-bound agent mailbox access. This is not end-to-end encrypted. The administrator GUI requires a verified local administrator identity, a `communications_admin` grant and an organization match; administrative mailbox reads are audited. The trusted local OS owner and manager process remain outside this application-level boundary.
+- Local sandbox messaging: DIRECT, INTERNAL, OFFICIAL, PUBLIC and DEV; inbox/sent, search, type filtering, multi-recipient messages, participant-scoped thread lists and conversation reads, contextual replies, per-recipient DELIVERED/READ receipts, REPLIED status events, restricted local file permissions and runtime-bound agent mailbox access. Agent work cycles can request one structured message or reply; the manager validates it and sends through the agent's identity-bound mailbox. New agent-to-agent messages are limited to verified colleagues in the same organization and DIRECT/INTERNAL types. The administrator GUI and CLI thread views require a verified local administrator identity, a `communications_admin` grant and an organization match; administrative mailbox reads are audited. This is not end-to-end encrypted. The trusted local OS owner and manager process remain outside this application-level boundary.
 - Identity-bound AgentMailbox and read-only AgentRuntimeGateway.
 - Provider router for OpenRouter, Alibaba Qwen, Groq, Google Gemini and DeepSeek using OpenAI-compatible chat-completions endpoints.
 - Prompt/context cost optimization: stable system-prefix ordering for DeepSeek automatic caching, SHA-256-indexed shared-document passages, local BM25 retrieval for each task/chat, exact duplicate-passage suppression, compressed old history, bounded inbox/board/repository context, and GitHub context reuse during a process. Only selected shared-document text reaches the model; personal memories never enter the shared index.
@@ -192,7 +192,7 @@ All of the above are local runtime data and must remain ignored by Git. Personal
 - Candidate add/remove and HR changes.
 - Organization activation or world-state changes.
 - Finance, banking, SRT issuance, government or political operations.
-- Read receipts, delivery guarantees, encrypted mail storage or OS-level per-agent mailbox ACLs.
+- Encrypted mail storage or OS-level per-agent mailbox ACLs. Delivery and read receipts are local application events, not proof of human attention or guaranteed external delivery.
 - Multi-agent parallel execution. Cycles are sequential.
 - Forceful cancellation of an in-flight HTTP request.
 - Automatic installation or validation of local Python dependencies.
@@ -282,7 +282,7 @@ domain writes: `writes_enabled=False` remains mandatory and unchanged.
 
 ### CLI administrator operations
 
-- CLI `--inbox` and `--sent` use the same verified `communications_admin` grant and organization boundary as the GUI; they no longer call participant mailbox methods with a caller-supplied agent ID.
+- CLI `--inbox`, `--sent`, `--threads AGENT_ID` and `--thread THREAD_ID --mailbox-agent AGENT_ID` use the same verified `communications_admin` grant and organization boundary as the GUI; they no longer call participant mailbox methods with a caller-supplied agent ID.
 - CLI `--send` requires `communications_admin`; an organization administrator may send only as an agent in that organization, while a `GLOBAL` administrator may send as any registered agent. The operation is audited without recording message content.
 - CLI `--usage-report` requires `usage_report_reader` and is audited before reading local usage telemetry.
 
