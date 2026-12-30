@@ -10,6 +10,7 @@ from agent_manager_v2.data_access import (
     DataAccessPolicy,
     DataResource,
     load_data_access_grants,
+    AuditedDataAccess,
 )
 
 
@@ -69,6 +70,41 @@ class DataAccessPolicyTests(unittest.TestCase):
     def test_secret_data_is_never_available_through_local_acl(self):
         with self.assertRaises(DataAccessDenied):
             self.authorize("A-1", None, "read", DataResource("secret", "SECRET"))
+
+    def test_audited_access_records_allowed_and_denied_without_content(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            access = AuditedDataAccess(temporary, self.policy)
+            resource = DataResource("memory:A-1", "PRIVATE", owner_id="A-1")
+            access.authorize(
+                actor_id="A-1", actor_organization_id="CORP-A",
+                action="read", resource=resource,
+            )
+            with self.assertRaises(DataAccessDenied):
+                access.authorize(
+                    actor_id="A-2", actor_organization_id="CORP-A",
+                    action="read", resource=resource,
+                )
+            audit = Path(temporary) / "agent_manager_data" / "data_access_audit.jsonl"
+            rows = [json.loads(line) for line in audit.read_text(encoding="utf-8").splitlines()]
+            self.assertEqual([row["decision"] for row in rows], ["ALLOWED", "DENIED"])
+            self.assertNotIn("content", rows[0])
+            self.assertEqual(audit.stat().st_mode & 0o777, 0o600)
+
+    def test_audit_symlink_fails_closed(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            data_dir = root / "agent_manager_data"
+            data_dir.mkdir()
+            outside = root / "outside.jsonl"
+            outside.write_text("", encoding="utf-8")
+            (data_dir / "data_access_audit.jsonl").symlink_to(outside)
+            access = AuditedDataAccess(root, self.policy)
+            with self.assertRaises(DataAccessDenied):
+                access.authorize(
+                    actor_id="A-1", actor_organization_id="CORP-A",
+                    action="read",
+                    resource=DataResource("memory:A-1", "PRIVATE", owner_id="A-1"),
+                )
 
     def test_missing_acl_file_means_no_grants(self):
         with tempfile.TemporaryDirectory() as temporary:

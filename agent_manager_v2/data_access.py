@@ -1,6 +1,10 @@
 from __future__ import annotations
 
+import fcntl
 import json
+import os
+import uuid
+from datetime import datetime, timezone
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Mapping
@@ -151,3 +155,83 @@ def load_data_access_grants(root_path: str | Path) -> dict[tuple[str, str, str],
             raise ValueError(f"Duplicate ACL grant for {organization_id}/{role}/{action}.")
         grants[key] = frozenset(actor_ids)
     return grants
+
+
+
+class AuditedDataAccess:
+    """Enforces the ACL and records metadata for allowed and denied attempts.
+
+    The audit contains identifiers and decisions only, never resource contents.
+    Audit failures are fail-closed: a read is not allowed if it cannot be logged.
+    """
+
+    def __init__(self, root_path: str | Path, policy: DataAccessPolicy) -> None:
+        self.root = Path(root_path).resolve()
+        self.policy = policy
+        self.data_dir = self.root / "agent_manager_data"
+        self.audit_file = self.data_dir / "data_access_audit.jsonl"
+
+    def _record(
+        self,
+        *,
+        actor_id: str,
+        action: str,
+        resource: DataResource,
+        decision: str,
+    ) -> None:
+        self.data_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
+        if self.data_dir.is_symlink() or self.audit_file.is_symlink():
+            raise OSError("Data-access audit paths must not be symlinks.")
+        os.chmod(self.data_dir, 0o700)
+        flags = os.O_WRONLY | os.O_APPEND | os.O_CREAT
+        if hasattr(os, "O_NOFOLLOW"):
+            flags |= os.O_NOFOLLOW
+        descriptor = os.open(self.audit_file, flags, 0o600)
+        with os.fdopen(descriptor, "a", encoding="utf-8") as stream:
+            os.fchmod(stream.fileno(), 0o600)
+            fcntl.flock(stream.fileno(), fcntl.LOCK_EX)
+            event = {
+                "event_id": uuid.uuid4().hex,
+                "timestamp": datetime.now(timezone.utc).isoformat(),
+                "actor_id": actor_id,
+                "action": action,
+                "resource_id": resource.resource_id,
+                "classification": resource.classification,
+                "decision": decision,
+            }
+            stream.write(json.dumps(event, ensure_ascii=False, separators=(",", ":")) + "\n")
+            stream.flush()
+            os.fsync(stream.fileno())
+            fcntl.flock(stream.fileno(), fcntl.LOCK_UN)
+
+    def authorize(
+        self,
+        *,
+        actor_id: str,
+        actor_organization_id: str | None,
+        action: str,
+        resource: DataResource,
+    ) -> None:
+        try:
+            self.policy.authorize(
+                actor_id=actor_id,
+                actor_organization_id=actor_organization_id,
+                action=action,
+                resource=resource,
+            )
+        except DataAccessDenied:
+            try:
+                self._record(
+                    actor_id=actor_id, action=action,
+                    resource=resource, decision="DENIED",
+                )
+            except OSError as exc:
+                raise DataAccessDenied(f"Access denied; audit logging failed: {exc}") from exc
+            raise
+        try:
+            self._record(
+                actor_id=actor_id, action=action,
+                resource=resource, decision="ALLOWED",
+            )
+        except OSError as exc:
+            raise DataAccessDenied(f"Access blocked because audit logging failed: {exc}") from exc
