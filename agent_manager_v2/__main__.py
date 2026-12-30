@@ -11,7 +11,6 @@ from .authorization import (
     ActorAuthenticator,
     AuthorizationError,
     AuthorizationPolicy,
-    authorize_audited_capability,
     authorize_audited_read,
     load_domain_permission_grants,
 )
