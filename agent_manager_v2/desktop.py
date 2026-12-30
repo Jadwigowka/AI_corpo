@@ -207,13 +207,14 @@ class CommunicationWindow:
         raw_recipients = self.to_var.get().strip()
         recipients = [part.strip() for part in raw_recipients.split(",") if part.strip()]
         try:
-            self.service.send(
+            self.service.admin_send(
                 sender_id=sender,
                 recipient_ids=None if kind == "PUBLIC" or (kind == "INTERNAL" and not recipients) else recipients,
                 subject=subject,
                 body=body,
                 message_type=kind,
                 reply_to=self.reply_to,
+                actor=self.admin_actor,
             )
         except CommunicationError as exc:
             messagebox.showerror("Nie wysłano", str(exc), parent=self.root)
