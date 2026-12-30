@@ -613,6 +613,20 @@ class EconomySimulator:
                 }
                 if price.get("currency") != "SRT" or price.get("set_by") != "OWNER":
                     raise EconomyError("Product prices require SRT currency and owner approval.")
+                revenue_account_id = product_prices[product_id]["seller_revenue_account_id"]
+                if revenue_account_id:
+                    revenue_account = next(
+                        (item for item in accounts if item["account_id"] == revenue_account_id),
+                        None,
+                    )
+                    if revenue_account is None or (
+                        revenue_account["owner_type"] != "ORGANIZATION"
+                        or revenue_account["owner_id"] != product_prices[product_id]["organization_id"]
+                        or revenue_account["account_type"] != "REVENUE"
+                        or revenue_account["currency"] != "SRT"
+                        or revenue_account["status"] != "ACTIVE"
+                    ):
+                        raise EconomyError("Product price revenue account must be an active SRT revenue account owned by the seller organization.")
             elif event_type == "economy.sales_tax_policy_set":
                 self._verify_owner_payload_signature(event_type, payload)
                 policy = payload.get("policy")
