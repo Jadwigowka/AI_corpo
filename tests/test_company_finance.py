@@ -116,7 +116,11 @@ class CompanyFinanceSimulatorTests(unittest.TestCase):
         self.assertEqual(company["asset_activity"]["gross_inflows_minor"], 10000)
         self.assertEqual(company["asset_activity"]["gross_outflows_minor"], 0)
         self.assertIn(
-            "Asset transfers such as customer settlements and payroll are not automatically reclassified as revenue or expenses.",
+            "Priced customer and intercompany settlements recognize seller revenue and buyer purchase expense in the same signed journal transaction.",
+            company["reporting_limitations"],
+        )
+        self.assertIn(
+            "Payroll cash transfers are not yet reclassified into employer expense and employee income accounts.",
             company["reporting_limitations"],
         )
 
