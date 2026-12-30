@@ -172,6 +172,42 @@ class CommunicationService:
         status_index = self._status_index()
         return [self._with_status(item, status_index) for item in messages]
 
+
+    def admin_send(
+        self,
+        sender_id: str,
+        recipient_ids: list[str] | None,
+        subject: str,
+        body: str,
+        message_type: str = "DIRECT",
+        reply_to: str | None = None,
+        actor=None,
+    ) -> dict[str, Any]:
+        """Send as an agent only for a verified administrator in that agent's organization."""
+        resource = {"message_id": f"send/{sender_id}", "classification": "ORGANIZATION"}
+        try:
+            self._authorize_admin_read(sender_id, actor)
+        except CommunicationError:
+            claimed_id = getattr(actor, "actor_id", "UNKNOWN")
+            claimed_org = getattr(actor, "organization_id", "")
+            self._record_access_audit(
+                str(claimed_id), resource, "DENIED",
+                action="admin_send_as_agent", organization_id=str(claimed_org),
+            )
+            raise
+        self._record_access_audit(
+            actor.actor_id, resource, "ALLOWED",
+            action="admin_send_as_agent", organization_id=actor.organization_id,
+        )
+        return self.send(
+            sender_id=sender_id,
+            recipient_ids=recipient_ids,
+            subject=subject,
+            body=body,
+            message_type=message_type,
+            reply_to=reply_to,
+        )
+
     def _read_jsonl(self, path: Path) -> list[dict[str, Any]]:
         if not path.exists():
             return []
