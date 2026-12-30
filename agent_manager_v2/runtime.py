@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Any
 
 from .communication import AgentMailbox, CommunicationError, CommunicationService
+from .data_access import AuditedDataAccess, DataAccessPolicy, DataResource, load_data_access_grants
 from .registry import AuditReport
 from .shared_memory_service import SharedMemoryService
 
