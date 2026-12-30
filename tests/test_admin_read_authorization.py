@@ -101,6 +101,7 @@ class AuditedAdminReadTests(unittest.TestCase):
                 {"organization_id": "GLOBAL", "role": "domain_report_reader", "actor_ids": ["ADMIN-001"]},
                 {"organization_id": "CORP-A", "role": "agent_registry_reader", "actor_ids": ["ADMIN-001"]},
                 {"organization_id": "CORP-A", "role": "agent_runtime_operator", "actor_ids": ["ADMIN-001"]},
+                {"organization_id": "GLOBAL", "role": "company_simulator_operator", "actor_ids": ["ADMIN-001"]},
                 {"organization_id": "GLOBAL", "role": "usage_report_reader", "actor_ids": ["ADMIN-001"]},
             ],
         }), encoding="utf-8")
@@ -109,6 +110,7 @@ class AuditedAdminReadTests(unittest.TestCase):
         self.assertIn(("CORP-A", "domain_report_reader"), grants)
         self.assertIn(("CORP-A", "agent_registry_reader"), grants)
         self.assertIn(("CORP-A", "agent_runtime_operator"), grants)
+        self.assertIn(("GLOBAL", "company_simulator_operator"), grants)
         self.assertIn(("CORP-A", "usage_report_reader"), grants)
 
 
