@@ -57,6 +57,10 @@ class ActorAuthenticator:
 class AuthorizationPolicy:
     """Fail-closed role grants; actor identity must carry a valid local HMAC proof."""
 
+    GLOBAL_READ_ROLES = frozenset({
+        "shared_memory_admin", "platform_audit_reader", "domain_report_reader", "usage_report_reader",
+    })
+
     REQUIRED_ROLE = {
         DomainCommandType.CREATE_APPLICATION: "recruitment_write",
         DomainCommandType.UPDATE_APPLICATION_STATUS: "recruitment_decide",
@@ -88,7 +92,8 @@ class AuthorizationPolicy:
             raise AuthorizationError("Actor identity has no valid proof from the trusted manager authenticator.")
         if not isinstance(role, str) or not role.strip():
             raise AuthorizationError("A read permission role is required.")
-        allowed = self._grants.get((actor.organization_id, role), frozenset())
+        scope = "GLOBAL" if role in self.GLOBAL_READ_ROLES else actor.organization_id
+        allowed = self._grants.get((scope, role), frozenset())
         if actor.actor_id not in allowed:
             raise AuthorizationError(f"Actor lacks the required {role!r} permission.")
 
