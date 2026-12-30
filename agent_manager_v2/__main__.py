@@ -37,11 +37,11 @@ def _authenticate_cli_admin(root: Path):
 
 def _agent_organization(row, report):
     hr = report.hr_records.get(row.get("hr_employee_id", ""), {})
-    return (
-        row.get("current_organization_id", "").strip()
-        or hr.get("_organization_id", "").strip()
-        or row.get("pending_organization_id", "").strip()
-    )
+    current_org = row.get("current_organization_id", "").strip()
+    hr_org = hr.get("_organization_id", "").strip()
+    if current_org and hr_org and current_org != hr_org:
+        return "CONFLICT"
+    return current_org or hr_org or row.get("pending_organization_id", "").strip()
 
 
 def main() -> int:
