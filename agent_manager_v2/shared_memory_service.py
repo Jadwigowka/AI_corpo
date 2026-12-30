@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import fcntl
+import hmac
 import json
+import os
 import re
 import uuid
 from datetime import datetime, timezone
@@ -14,7 +16,7 @@ class SharedMemoryError(ValueError):
 
 
 class SharedMemoryService:
-    """Read public world memory and persist unapproved agent proposals locally."""
+    """Read public world memory and manage locally stored owner-reviewed proposals."""
 
     PUBLIC_FILES = ("WORLD_MEMORY.md", "EVENT_LOG.md")
     CATEGORIES = {
@@ -32,9 +34,25 @@ class SharedMemoryService:
     def __init__(self, root: Path):
         self.root = Path(root).resolve()
         self.memory_dir = (self.root / "shared_memory").resolve()
-        self.proposals_file = (self.root / "agent_manager_data" / "shared_memory_proposals.jsonl").resolve()
-        if self.root not in self.memory_dir.parents or self.root not in self.proposals_file.parents:
+        self.data_dir = (self.root / "agent_manager_data").resolve()
+        self.proposals_file = self.data_dir / "shared_memory_proposals.jsonl"
+        self.lock_file = self.data_dir / "shared_memory.lock"
+        self.audit_file = self.data_dir / "shared_memory_review_audit.jsonl"
+        if any(self.root not in path.parents for path in (
+            self.memory_dir, self.data_dir, self.proposals_file,
+            self.lock_file, self.audit_file,
+        )):
             raise SharedMemoryError("Shared-memory path escapes repository root.")
+
+    def _locked(self):
+        self.data_dir.mkdir(parents=True, exist_ok=True)
+        stream = self.lock_file.open("a+", encoding="utf-8")
+        fcntl.flock(stream.fileno(), fcntl.LOCK_EX)
+        return stream
+
+    @staticmethod
+    def _now() -> str:
+        return datetime.now(timezone.utc).isoformat()
 
     def read_public_memory(self) -> dict[str, str]:
         result: dict[str, str] = {}
@@ -92,19 +110,190 @@ class SharedMemoryService:
             "title": title,
             "content": content,
             "event_time": event_time,
-            "recorded_at": datetime.now(timezone.utc).isoformat(),
+            "recorded_at": self._now(),
             "source": source,
             "proposed_by": agent_id,
             "credibility": credibility,
             "visibility": "WORLD_PUBLIC",
             "approval_status": "PROPOSED",
         }
-        self.proposals_file.parent.mkdir(parents=True, exist_ok=True)
-        with self.proposals_file.open("a", encoding="utf-8") as stream:
-            fcntl.flock(stream.fileno(), fcntl.LOCK_EX)
-            stream.write(json.dumps(proposal, ensure_ascii=False, sort_keys=True) + "\n")
+        with self._locked() as stream:
+            try:
+                with self.proposals_file.open("a", encoding="utf-8") as proposals:
+                    fcntl.flock(proposals.fileno(), fcntl.LOCK_EX)
+                    proposals.write(json.dumps(proposal, ensure_ascii=False, sort_keys=True) + "\n")
+                    proposals.flush()
+                    os.fsync(proposals.fileno())
+            finally:
+                fcntl.flock(stream.fileno(), fcntl.LOCK_UN)
+        return proposal
+
+    def list_proposals(self, status: str | None = None) -> list[dict[str, Any]]:
+        normalized_status = str(status).strip().upper() if status else None
+        if normalized_status and normalized_status not in {"PROPOSED", "APPROVED", "REJECTED"}:
+            raise SharedMemoryError("Unsupported proposal status.")
+        with self._locked() as lock:
+            try:
+                if not self.proposals_file.exists():
+                    return []
+                records = []
+                seen: set[str] = set()
+                for line_number, line in enumerate(
+                    self.proposals_file.read_text(encoding="utf-8").splitlines(), start=1
+                ):
+                    if not line.strip():
+                        continue
+                    try:
+                        item = json.loads(line)
+                    except json.JSONDecodeError as exc:
+                        raise SharedMemoryError(
+                            f"Malformed proposal record at line {line_number}."
+                        ) from exc
+                    proposal_id = item.get("proposal_id") if isinstance(item, dict) else None
+                    if not isinstance(proposal_id, str) or proposal_id in seen:
+                        raise SharedMemoryError(
+                            f"Missing or duplicate proposal ID at line {line_number}."
+                        )
+                    seen.add(proposal_id)
+                    if item.get("approval_status") not in {"PROPOSED", "APPROVED", "REJECTED"}:
+                        raise SharedMemoryError(
+                            f"Invalid proposal status at line {line_number}."
+                        )
+                    if normalized_status is None or item["approval_status"] == normalized_status:
+                        records.append(item)
+                return records
+            finally:
+                fcntl.flock(lock.fileno(), fcntl.LOCK_UN)
+
+    def review_proposal(
+        self,
+        proposal_id: str,
+        decision: str,
+        *,
+        owner_secret: str,
+        reason: str = "",
+    ) -> dict[str, Any]:
+        proposal_id = str(proposal_id).strip()
+        decision = str(decision).strip().upper()
+        reason = str(reason).strip()
+        if not self._ID_RE.fullmatch(proposal_id):
+            raise SharedMemoryError("Invalid proposal ID.")
+        if decision not in {"APPROVE", "REJECT"}:
+            raise SharedMemoryError("Decision must be APPROVE or REJECT.")
+        if not isinstance(reason, str) or len(reason) > 1000:
+            raise SharedMemoryError("Review reason must not exceed 1000 characters.")
+        expected_secret = os.environ.get("AI_CORPO_SHARED_MEMORY_OWNER_SECRET", "")
+        if len(expected_secret.encode("utf-8")) < 32 or not isinstance(owner_secret, str):
+            raise SharedMemoryError(
+                "Owner review is disabled: configure AI_CORPO_SHARED_MEMORY_OWNER_SECRET "
+                "with at least 32 UTF-8 bytes."
+            )
+        if not hmac.compare_digest(expected_secret, owner_secret):
+            raise SharedMemoryError("Owner authentication failed.")
+
+        with self._locked() as lock:
+            try:
+                proposals = self.list_proposals()
+                proposal = next(
+                    (item for item in proposals if item["proposal_id"] == proposal_id),
+                    None,
+                )
+                if proposal is None:
+                    raise SharedMemoryError(f"Unknown proposal: {proposal_id}")
+                target_status = "APPROVED" if decision == "APPROVE" else "REJECTED"
+                if proposal["approval_status"] == target_status:
+                    return {**proposal, "idempotent_replay": True}
+                if proposal["approval_status"] != "PROPOSED":
+                    raise SharedMemoryError("A reviewed proposal cannot be reviewed again.")
+
+                audit_event = {
+                    "event_id": f"{proposal_id}:{target_status}",
+                    "proposal_id": proposal_id,
+                    "decision": target_status,
+                    "reviewer_id": "OWNER",
+                    "reason": reason,
+                    "recorded_at": self._now(),
+                }
+                self._append_audit_once(audit_event)
+                if decision == "APPROVE":
+                    self._publish_proposal(proposal)
+
+                updated = [
+                    {**item, "approval_status": target_status,
+                     "reviewed_at": audit_event["recorded_at"],
+                     "reviewed_by": "OWNER", "review_reason": reason}
+                    if item["proposal_id"] == proposal_id else item
+                    for item in proposals
+                ]
+                self._replace_proposals(updated)
+                return next(item for item in updated if item["proposal_id"] == proposal_id)
+            finally:
+                fcntl.flock(lock.fileno(), fcntl.LOCK_UN)
+
+    def _append_audit_once(self, event: dict[str, Any]) -> None:
+        self.data_dir.mkdir(parents=True, exist_ok=True)
+        existing_ids = set()
+        if self.audit_file.exists():
+            for line_number, line in enumerate(
+                self.audit_file.read_text(encoding="utf-8").splitlines(), start=1
+            ):
+                try:
+                    record = json.loads(line)
+                except json.JSONDecodeError as exc:
+                    raise SharedMemoryError(
+                        f"Malformed review audit record at line {line_number}."
+                    ) from exc
+                if isinstance(record, dict) and isinstance(record.get("event_id"), str):
+                    existing_ids.add(record["event_id"])
+        if event["event_id"] in existing_ids:
+            return
+        with self.audit_file.open("a", encoding="utf-8") as stream:
+            stream.write(json.dumps(event, ensure_ascii=False, sort_keys=True) + "\n")
             stream.flush()
-            import os
+            os.fsync(stream.fileno())
+
+    def _publish_proposal(self, proposal: dict[str, Any]) -> None:
+        filename = "EVENT_LOG.md" if proposal["category"] == "EVENT" else "WORLD_MEMORY.md"
+        path = (self.memory_dir / filename).resolve()
+        if self.memory_dir not in path.parents or not path.is_file():
+            raise SharedMemoryError(f"Missing or unsafe shared-memory file: {filename}")
+        marker = f"<!-- SHARED-MEMORY-PROPOSAL:{proposal['proposal_id']} -->"
+        current = path.read_text(encoding="utf-8")
+        if marker in current:
+            return
+        lines = [
+            "",
+            marker,
+            f"## {proposal['title']}",
+            f"- Proposal: {proposal['proposal_id']}",
+            f"- Category: {proposal['category']}",
+            f"- Credibility: {proposal['credibility']}",
+            f"- Event time: {proposal.get('event_time') or 'not specified'}",
+            f"- Source: {proposal['source']}",
+            f"- Proposed by: {proposal['proposed_by']}",
+            "",
+            proposal["content"],
+            "",
+        ]
+        with path.open("a", encoding="utf-8") as stream:
+            fcntl.flock(stream.fileno(), fcntl.LOCK_EX)
+            stream.write("\n".join(lines))
+            stream.flush()
             os.fsync(stream.fileno())
             fcntl.flock(stream.fileno(), fcntl.LOCK_UN)
-        return proposal
+
+    def _replace_proposals(self, proposals: list[dict[str, Any]]) -> None:
+        temporary = self.proposals_file.with_name(
+            self.proposals_file.name + f".{uuid.uuid4().hex}.tmp"
+        )
+        try:
+            with temporary.open("x", encoding="utf-8") as stream:
+                os.chmod(temporary, 0o600)
+                for proposal in proposals:
+                    stream.write(json.dumps(proposal, ensure_ascii=False, sort_keys=True) + "\n")
+                stream.flush()
+                os.fsync(stream.fileno())
+            os.replace(temporary, self.proposals_file)
+        finally:
+            if temporary.exists():
+                temporary.unlink()
