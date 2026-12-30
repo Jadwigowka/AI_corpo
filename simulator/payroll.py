@@ -857,6 +857,7 @@ class PayrollSimulator:
                     (item["account_id"], item["side"], item["amount_minor"])
                     for item in entries
                     if item["transaction_id"] == prior_net["transaction_id"]
+                    and account_index.get(item["account_id"], {}).get("account_type") == "ASSET"
                 )
                 if (
                     prior_net.get("actor_id") != "OWNER"
@@ -882,6 +883,7 @@ class PayrollSimulator:
                         (item["account_id"], item["side"], item["amount_minor"])
                         for item in entries
                         if item["transaction_id"] == prior_tax["transaction_id"]
+                        and account_index.get(item["account_id"], {}).get("account_type") == "ASSET"
                     )
                     expected_description = (
                         f"Payroll withholding for {employee_id}, period {period}, "
