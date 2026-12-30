@@ -33,6 +33,7 @@ class CommunicationService:
         self.root = Path(root).resolve()
         self.agents = {row["agent_id"]: row for row in agents if row.get("agent_id")}
         self.enabled = enabled
+        self._admin_policy = None
         self.mailbox_dir = self.root / "agent_manager_data" / "communication"
         self.mailbox_file = self.mailbox_dir / "messages.jsonl"
         self.events_file = self.mailbox_dir / "events.jsonl"
@@ -60,7 +61,10 @@ class CommunicationService:
     def _timestamp() -> str:
         return datetime.now(timezone.utc).isoformat()
 
-    def _record_access_audit(self, actor_id: str, message: dict[str, Any], decision: str) -> None:
+    def _record_access_audit(
+        self, actor_id: str, message: dict[str, Any], decision: str,
+        action: str = "read_mailbox_message", organization_id: str | None = None,
+    ) -> None:
         data_dir = self.root / "agent_manager_data"
         audit_file = data_dir / "data_access_audit.jsonl"
         try:
@@ -92,6 +96,81 @@ class CommunicationService:
                 fcntl.flock(stream.fileno(), fcntl.LOCK_UN)
         except OSError as exc:
             raise CommunicationError(f"Mailbox access blocked because audit logging failed: {exc}") from exc
+
+    def set_admin_authorization(self, policy) -> None:
+        """Install the trusted manager policy used for privileged mailbox reads."""
+        self._admin_policy = policy
+
+    def _authorize_admin_read(self, agent_id: str, actor) -> None:
+        if self._admin_policy is None or actor is None:
+            raise CommunicationError("Administrator authentication is required to read agent mailboxes.")
+        try:
+            self._admin_policy.authorize_read(actor, "communications_admin")
+        except (AttributeError, PermissionError, TypeError) as exc:
+            raise CommunicationError("Administrator is not authorized to read agent mailboxes.") from exc
+        target = self.agents.get(agent_id)
+        if target is None:
+            raise CommunicationError("Unknown mailbox agent ID.")
+        if self._organization(target) != actor.organization_id:
+            raise CommunicationError("Administrator cannot read a mailbox outside their organization.")
+
+    def admin_inbox(self, agent_id: str, actor=None) -> list[dict[str, Any]]:
+        """Read a mailbox only for a verified, organization-scoped administrator."""
+        if not isinstance(agent_id, str) or agent_id not in self.agents:
+            raise CommunicationError("Unknown recipient ID.")
+        try:
+            self._authorize_admin_read(agent_id, actor)
+        except CommunicationError:
+            claimed_id = getattr(actor, "actor_id", "UNKNOWN")
+            claimed_org = getattr(actor, "organization_id", "")
+            self._record_access_audit(str(claimed_id), {
+                "message_id": f"mailbox/{agent_id}",
+                "classification": "ORGANIZATION",
+            }, "DENIED", action="admin_read_mailbox", organization_id=str(claimed_org))
+            raise
+        messages = [
+            item for item in self._messages().values()
+            if agent_id in item["recipient_ids"]
+        ]
+        if not messages:
+            self._record_access_audit(actor.actor_id, {
+                "message_id": f"mailbox/{agent_id}",
+                "classification": "ORGANIZATION",
+            }, "ALLOWED", action="admin_read_mailbox", organization_id=actor.organization_id)
+        for message in messages:
+            self._record_access_audit(actor.actor_id, message, "ALLOWED",
+                                      action="admin_read_mailbox", organization_id=actor.organization_id)
+        status_index = self._status_index()
+        return [self._with_status(item, status_index) for item in messages]
+
+    def admin_sent(self, agent_id: str, actor=None) -> list[dict[str, Any]]:
+        """Read an agent's sent folder only for a verified, organization-scoped administrator."""
+        if not isinstance(agent_id, str) or agent_id not in self.agents:
+            raise CommunicationError("Unknown sender ID.")
+        try:
+            self._authorize_admin_read(agent_id, actor)
+        except CommunicationError:
+            claimed_id = getattr(actor, "actor_id", "UNKNOWN")
+            claimed_org = getattr(actor, "organization_id", "")
+            self._record_access_audit(str(claimed_id), {
+                "message_id": f"sent/{agent_id}",
+                "classification": "ORGANIZATION",
+            }, "DENIED", action="admin_read_sent_mailbox", organization_id=str(claimed_org))
+            raise
+        messages = [
+            item for item in self._messages().values()
+            if item["sender_id"] == agent_id
+        ]
+        if not messages:
+            self._record_access_audit(actor.actor_id, {
+                "message_id": f"sent/{agent_id}",
+                "classification": "ORGANIZATION",
+            }, "ALLOWED", action="admin_read_sent_mailbox", organization_id=actor.organization_id)
+        for message in messages:
+            self._record_access_audit(actor.actor_id, message, "ALLOWED",
+                                      action="admin_read_sent_mailbox", organization_id=actor.organization_id)
+        status_index = self._status_index()
+        return [self._with_status(item, status_index) for item in messages]
 
     def _read_jsonl(self, path: Path) -> list[dict[str, Any]]:
         if not path.exists():
