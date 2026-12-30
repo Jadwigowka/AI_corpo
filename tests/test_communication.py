@@ -103,10 +103,11 @@ class CommunicationServiceTests(unittest.TestCase):
 
     def test_participant_mailbox_reads_are_audited_without_message_content(self):
         message = self._send()
+        audit_path = self.root / "agent_manager_data" / "data_access_audit.jsonl"
+        audit_path.write_text("", encoding="utf-8")
         self.mailbox_b.get(message["message_id"])
         with self.assertRaisesRegex(CommunicationError, "Only the original sender or a recipient"):
             self.service.get_message(message["message_id"], "AGENT-C")
-        audit_path = self.root / "agent_manager_data" / "data_access_audit.jsonl"
         rows = [json.loads(line) for line in audit_path.read_text(encoding="utf-8").splitlines()]
         self.assertEqual([row["decision"] for row in rows], ["ALLOWED", "DENIED"])
         self.assertEqual(rows[0]["action"], "read_mailbox_message")
@@ -120,7 +121,10 @@ class CommunicationServiceTests(unittest.TestCase):
         data_dir = self.root / "agent_manager_data"
         outside = self.root / "outside-audit.jsonl"
         outside.write_text("", encoding="utf-8")
-        (data_dir / "data_access_audit.jsonl").symlink_to(outside)
+        audit_path = data_dir / "data_access_audit.jsonl"
+        if audit_path.exists():
+            audit_path.unlink()
+        audit_path.symlink_to(outside)
         with self.assertRaisesRegex(CommunicationError, "audit logging failed"):
             self.mailbox_b.get(message["message_id"])
         self.assertEqual(outside.read_text(encoding="utf-8"), "")
