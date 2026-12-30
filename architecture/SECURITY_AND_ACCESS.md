@@ -56,3 +56,10 @@ Ograniczenie: ACL jest obecnie osobnym, testowanym prymitywem polityki. Nie ozna
 - Audyt przechowuje metadane dostępu, nie temat ani treść wiadomości. Brak możliwości zapisania audytu blokuje odczyt.
 - Wylogowanie usuwa aktywną politykę administratora z usługi komunikacji. Bez zalogowania GUI poczty nie otworzy się.
 - Nadal jest to lokalny sandbox: właściciel systemu operacyjnego i zaufany proces Agent Managera pozostają poza granicą ochrony. Nie jest to szyfrowanie end-to-end ani system odporny na przejęcie procesu lokalnego.
+
+## Shared Memory — ACL and audyt odczytu
+- Odczyt kolejki propozycji oraz próby zatwierdzania/odrzucania wymagają zweryfikowanego aktora administratora i jawnego grantu `shared_memory_admin` w `agent_manager_data/domain_permissions.json`.
+- Udane i odrzucone próby są rejestrowane w `agent_manager_data/shared_memory_access_audit.jsonl`; wpisy zawierają metadane, bez treści propozycji.
+- Brak możliwości zapisu audytu blokuje dostęp. Ścieżka audytu nie może być dowiązaniem symbolicznym.
+- Sam grant administratora nie publikuje zmian: decyzja nadal wymaga osobnego Shared Memory owner secret.
+- Wylogowanie usuwa dane propozycji z pamięci GUI. Lokalny właściciel systemu operacyjnego i zaufany proces Agent Managera pozostają poza granicą ochrony.
