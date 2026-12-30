@@ -85,3 +85,8 @@ Ograniczenie: ACL jest obecnie osobnym, testowanym prymitywem polityki. Nie ozna
 - `--inbox` i `--sent` korzystają z uwierzytelnionego `communications_admin` i granicy organizacji; nie wywołują już metod skrzynki jako dowolnie wskazany agent.
 - `--send` wymaga `communications_admin` i pozwala wysyłać wyłącznie jako zarejestrowany agent z organizacji administratora. Audyt nie zapisuje treści wiadomości.
 - `--usage-report` wymaga `usage_report_reader`; próba odczytu jest audytowana przed pobraniem telemetrii kosztów.
+
+## Zakres GLOBAL i granice organizacji
+- `GLOBAL` jest jawnym zakresem dla danych światowych: `shared_memory_admin`, `platform_audit_reader`, `domain_report_reader`, `usage_report_reader` i `company_simulator_operator` wymagają grantu z `organization_id: "GLOBAL"`.
+- `agent_registry_reader` i `agent_runtime_operator` są ograniczone do organizacji administratora. GUI i CLI filtrują agentów oraz rekordy HR do tej organizacji. Administrator z tożsamością `GLOBAL` i odpowiednim grantem może zarządzać wszystkimi organizacjami.
+- `communications_admin` jest domyślnie ograniczony do organizacji; dostęp globalny wymaga jawnego logowania z `organization_id` równym `GLOBAL` i grantu `GLOBAL`.
