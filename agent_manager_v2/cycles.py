@@ -621,7 +621,12 @@ class CycleRunner:
                         f"PROFILE:\n{bounded_text(json.dumps(context.profile, ensure_ascii=False), 3000, 'profile')}\n"
                         f"PERSONALITY:\n{bounded_text(context.memory['osobowosc.md'], 2500, 'personality')}\n"
                         f"PERSONAL MEMORY:\n{bounded_text(context.memory['pamiec.md'], 3000, 'personal memory')}\n"
-                        f"INBOX:\n{bounded_text(json.dumps(list(context.inbox[-8:]), ensure_ascii=False), 2500, 'inbox')}"
+                        f"INBOX:\n{bounded_text(json.dumps(list(context.inbox[-8:]), ensure_ascii=False), 2500, 'inbox')}\n"
+                         "MAIL ACTION PROTOCOL: To send one message, append exactly one <AI_CORPO_MAIL> JSON block. "
+                         "For a new message use {\"to\":[\"AGENT-ID\"],\"subject\":\"...\",\"body\":\"...\",\"type\":\"DIRECT\"}. "
+                         "Use only DIRECT or INTERNAL, and only verified colleagues in your own organization. "
+                         "To reply, use {\"reply_to\":\"MESSAGE-ID\",\"subject\":\"...\",\"body\":\"...\"}. "
+                         "Do not claim a message was sent; the manager confirms delivery after validation."
                     )
                     messages = [
                         {"role": "system", "content": CORE_SYSTEM_PROMPT},
