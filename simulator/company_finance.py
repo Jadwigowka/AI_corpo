@@ -3,7 +3,7 @@ from __future__ import annotations
 from collections import defaultdict
 from typing import Any
 
-from .economy import EconomySimulator, _format_srt
+from .economy import EconomySimulator
 from .engine import SimulationEngine, SimulationError
 from .store import utc_iso
 
