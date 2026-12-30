@@ -1803,8 +1803,11 @@ class AgentManagerWorkspace:
         return current_org or hr_org or agent.get("pending_organization_id", "").strip()
 
     def _department_ids(self):
+        actor = self.domain_admin_actor
+        if actor is None:
+            return []
         department = self.department.get()
-        actor_org = self.domain_admin_actor.organization_id
+        actor_org = actor.organization_id
         return [
             row["agent_id"] for row in self.report.agents
             if self.report.hr_records.get(row.get("hr_employee_id", ""), {}).get("department", "") == department
