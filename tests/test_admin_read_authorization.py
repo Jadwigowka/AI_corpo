@@ -101,6 +101,7 @@ class AuditedAdminReadTests(unittest.TestCase):
                 {"organization_id": "CORP-A", "role": "domain_report_reader", "actor_ids": ["ADMIN-001"]},
                 {"organization_id": "CORP-A", "role": "agent_registry_reader", "actor_ids": ["ADMIN-001"]},
                 {"organization_id": "CORP-A", "role": "agent_runtime_operator", "actor_ids": ["ADMIN-001"]},
+                {"organization_id": "CORP-A", "role": "usage_report_reader", "actor_ids": ["ADMIN-001"]},
             ],
         }), encoding="utf-8")
         grants = load_domain_permission_grants(self.root)
@@ -108,6 +109,7 @@ class AuditedAdminReadTests(unittest.TestCase):
         self.assertIn(("CORP-A", "domain_report_reader"), grants)
         self.assertIn(("CORP-A", "agent_registry_reader"), grants)
         self.assertIn(("CORP-A", "agent_runtime_operator"), grants)
+        self.assertIn(("CORP-A", "usage_report_reader"), grants)
 
 
 if __name__ == "__main__":
