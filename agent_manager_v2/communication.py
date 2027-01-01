@@ -208,6 +208,8 @@ class CommunicationService:
                 [message.get("sender_id", ""), *message.get("recipient_ids", [])]
             )
             recipient_status = statuses.get(message["message_id"], {}).get("recipients", {}).get(agent_id, "SENT")
+            if isinstance(recipient_status, dict):
+                recipient_status = recipient_status.get("status", "SENT")
             if agent_id in message.get("recipient_ids", []) and recipient_status not in {"READ", "REPLIED"}:
                 summary["unread_count"] += 1
             if message.get("timestamp", "") >= summary["latest_timestamp"]:
@@ -820,8 +822,6 @@ class AgentMailbox:
     ) -> dict[str, Any]:
         if message_type not in {"DIRECT", "INTERNAL"}:
             raise CommunicationError("Agents may send only DIRECT or INTERNAL messages.")
-        if reply_to:
-            raise CommunicationError("Use AgentMailbox.reply() to respond inside an existing thread.")
         if not isinstance(recipient_ids, list) or not recipient_ids:
             raise CommunicationError("Agent messages require an explicit recipient list.")
         if any(not isinstance(item, str) or not item for item in recipient_ids):
@@ -841,7 +841,7 @@ class AgentMailbox:
             ):
                 raise CommunicationError(f"Recipient is not a verified agent: {recipient_id}")
             if self.service._organization(recipient) != sender_org:
-                raise CommunicationError("New agent messages are restricted to the sender's current organization.")
+                raise CommunicationError("Recipients must belong to the same organization as the sender.")
             if recipient_id == self.agent_id:
                 raise CommunicationError("An agent cannot send a message to itself.")
         return self.service.send(
