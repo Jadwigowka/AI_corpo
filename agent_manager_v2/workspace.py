@@ -1125,7 +1125,7 @@ class AgentManagerWorkspace:
                 "domain_report_reader", "read_application_status_history",
                 "society/applications/APPLICATION_STATUS_HISTORY.csv",
             )
-            if self._last_domain_files is None:
+            if getattr(self, "_last_domain_files", None) is None:
                 raise ValueError("Najpierw odczytaj i zweryfikuj snapshot rejestrów GitHub.")
             history_csv = self._last_domain_files.get(STATUS_HISTORY_PATH)
             if history_csv is None:
