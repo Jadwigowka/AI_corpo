@@ -3,7 +3,7 @@ from __future__ import annotations
 import csv
 import io
 import re
-from datetime import date
+from datetime import date, datetime, time, timezone
 
 from .domain_commands import update_recruitment_status
 from .domain_validation import OPENING_FIELDS
@@ -33,6 +33,32 @@ _ALLOWED_TRANSITIONS = {
 
 class RecruitmentHistoryError(ValueError):
     pass
+
+
+def _parse_timestamp(value: str, label: str) -> datetime:
+    if not isinstance(value, str) or not value or value.strip() != value:
+        raise RecruitmentHistoryError(f"{label} must be a valid ISO date or datetime.")
+    try:
+        if len(value) == 10:
+            parsed_date = date.fromisoformat(value)
+            return datetime.combine(parsed_date, time.min, tzinfo=timezone.utc)
+        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError as exc:
+        raise RecruitmentHistoryError(f"{label} must be a valid ISO date or datetime.") from exc
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    return parsed.astimezone(timezone.utc)
+
+
+def _validate_audit_text(value: str, label: str, *, required: bool, max_length: int) -> str:
+    if not isinstance(value, str):
+        raise RecruitmentHistoryError(f"{label} must be text.")
+    normalized = value.strip()
+    if required and not normalized:
+        raise RecruitmentHistoryError(f"{label} is required.")
+    if len(normalized) > max_length or any(ord(char) < 32 or ord(char) == 127 for char in normalized):
+        raise RecruitmentHistoryError(f"{label} contains invalid characters or exceeds {max_length} characters.")
+    return normalized
 
 
 def _read_history(content: str) -> list[dict[str, str]]:
@@ -69,12 +95,12 @@ def append_recruitment_status_event(
     for value, label in ((event_id, "event_id"), (opening_id, "opening_id")):
         if not isinstance(value, str) or not _ID.fullmatch(value):
             raise RecruitmentHistoryError(f"{label} must be a 3–96 character safe identifier.")
-    if not isinstance(changed_by, str) or not changed_by.strip():
-        raise RecruitmentHistoryError("changed_by is required.")
-    try:
-        changed_date = date.fromisoformat(changed_at[:10])
-    except (TypeError, ValueError) as exc:
-        raise RecruitmentHistoryError("changed_at must use YYYY-MM-DD or an ISO datetime.") from exc
+    changed_by = _validate_audit_text(changed_by, "changed_by", required=True, max_length=128)
+    approval_reference = _validate_audit_text(
+        approval_reference, "approval_reference",
+        required=next_status == "OPEN", max_length=500,
+    )
+    changed_date = _parse_timestamp(changed_at, "changed_at")
 
     if next_status not in _ALLOWED_TRANSITIONS.get(previous_status, set()):
         raise RecruitmentHistoryError(f"Recruitment transition {previous_status} -> {next_status} is not allowed.")
@@ -87,10 +113,7 @@ def append_recruitment_status_event(
         latest = opening_events[-1]
         if latest["next_status"] != previous_status:
             raise RecruitmentHistoryError("previous_status does not match the last recorded recruitment status.")
-        try:
-            latest_date = date.fromisoformat(latest["changed_at"][:10])
-        except (TypeError, ValueError) as exc:
-            raise RecruitmentHistoryError("Existing history contains an invalid changed_at value.") from exc
+        latest_date = _parse_timestamp(latest["changed_at"], "Existing history changed_at")
         if changed_date < latest_date:
             raise RecruitmentHistoryError("Recruitment status history timestamps must not move backwards.")
 
@@ -157,7 +180,8 @@ def validate_recruitment_status_history(
 ) -> None:
     rows = _read_history(history_csv)
     event_ids: set[str] = set()
-    latest_by_opening: dict[str, tuple[str, date]] = {}
+    latest_by_opening: dict[str, tuple[str, datetime]] = {}
+    latest_open_approval: dict[str, tuple[str, str]] = {}
     for row in rows:
         event_id = row["event_id"]
         opening_id = row["opening_id"]
@@ -166,12 +190,14 @@ def validate_recruitment_status_history(
         if event_id in event_ids:
             raise RecruitmentHistoryError("Recruitment status history contains a duplicate event_id.")
         event_ids.add(event_id)
-        if not row["changed_by"].strip():
-            raise RecruitmentHistoryError("Recruitment status history changed_by cannot be empty.")
-        try:
-            changed_date = date.fromisoformat(row["changed_at"][:10])
-        except (TypeError, ValueError) as exc:
-            raise RecruitmentHistoryError("Recruitment status history contains an invalid date.") from exc
+        changed_by = _validate_audit_text(
+            row["changed_by"], "changed_by", required=True, max_length=128,
+        )
+        approval_reference = _validate_audit_text(
+            row["approval_reference"], "approval_reference",
+            required=row["next_status"] == "OPEN", max_length=500,
+        )
+        changed_date = _parse_timestamp(row["changed_at"], "Recruitment status history changed_at")
         if row["next_status"] not in _ALLOWED_TRANSITIONS.get(row["previous_status"], set()):
             raise RecruitmentHistoryError("Recruitment status history contains an invalid transition.")
         previous = latest_by_opening.get(opening_id)
@@ -182,6 +208,8 @@ def validate_recruitment_status_history(
             if changed_date < previous_date:
                 raise RecruitmentHistoryError("Recruitment status history timestamps must not move backwards.")
         latest_by_opening[opening_id] = (row["next_status"], changed_date)
+        if row["next_status"] == "OPEN":
+            latest_open_approval[opening_id] = (changed_by, approval_reference)
 
     if openings_csv is not None:
         reader = csv.DictReader(io.StringIO(openings_csv, newline=""))
@@ -205,3 +233,10 @@ def validate_recruitment_status_history(
                 raise RecruitmentHistoryError(
                     f"Latest history status for {opening_id} does not match RECRUITMENT_OPENINGS.csv."
                 )
+            approval = latest_open_approval.get(opening_id)
+            if approval is not None:
+                opening_row = next(row for row in csv.DictReader(io.StringIO(openings_csv, newline="")) if row["opening_id"] == opening_id)
+                if (opening_row.get("approved_by", ""), opening_row.get("approval_reference", "")) != approval:
+                    raise RecruitmentHistoryError(
+                        f"Latest OPEN approval history for {opening_id} does not match RECRUITMENT_OPENINGS.csv."
+                    )
