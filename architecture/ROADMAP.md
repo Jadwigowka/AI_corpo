@@ -66,6 +66,7 @@ Nie rozpoczynać równolegle wielu etapów. Najpierw zakończyć i zweryfikować
 - [x] Zbudować transakcyjny zapis aplikacji i dziennik decyzji — fundament zapisu istnieje; nie wszystkie procesy rekrutacyjne są jeszcze zintegrowane.
 - [x] Połączyć zaakceptowaną ofertę z atomową aktualizacją HR i Society.
 - [x] Rejestr otwarć rekrutacji z jawną decyzją i walidacją stanowiska.
+- [x] Append-only historia statusów naborów, walidacja łańcucha i zgodności z rejestrem oraz audytowany podgląd GUI tylko do odczytu; rzeczywiste zapisy nadal wyłączone (PR #84 i viewer).
 - [x] Związać aplikację z konkretnym otwartym naborem.
 - [ ] Dokończyć bezpieczny zapis i historię zmian statusu aplikacji — istnieją walidowane rejestry, audyt historii, GUI do przygotowania planu i test integracyjny dry-run; rzeczywisty przepływ wykonania i zapisów pozostaje wyłączony.
 
