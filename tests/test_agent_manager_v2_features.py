@@ -11,8 +11,8 @@ from agent_manager_v2.registry import AuditReport
 
 
 class ProviderAssignmentTests(unittest.TestCase):
-    def test_provider_catalog_contains_legacy_providers(self):
-        self.assertEqual(set(PROVIDERS), {"openrouter", "alibaba", "groq", "gemini", "deepseek"})
+    def test_provider_catalog_contains_all_supported_providers(self):
+        self.assertEqual(set(PROVIDERS), {"openrouter", "alibaba", "groq", "gemini", "deepseek", "ajax"})
 
     def test_assignment_priority_employee_then_department_then_default(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -142,6 +142,7 @@ class CycleGateTests(unittest.TestCase):
             runner = CycleRunner(root, report, Gateway(), Client())
             with self.assertRaisesRegex(CycleError, "runtime_status=not_verified"):
                 runner.validate_targets(["AGENT-001"])
+
 
 class GitHubPathPolicyTests(unittest.TestCase):
     def test_allowed_project_files(self):
