@@ -328,4 +328,4 @@ AJAX_BASE_URL=http://127.0.0.1:8000/v1/chat/completions
 AJAX_API_KEY=
 ```
 
-Ajax is called through the same OpenAI-compatible chat-completions interface as the hosted providers. AI Corpo does not install or start Ajax, download model weights, or assume a particular quantization. Configure the endpoint and model ID to match the server started by the Ajax/ Odysseus runtime. The default address is a local placeholder and must be checked against the actual server configuration.
+Ajax is called through the same OpenAI-compatible chat-completions interface as the hosted providers. AI Corpo does not install or start Ajax, download model weights, or assume a particular quantization. Configure the endpoint and model ID to match the server started by the Ajax/Odysseus runtime. The default address is a local placeholder and must be checked against the actual server configuration.

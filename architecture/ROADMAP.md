@@ -35,7 +35,7 @@ Ograniczenie interpretacyjne: raport nie wylicza zbiorczego wyniku produktywnoś
 - [x] ACL i separacja danych — poziomy PUBLIC/ORGANIZATION/CONFIDENTIAL/PRIVATE/SECRET, PRIVATE owner-only i SECRET niedostępny przez store; audytowany runtime, skrzynki, Shared Memory, rejestr agentów/HR, raporty i propozycje rozwoju; role organizacyjne i jawne role GLOBAL; fail-closed, ochrona symlinków oraz testy izolacji, GUI i CLI. Granica: lokalny właściciel OS i zaufany proces Agent Manager pozostają poza modelem zagrożeń (PR #56–#58, #62–#63).
 - [x] Skrzynki, wątki i komunikacja agent-agent — odczyty uczestników i administratorów, wątki, odpowiedzi i ograniczenia organizacyjne (PR #58, #64).
 - [x] Walidacja konfiguracji świata i rejestru modułów w audycie Agent Managera.
-- [ ] Wspólne API modułów i walidacja schematów danych domenowych.
+- [x] Wspólne API modułów i walidacja schematów danych domenowych (PR #67).
 - [x] Bezpieczny zapis GitHub z kontrolą konfliktów — warstwa domenowa używa nie-force aktualizacji i odrzuca konflikty; agentowe propozycje mają osobne ograniczenia.
 - [x] Testy jednostkowe i integracyjne — istnieją testy modułów, integracji i odtwarzania; nie oznacza to pełnego pokrycia wszystkich domen.
 
@@ -62,7 +62,7 @@ Nie rozpoczynać równolegle wielu etapów. Najpierw zakończyć i zweryfikować
 - [x] Oddzielić aplikacje od tożsamości i statusu zatrudnienia.
 - [x] Zdefiniować statusy i dozwolone przejścia aplikacji.
 - [x] Przygotować pusty rejestr oraz odczytowy ApplicationDirectory.
-- [ ] Dodać kontrolę otwartych rekrutacji i stanowisk.
+- [x] Dodać odczytowy audyt otwartych rekrutacji, limitów aplikacji i zgodności stanowisk z HR; raport wykrywa również aplikacje przypisane do innej organizacji (PR #68, #73, #74).
 - [x] Zbudować transakcyjny zapis aplikacji i dziennik decyzji — fundament zapisu istnieje; nie wszystkie procesy rekrutacyjne są jeszcze zintegrowane.
 - [x] Połączyć zaakceptowaną ofertę z atomową aktualizacją HR i Society.
 - [x] Rejestr otwarć rekrutacji z jawną decyzją i walidacją stanowiska.
