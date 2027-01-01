@@ -1229,7 +1229,7 @@ class AgentManagerWorkspace:
         ttk.Label(frame, text=f"Łącznie aplikacji w snapshotcie: {report.total_applications}").pack(anchor="w", pady=(8, 0))
         warnings = tk.Text(frame, height=6, wrap="word", state="normal")
         warnings.pack(fill="x", pady=(6, 0))
-        warnings.insert("1.0", "\\n".join(report.warnings) if report.warnings else "Nie wykryto rozbieżności.")
+        warnings.insert("1.0", "\n".join(report.warnings) if report.warnings else "Nie wykryto rozbieżności.")
         warnings.configure(state="disabled")
 
     def _open_application_decision_preview(self):
