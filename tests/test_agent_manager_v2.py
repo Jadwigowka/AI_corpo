@@ -200,6 +200,7 @@ class CommunicationTests(unittest.TestCase):
         self.assertEqual(len(mailbox.sent()), 1)
         with self.assertRaises(CommunicationError):
             AgentMailbox(service, "NOT-REGISTERED")
+        self.agents[1]["runtime_status"] = "not_verified"
         with self.assertRaises(CommunicationError):
             AgentMailbox(service, "AGENT-002")
 
