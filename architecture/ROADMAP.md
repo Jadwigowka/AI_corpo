@@ -67,7 +67,7 @@ Nie rozpoczynać równolegle wielu etapów. Najpierw zakończyć i zweryfikować
 - [x] Połączyć zaakceptowaną ofertę z atomową aktualizacją HR i Society.
 - [x] Rejestr otwarć rekrutacji z jawną decyzją i walidacją stanowiska.
 - [x] Związać aplikację z konkretnym otwartym naborem.
-- [ ] Dodać bezpieczny zapis i historię zmian statusu aplikacji — wymaga dalszej weryfikacji pełnego przepływu.
+- [ ] Dokończyć bezpieczny zapis i historię zmian statusu aplikacji — istnieją walidowane rejestry, audyt historii, GUI do przygotowania planu i test integracyjny dry-run; rzeczywisty przepływ wykonania i zapisów pozostaje wyłączony.
 
 ## Etap 2B — silnik symulacji i operacje firmowe
 - [x] Deterministyczny zegar UTC, kolejka zdarzeń i odtwarzanie stanu.
