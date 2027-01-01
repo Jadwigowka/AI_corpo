@@ -13,6 +13,7 @@ from agent_manager_v2.recruitment_history import (
     append_recruitment_status_event,
     build_recruitment_opening_creation,
     build_recruitment_status_update,
+    validate_new_opening_history,
     validate_recruitment_status_history,
 )
 
