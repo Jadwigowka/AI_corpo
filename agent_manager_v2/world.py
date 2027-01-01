@@ -5,6 +5,8 @@ from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 from typing import Any
 
+from .module_api import ContractValidationError, ModuleRegistry
+
 
 ALLOWED_WORLD_RUNTIME_STATES = {"STOPPED", "RUNNING", "SUSPENDED"}
 ALLOWED_MODULE_STATUSES = {
@@ -109,6 +111,11 @@ def audit_world_configuration(root: Path) -> WorldAudit:
     if not isinstance(modules, list):
         result.errors.append("MODULE_REGISTRY.json: modules must be a list.")
         return result
+
+    try:
+        ModuleRegistry.from_mapping(registry)
+    except ContractValidationError as exc:
+        result.errors.append(f"Invalid MODULE_REGISTRY.json contract: {exc}")
 
     if registry.get("activation_requires_owner_decision") is not True:
         result.errors.append(
