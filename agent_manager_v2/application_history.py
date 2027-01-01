@@ -145,6 +145,7 @@ def build_application_status_update(
     if current is None:
         raise ApplicationHistoryError("Application does not exist.")
     previous_status = current["status"]
+    validate_application_status_history(history_csv, applications_csv=applications_csv)
 
     updated_applications = update_application_status(
         applications_csv,
@@ -174,8 +175,12 @@ def build_application_status_update(
     }
 
 
-def validate_application_status_history(history_csv: str) -> None:
-    """Validate uniqueness, legal transitions and per-application chronology."""
+def validate_application_status_history(
+    history_csv: str,
+    *,
+    applications_csv: str | None = None,
+) -> None:
+    """Validate history integrity and, when supplied, consistency with the application register."""
     rows = _read_history(history_csv)
     event_ids: set[str] = set()
     latest_by_application: dict[str, tuple[str, date]] = {}
@@ -211,3 +216,32 @@ def validate_application_status_history(history_csv: str) -> None:
             if expiry_date < changed_date:
                 raise ApplicationHistoryError("Offer expiry cannot precede the offer date.")
         latest_by_application[application_id] = (row["next_status"], changed_date)
+
+    if applications_csv is not None:
+        applications_reader = csv.DictReader(io.StringIO(applications_csv, newline=""))
+        expected_fields = (
+            "application_id", "agent_id", "organization_id", "opening_id",
+            "position_id", "position_title_snapshot", "submitted_at", "status",
+            "status_updated_at", "applicant_note", "decision_by", "decision_note",
+            "offer_reference", "expires_at", "source_reference",
+        )
+        if tuple(applications_reader.fieldnames or ()) != expected_fields:
+            raise ApplicationHistoryError("APPLICATIONS.csv header does not match the canonical schema.")
+        current_status_by_application: dict[str, str] = {}
+        for line_number, application in enumerate(applications_reader, start=2):
+            application_id = application.get("application_id") or ""
+            if not _ID.fullmatch(application_id):
+                raise ApplicationHistoryError(f"APPLICATIONS.csv line {line_number} has an invalid application_id.")
+            if application_id in current_status_by_application:
+                raise ApplicationHistoryError("APPLICATIONS.csv contains a duplicate application_id.")
+            current_status_by_application[application_id] = application.get("status") or ""
+        for application_id, (latest_status, _changed_date) in latest_by_application.items():
+            current_status = current_status_by_application.get(application_id)
+            if current_status is None:
+                raise ApplicationHistoryError(
+                    f"History references application {application_id}, which is missing from APPLICATIONS.csv."
+                )
+            if current_status != latest_status:
+                raise ApplicationHistoryError(
+                    f"Latest history status for {application_id} does not match APPLICATIONS.csv."
+                )
