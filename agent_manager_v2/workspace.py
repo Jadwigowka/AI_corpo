@@ -1180,9 +1180,9 @@ class AgentManagerWorkspace:
 
     def _open_application_decision_preview(self):
         try:
-            authorize_audited_read(
+            authorize_audited_capability(
                 self.root_path, self.domain_admin_policy, self.domain_admin_actor,
-                "domain_report_reader", "prepare_application_decision_preview",
+                "recruitment_decide", "prepare_application_decision_preview",
                 "society/applications/APPLICATIONS.csv",
             )
             if self.domain_admin_actor is None:
@@ -1249,8 +1249,10 @@ class AgentManagerWorkspace:
                 item = labels[selected.get()]
                 application_id = item["application_id"]
                 actor = self.domain_admin_actor
-                if actor is None or not self.domain_admin_authenticator.verify(actor):
+                if actor is None or self.domain_admin_authenticator is None or not self.domain_admin_authenticator.verify(actor):
                     raise AuthorizationError("Sesja administratora nie jest już ważna.")
+                if actor.organization_id != "GLOBAL" and actor.organization_id != item.get("organization_id", ""):
+                    raise AuthorizationError("Administrator may decide only applications belonging to their organization.")
                 changed_at = datetime.now(timezone.utc).date().isoformat()
                 proposed = build_application_status_update(
                     fresh.files["society/applications/APPLICATIONS.csv"],
