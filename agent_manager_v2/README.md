@@ -63,6 +63,8 @@ The complete cross-domain contracts, sources of truth, transaction rules, safety
 
 The domain write platform is implemented as a gated foundation. It supports planning, trusted-identity authorization, full recruitment CSV validation, an append-only operation ledger, audit events, a GitHub Git Data API adapter, consistent snapshot reads and verified backup/restore. The Control Center exposes a read-only domain tab for loading and validating the GitHub snapshot. Recruitment commands target their canonical CSV registry. The separate `HIRE_AGENT` command has a strict four-file allowlist: application, Society identity, the target corporation HR employee register and its positions register. All four register changes, the operation ledger and the audit event are committed together in one Git Data API commit.
 
+Recruitment opening status history is append-only and validated against `RECRUITMENT_OPENINGS.csv`. The Control Center provides a separately permission-gated, audited, read-only **Historia statusów naborów** viewer from the same verified GitHub snapshot. The viewer rejects missing or inconsistent history/register data. It does not create, change or close recruitment openings; domain writes remain disabled.
+
 ### Domain write platform
 
 - `write_api.py`: immutable command/snapshot/plan models and strict command-to-path allowlists, including an exact four-register `HIRE_AGENT` transaction.
@@ -71,7 +73,7 @@ The domain write platform is implemented as a gated foundation. It supports plan
 - `domain_commands.py`: pure proposal builders for application creation, recruitment creation, and allowed status transitions. They return proposed CSV text only; every proposal must still pass authorization, planning and full-snapshot validation before a future write.
 - `application_history.py`: builds an application-status update together with its append-only history event, and validates event ordering, legal transitions, chain consistency and agreement with the current application register. The GUI can prepare and display a validated two-file decision plan; the integration test covers authorization and dry-run preparation. The GUI does not execute the plan, and `writes_enabled=False` remains in force.
 - `operation_ledger.py`: append-only operation records with deterministic hashes and duplicate-operation protection.
-- `github_snapshot.py`: reads one immutable commit tree, including Society and every corporation's HR employee/position registers, and derives per-record versions.
+- `github_snapshot.py`: reads one immutable commit tree, including Society and every corporation's HR employee/position registers, and derives per-record versions. It also loads `RECRUITMENT_STATUS_HISTORY.csv` (or initializes its canonical header when absent) for recruitment-history validation.
 - `github_data_adapter.py`: writes domain data, operation ledger and audit event in one Git Data API commit; branch updates are non-force, conflicts fail closed, and file/commit payloads have size limits.
 - `employment.py` and `employment_validation.py`: prepare and cross-validate formal hiring and a later manager-confirmed start. Hiring updates the accepted application, Society, HR and position in one operation; confirming a pending start updates Society, HR and position in one operation. The service validates the before/after transition independently of the proposal builder.
 - `domain_write_service.py`: coordinates authorization, planning, validation, idempotency and the single-commit adapter.
