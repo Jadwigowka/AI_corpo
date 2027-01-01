@@ -27,6 +27,13 @@ OPENING_STATUS_TRANSITIONS = {
     "CANCELLED": set(),
 }
 
+def allowed_recruitment_statuses(current_status: str) -> tuple[str, ...]:
+    """Return legal next statuses in a stable, operator-friendly order."""
+    preferred_order = ("OPEN", "PAUSED", "CLOSED", "CANCELLED")
+    allowed = OPENING_STATUS_TRANSITIONS.get(current_status, set())
+    return tuple(status for status in preferred_order if status in allowed)
+
+
 
 @dataclass(frozen=True, slots=True)
 class ApplicationInput:
