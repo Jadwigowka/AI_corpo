@@ -68,6 +68,16 @@ class DomainCommandTests(unittest.TestCase):
         self.assertEqual(row["status"], "OPEN")
         self.assertEqual(row["approval_reference"], "DEC-001")
 
+    def test_recruitment_status_transition_rejects_invalid_date(self):
+        draft = create_recruitment_opening(
+            OPEN_EMPTY,
+            OpeningInput("OPEN-001", "AI-CORPO-000", "POS-001", "Engineer"),
+        )
+        with self.assertRaisesRegex(DomainCommandError, "updated_at must use"):
+            update_recruitment_status(
+                draft, "OPEN-001", "CANCELLED", updated_at="not-a-date",
+            )
+
     def test_submitted_application_requires_unemployed_applicant_and_opening(self):
         opened = create_recruitment_opening(
             OPEN_EMPTY,
