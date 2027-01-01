@@ -205,9 +205,9 @@ class ApplicationHistoryTests(unittest.TestCase):
         applications = (
             "application_id,agent_id,organization_id,opening_id,position_id,"
             "position_title_snapshot,submitted_at,status,status_updated_at,"
-            "applicant_note,decision_by,decision_note,offer_reference,expires_at,source_reference\\n"
+            "applicant_note,decision_by,decision_note,offer_reference,expires_at,source_reference\n"
             "APP-001,AGENT-001,AI-CORPO-000,OPEN-001,POS-001,Engineer,"
-            "2027-01-01,UNDER_REVIEW,2027-01-02,,,,,,\\n"
+            "2027-01-01,UNDER_REVIEW,2027-01-02,,,,,,\n"
         )
         history = append_application_status_event(
             EMPTY_HISTORY,
