@@ -12,7 +12,7 @@ MODULE_STATUSES = {
     "LOCAL_FOUNDATION_INACTIVE", "EXISTING_ORGANIZATION",
 }
 MODULE_ID_RE = re.compile(r"^[A-Z][A-Z0-9_]{1,63}$")
-VERSION_RE = re.compile(r"^[0-9]+\\.[0-9]+\\.[0-9]+$")
+VERSION_RE = re.compile(r"^[0-9]+\.[0-9]+\.[0-9]+$")
 
 
 class ContractValidationError(ValueError):
