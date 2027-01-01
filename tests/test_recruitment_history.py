@@ -69,10 +69,11 @@ class RecruitmentHistoryTests(unittest.TestCase):
     def test_rejects_broken_status_chain(self):
         first = append_recruitment_status_event(
             EMPTY_HISTORY, event_id="EVT-001", opening_id="OPEN-001",
-            previous_status="DRAFT", next_status="PAUSED",
+            previous_status="DRAFT", next_status="OPEN",
             changed_at="2027-01-01", changed_by="HR-001",
+            approval_reference="APPROVAL-1",
         )
-        with self.assertRaisesRegex(RecruitmentHistoryError, "not allowed"):
+        with self.assertRaisesRegex(RecruitmentHistoryError, "previous_status"):
             append_recruitment_status_event(
                 first, event_id="EVT-002", opening_id="OPEN-001",
                 previous_status="DRAFT", next_status="CANCELLED",
