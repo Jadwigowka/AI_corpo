@@ -21,6 +21,7 @@ from agent_manager_v2.write_api import (
     DomainCommandType,
     DomainSnapshot,
     DomainWritePlanner,
+    PlanConflictError,
 )
 
 
@@ -164,6 +165,61 @@ class RecruitmentDecisionIntegrationTests(unittest.TestCase):
         with self.assertRaises(PermissionError):
             self.service.prepare(
                 actor_without_grant, self.command, self.snapshot, proposed
+            )
+
+        self.assertEqual(self.transport.calls, [])
+
+
+    def test_decision_is_rejected_when_repository_head_is_stale(self):
+        stale_command = DomainCommand(
+            operation_id="DECISION-INT-0002",
+            command_type=DomainCommandType.UPDATE_APPLICATION_STATUS,
+            actor_id="HR-001",
+            actor_organization="AI-CORPO-000",
+            reason="Stale snapshot regression test",
+            expected_head_sha="b" * 40,
+            expected_record_versions={"APP-INT-001": "record-version-1"},
+        )
+        proposed = build_application_status_update(
+            self.applications,
+            EMPTY_HISTORY,
+            event_id="EVENT-INT-003",
+            application_id="APP-INT-001",
+            next_status="UNDER_REVIEW",
+            updated_at="2027-01-01",
+            changed_by="HR-001",
+        )
+
+        with self.assertRaises(PlanConflictError):
+            self.service.prepare(
+                self.actor, stale_command, self.snapshot, proposed
+            )
+
+        self.assertEqual(self.transport.calls, [])
+
+    def test_decision_is_rejected_when_application_record_version_is_stale(self):
+        stale_command = DomainCommand(
+            operation_id="DECISION-INT-0003",
+            command_type=DomainCommandType.UPDATE_APPLICATION_STATUS,
+            actor_id="HR-001",
+            actor_organization="AI-CORPO-000",
+            reason="Stale record version regression test",
+            expected_head_sha=HEAD,
+            expected_record_versions={"APP-INT-001": "old-record-version"},
+        )
+        proposed = build_application_status_update(
+            self.applications,
+            EMPTY_HISTORY,
+            event_id="EVENT-INT-004",
+            application_id="APP-INT-001",
+            next_status="UNDER_REVIEW",
+            updated_at="2027-01-01",
+            changed_by="HR-001",
+        )
+
+        with self.assertRaises(PlanConflictError):
+            self.service.prepare(
+                self.actor, stale_command, self.snapshot, proposed
             )
 
         self.assertEqual(self.transport.calls, [])
