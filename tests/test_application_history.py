@@ -201,5 +201,24 @@ class ApplicationHistoryTests(unittest.TestCase):
             validate_application_status_history(history, applications_csv=applications)
 
 
+    def test_accepts_history_when_latest_status_matches_application_register(self):
+        applications = (
+            "application_id,agent_id,organization_id,opening_id,position_id,"
+            "position_title_snapshot,submitted_at,status,status_updated_at,"
+            "applicant_note,decision_by,decision_note,offer_reference,expires_at,source_reference\\n"
+            "APP-001,AGENT-001,AI-CORPO-000,OPEN-001,POS-001,Engineer,"
+            "2027-01-01,UNDER_REVIEW,2027-01-02,,,,,,\\n"
+        )
+        history = append_application_status_event(
+            EMPTY_HISTORY,
+            event_id="EVT-001",
+            application_id="APP-001",
+            previous_status="SUBMITTED",
+            next_status="UNDER_REVIEW",
+            changed_at="2027-01-02",
+            changed_by="HR-001",
+        )
+        validate_application_status_history(history, applications_csv=applications)
+
 if __name__ == "__main__":
     unittest.main()
