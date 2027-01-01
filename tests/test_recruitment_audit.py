@@ -40,7 +40,7 @@ class RecruitmentAuditTests(unittest.TestCase):
 
     def test_reports_application_from_another_organization(self):
         self.files["society/applications/APPLICATIONS.csv"] += (
-            "app-3,agent-3,OTHER,open-1,dev,Developer,2027-01-01,SUBMITTED,,,,,,,\\n"
+            "app-3,agent-3,OTHER,open-1,dev,Developer,2027-01-01,SUBMITTED,,,,,,,\n"
         )
         report = build_recruitment_audit(self.files)
         self.assertEqual(report.rows[0].application_count, 3)
