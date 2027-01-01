@@ -48,6 +48,25 @@ class RecruitmentHistoryTests(unittest.TestCase):
             previous_openings_csv=EMPTY_OPENINGS,
         )
 
+    def test_rejects_creation_that_modifies_an_existing_opening(self):
+        existing = self.draft_opening()
+        changed = existing.replace("Engineer", "Changed title")
+        added = changed + "OPEN-002,AI-CORPO-000,POS-002,Designer,DRAFT,,,,,5,\\n"
+        with self.assertRaisesRegex(RecruitmentHistoryError, "cannot modify or remove existing"):
+            validate_new_opening_history(
+                EMPTY_HISTORY, openings_csv=added, previous_openings_csv=existing,
+            )
+
+    def test_rejects_creation_of_multiple_openings_in_one_command(self):
+        added = (
+            self.draft_opening()
+            + "OPEN-002,AI-CORPO-000,POS-002,Designer,DRAFT,,,,,5,\\n"
+        )
+        with self.assertRaisesRegex(RecruitmentHistoryError, "exactly one new opening"):
+            validate_new_opening_history(
+                EMPTY_HISTORY, openings_csv=added, previous_openings_csv=EMPTY_OPENINGS,
+            )
+
     def test_rejects_new_opening_without_initial_history(self):
         openings = create_recruitment_opening(
             EMPTY_OPENINGS,
