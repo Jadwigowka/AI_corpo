@@ -54,7 +54,7 @@ class AjaxProviderTests(unittest.TestCase):
             client = ChatCompletionClient(root, assignments)
             with patch.dict(os.environ, {"AJAX_BASE_URL": "file:///tmp/model"}, clear=False):
                 with patch.object(client.usage, "check_budget"):
-                    with self.assertRaisesRegex(ProviderError, "HTTP\(S\) URL"):
+                    with self.assertRaisesRegex(ProviderError, r"HTTP\(S\) URL"):
                         client.complete([{"role": "user", "content": "test"}])
 
 
