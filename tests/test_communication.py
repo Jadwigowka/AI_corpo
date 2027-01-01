@@ -386,6 +386,7 @@ class CommunicationServiceTests(unittest.TestCase):
         self.assertEqual(self.mailbox_b.get(message["message_id"])["status"], "SENT")
 
     def test_multi_recipient_status_tracks_each_recipient_independently(self):
+        self.service.agents["AGENT-C"]["current_organization_id"] = "ORG-1"
         message = self._send(["AGENT-B", "AGENT-C"])
         self.assertEqual(message["status"], "SENT")
         self.mailbox_c.inbox()
