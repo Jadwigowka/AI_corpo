@@ -2,6 +2,7 @@ import base64
 import unittest
 
 from agent_manager_v2.application_history import STATUS_HISTORY_FIELDS, STATUS_HISTORY_PATH
+from agent_manager_v2.recruitment_history import RECRUITMENT_HISTORY_FIELDS, RECRUITMENT_HISTORY_PATH
 from agent_manager_v2.github_snapshot import GitHubSnapshotReader, SNAPSHOT_PATHS
 
 
@@ -35,7 +36,7 @@ class GitHubSnapshotHistoryTests(unittest.TestCase):
         files = {
             path: ""
             for path in SNAPSHOT_PATHS
-            if path != STATUS_HISTORY_PATH and not path.startswith("audit/")
+            if path not in {STATUS_HISTORY_PATH, RECRUITMENT_HISTORY_PATH} and not path.startswith("audit/")
         }
         files["organizations/REGISTRY.csv"] = "organization_id,type,name\n"
         snapshot = GitHubSnapshotReader(
@@ -45,6 +46,10 @@ class GitHubSnapshotHistoryTests(unittest.TestCase):
         self.assertEqual(
             snapshot.files[STATUS_HISTORY_PATH],
             ",".join(STATUS_HISTORY_FIELDS) + "\n",
+        )
+        self.assertEqual(
+            snapshot.files[RECRUITMENT_HISTORY_PATH],
+            ",".join(RECRUITMENT_HISTORY_FIELDS) + "\n",
         )
 
     def test_existing_history_file_is_loaded_from_snapshot(self):
@@ -56,11 +61,14 @@ class GitHubSnapshotHistoryTests(unittest.TestCase):
         }
         files["organizations/REGISTRY.csv"] = "organization_id,type,name\n"
         files[STATUS_HISTORY_PATH] = history
+        recruitment_history = ",".join(RECRUITMENT_HISTORY_FIELDS) + "\n"
+        files[RECRUITMENT_HISTORY_PATH] = recruitment_history
         snapshot = GitHubSnapshotReader(
             FakeTransport(files), "owner/repository", "main"
         ).read_snapshot()
 
         self.assertEqual(snapshot.files[STATUS_HISTORY_PATH], history)
+        self.assertEqual(snapshot.files[RECRUITMENT_HISTORY_PATH], recruitment_history)
 
 
 if __name__ == "__main__":
