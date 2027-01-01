@@ -215,16 +215,17 @@ def validate_recruitment_status_history(
         reader = csv.DictReader(io.StringIO(openings_csv, newline=""))
         if tuple(reader.fieldnames or ()) != OPENING_FIELDS:
             raise RecruitmentHistoryError("RECRUITMENT_OPENINGS.csv header does not match the canonical schema.")
-        current_by_opening: dict[str, str] = {}
+        opening_rows_by_id: dict[str, dict[str, str]] = {}
         for line_number, opening in enumerate(reader, start=2):
             opening_id = opening.get("opening_id") or ""
             if not _ID.fullmatch(opening_id):
                 raise RecruitmentHistoryError(f"RECRUITMENT_OPENINGS.csv line {line_number} has an invalid opening_id.")
-            if opening_id in current_by_opening:
+            if opening_id in opening_rows_by_id:
                 raise RecruitmentHistoryError("RECRUITMENT_OPENINGS.csv contains a duplicate opening_id.")
-            current_by_opening[opening_id] = opening.get("status") or ""
+            opening_rows_by_id[opening_id] = opening
         for opening_id, (latest_status, _changed_date) in latest_by_opening.items():
-            current_status = current_by_opening.get(opening_id)
+            opening_row = opening_rows_by_id.get(opening_id)
+            current_status = opening_row.get("status") if opening_row is not None else None
             if current_status is None:
                 raise RecruitmentHistoryError(
                     f"History references opening {opening_id}, which is missing from RECRUITMENT_OPENINGS.csv."
@@ -235,7 +236,6 @@ def validate_recruitment_status_history(
                 )
             approval = latest_open_approval.get(opening_id)
             if approval is not None:
-                opening_row = next(row for row in csv.DictReader(io.StringIO(openings_csv, newline="")) if row["opening_id"] == opening_id)
                 if (opening_row.get("approved_by", ""), opening_row.get("approval_reference", "")) != approval:
                     raise RecruitmentHistoryError(
                         f"Latest OPEN approval history for {opening_id} does not match RECRUITMENT_OPENINGS.csv."
