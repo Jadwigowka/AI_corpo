@@ -21,6 +21,7 @@ from .runtime import AgentRuntimeGateway
 from .sessions import ManualChatService, ManualChatStore, SessionError
 from .domain_validation import validate_application_registries
 from .application_history import STATUS_HISTORY_PATH, build_application_status_update, validate_application_status_history
+from .recruitment_history import RECRUITMENT_HISTORY_PATH, validate_recruitment_status_history
 from .recruitment_audit import build_recruitment_audit
 from .employment_validation import validate_hired_employment_consistency
 from .economy_ledger import validate_economy_ledger
@@ -209,6 +210,11 @@ class AgentManagerWorkspace:
             github_frame,
             text="Historia statusów aplikacji",
             command=self._show_application_history,
+        ).pack(side="left", padx=(8, 0))
+        ttk.Button(
+            github_frame,
+            text="Historia statusów naborów",
+            command=self._show_recruitment_history,
         ).pack(side="left", padx=(8, 0))
         ttk.Button(
             github_frame,
@@ -1189,6 +1195,71 @@ class AgentManagerWorkspace:
             tree.insert("", "end", values=tuple(row.get(column, "") for column in columns))
         if not rows:
             ttk.Label(window, text="Historia nie zawiera jeszcze żadnych zdarzeń.").pack(pady=8)
+
+    def _show_recruitment_history(self):
+        try:
+            authorize_audited_read(
+                self.root_path, self.domain_admin_policy, self.domain_admin_actor,
+                "domain_report_reader", "read_recruitment_status_history",
+                RECRUITMENT_HISTORY_PATH,
+            )
+            if getattr(self, "_last_domain_files", None) is None:
+                raise ValueError("Najpierw odczytaj i zweryfikuj snapshot rejestrów GitHub.")
+            history_csv = self._last_domain_files.get(RECRUITMENT_HISTORY_PATH)
+            if history_csv is None:
+                raise ValueError("Snapshot nie zawiera rejestru historii statusów naborów.")
+            openings_csv = self._last_domain_files.get("society/applications/RECRUITMENT_OPENINGS.csv")
+            if openings_csv is None:
+                raise ValueError("Snapshot nie zawiera rejestru RECRUITMENT_OPENINGS.csv.")
+            validate_recruitment_status_history(
+                history_csv,
+                openings_csv=openings_csv,
+            )
+            rows = list(csv.DictReader(io.StringIO(history_csv, newline="")))
+        except (AuthorizationError, ValueError, OSError, KeyError) as exc:
+            messagebox.showerror("Historia naborów — brak dostępu", str(exc), parent=self.root)
+            return
+
+        window = tk.Toplevel(self.root)
+        window.title("Historia statusów naborów — tylko odczyt")
+        window.geometry("1050x460")
+        window.transient(self.root)
+        self.admin_sensitive_windows.append(window)
+        columns = (
+            "event_id", "opening_id", "previous_status", "next_status",
+            "changed_at", "changed_by", "approval_reference",
+        )
+        labels = {
+            "event_id": "Event ID", "opening_id": "Nabór",
+            "previous_status": "Poprzedni status", "next_status": "Nowy status",
+            "changed_at": "Data", "changed_by": "Zatwierdził",
+            "approval_reference": "Podstawa zatwierdzenia",
+        }
+        widths = {
+            "event_id": 145, "opening_id": 135, "previous_status": 135,
+            "next_status": 125, "changed_at": 150, "changed_by": 145,
+            "approval_reference": 230,
+        }
+        frame = ttk.Frame(window, padding=8)
+        frame.pack(fill="both", expand=True)
+        tree = ttk.Treeview(frame, columns=columns, show="headings", height=14)
+        for column in columns:
+            tree.heading(column, text=labels[column])
+            tree.column(column, width=widths[column], minwidth=90, anchor="w")
+        vertical = ttk.Scrollbar(frame, orient="vertical", command=tree.yview)
+        horizontal = ttk.Scrollbar(frame, orient="horizontal", command=tree.xview)
+        tree.configure(yscrollcommand=vertical.set, xscrollcommand=horizontal.set)
+        tree.grid(row=0, column=0, sticky="nsew")
+        vertical.grid(row=0, column=1, sticky="ns")
+        horizontal.grid(row=1, column=0, sticky="ew")
+        frame.rowconfigure(0, weight=1)
+        frame.columnconfigure(0, weight=1)
+        for row in rows:
+            tree.insert("", "end", values=tuple(row.get(column, "") for column in columns))
+        if not rows:
+            ttk.Label(frame, text="Historia nie zawiera jeszcze żadnych zdarzeń.").grid(
+                row=2, column=0, sticky="w", pady=(8, 0)
+            )
 
     def _show_recruitment_audit(self):
         try:
