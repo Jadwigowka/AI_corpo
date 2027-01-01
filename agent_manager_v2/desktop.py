@@ -32,6 +32,9 @@ class CommunicationWindow:
         self.root.geometry("1240x780")
         self.agent_ids = visible_mailbox_agent_ids(service, admin_actor)
         self.messages: list[dict] = []
+        self.threads: list[dict] = []
+        self.current_thread_messages: list[dict] = []
+        self.current_thread_id: str | None = None
         self._build()
         if self.agent_ids:
             self.agent_box.current(0)
@@ -71,14 +74,20 @@ class CommunicationWindow:
         self.tabs.pack(fill="both", expand=True)
         inbox_tab = ttk.Frame(self.tabs, padding=5)
         sent_tab = ttk.Frame(self.tabs, padding=5)
+        thread_tab = ttk.Frame(self.tabs, padding=5)
         self.tabs.add(inbox_tab, text="Odebrane")
         self.tabs.add(sent_tab, text="Wysłane")
+        self.tabs.add(thread_tab, text="Wątki")
+        self.thread_tab = thread_tab
         self.inbox = tk.Listbox(inbox_tab, height=20, exportselection=False)
         self.inbox.pack(fill="both", expand=True)
         self.sent_list = tk.Listbox(sent_tab, height=20, exportselection=False)
         self.sent_list.pack(fill="both", expand=True)
+        self.thread_list = tk.Listbox(thread_tab, height=20, exportselection=False)
+        self.thread_list.pack(fill="both", expand=True)
         self.inbox.bind("<<ListboxSelect>>", lambda _event: self.show_selected(self.inbox))
         self.sent_list.bind("<<ListboxSelect>>", lambda _event: self.show_selected(self.sent_list))
+        self.thread_list.bind("<<ListboxSelect>>", lambda _event: self.show_thread())
 
         ttk.Label(left, text="Podgląd wiadomości").pack(anchor="w", pady=(8, 0))
         self.preview = tk.Text(left, height=13, wrap="word", state="disabled")
@@ -125,6 +134,9 @@ class CommunicationWindow:
             self.sender_var.set(agent_id)
         incoming = self.service.admin_inbox(agent_id, self.admin_actor) if agent_id else []
         outgoing = self.service.admin_sent(agent_id, self.admin_actor) if agent_id else []
+        threads = self.service.admin_threads(agent_id, self.admin_actor) if agent_id else []
+        self.current_thread_messages = []
+        self.current_thread_id = None
         query = self.search_var.get().strip().casefold()
         kind = self.filter_var.get()
 
@@ -141,11 +153,35 @@ class CommunicationWindow:
 
         self.incoming = filtered(incoming)
         self.outgoing = filtered(outgoing)
+        self.threads = [
+            thread for thread in threads
+            if (kind == "ALL" or thread.get("latest_type") == kind)
+            and (
+                not query
+                or query in " ".join((
+                    thread.get("latest_subject", ""),
+                    thread.get("latest_sender_id", ""),
+                    " ".join(thread.get("participants", [])),
+                    thread.get("thread_id", ""),
+                )).casefold()
+            )
+        ]
         self._fill_list(self.inbox, self.incoming)
         self._fill_list(self.sent_list, self.outgoing)
+        self._fill_thread_list()
         self.preview.configure(state="normal")
         self.preview.delete("1.0", tk.END)
         self.preview.configure(state="disabled")
+
+    def _fill_thread_list(self) -> None:
+        self.thread_list.delete(0, tk.END)
+        for thread in self.threads:
+            self.thread_list.insert(
+                tk.END,
+                f'{thread["latest_timestamp"][:19]} | {thread["message_count"]} wiadomości '
+                f'({thread["unread_count"]} nieprzeczytanych) | '
+                f'{thread["latest_sender_id"]} | {thread["latest_subject"]}',
+            )
 
     @staticmethod
     def _fill_list(widget: tk.Listbox, messages: list[dict]) -> None:
@@ -184,7 +220,65 @@ class CommunicationWindow:
         self.preview.insert("1.0", text)
         self.preview.configure(state="disabled")
 
+    def show_thread(self) -> None:
+        selection = self.thread_list.curselection()
+        if not selection:
+            return
+        thread = self.threads[selection[0]]
+        agent_id = self.agent_var.get()
+        messages = self.service.admin_thread(
+            agent_id, thread["thread_id"], self.admin_actor
+        )
+        self.current_thread_id = thread["thread_id"]
+        self.current_thread_messages = messages
+        blocks = []
+        for message in messages:
+            recipient_status = ", ".join(
+                f"{recipient}: {details['status']}"
+                for recipient, details in message.get("recipient_status", {}).items()
+            )
+            blocks.append(
+                f'{message["timestamp"]} | {message["sender_id"]} -> '
+                f'{", ".join(message["recipient_ids"])}\n'
+                f'{message["subject"]} | {message["type"]} | '
+                f'{message["status"]} | {recipient_status or "brak"}\n\n'
+                f'{message["body"]}'
+            )
+        self.preview.configure(state="normal")
+        self.preview.delete("1.0", tk.END)
+        self.preview.insert("1.0", ("\n\n" + ("-" * 48) + "\n\n").join(blocks))
+        self.preview.configure(state="disabled")
+
     def reply(self) -> None:
+        if self.tabs.select() == str(self.thread_tab):
+            if not self.current_thread_messages:
+                messagebox.showwarning("Brak wyboru", "Wybierz wątek.", parent=self.root)
+                return
+            agent_id = self.agent_var.get()
+            message = self.current_thread_messages[-1]
+            if message["sender_id"] == agent_id:
+                recipients = [
+                    recipient for recipient in message.get("recipient_ids", [])
+                    if recipient != agent_id
+                ]
+            elif agent_id in message.get("recipient_ids", []):
+                recipients = [message["sender_id"]]
+            else:
+                recipients = []
+            if not recipients:
+                messagebox.showwarning(
+                    "Brak odbiorcy", "Nie można odpowiedzieć w tym wątku.", parent=self.root
+                )
+                return
+            self.to_var.set(", ".join(recipients))
+            self.subject.delete(0, tk.END)
+            subject = message["subject"]
+            self.subject.insert(0, subject if subject.lower().startswith("re:") else f"Re: {subject}")
+            self.reply_to = message["message_id"]
+            self.type_var.set("DIRECT")
+            self.body.delete("1.0", tk.END)
+            self.body.focus_set()
+            return
         selection = self.inbox.curselection()
         if not selection:
             messagebox.showwarning("Brak wyboru", "Wybierz wiadomość z Odebranych.", parent=self.root)

@@ -173,6 +173,156 @@ class CommunicationService:
         return [self._with_status(item, status_index) for item in messages]
 
 
+
+    @staticmethod
+    def _is_thread_participant(message: dict[str, Any], agent_id: str) -> bool:
+        return agent_id == message.get("sender_id") or agent_id in message.get("recipient_ids", [])
+
+    def _thread_messages(self, thread_id: str) -> list[dict[str, Any]]:
+        messages = [
+            message for message in self._messages().values()
+            if message.get("thread_id", message.get("message_id")) == thread_id
+        ]
+        return sorted(messages, key=lambda message: message.get("timestamp", ""))
+
+    def _thread_summaries_for_agent(self, agent_id: str) -> list[dict[str, Any]]:
+        statuses = self._status_index()
+        grouped: dict[str, dict[str, Any]] = {}
+        for message in self._messages().values():
+            if not self._is_thread_participant(message, agent_id):
+                continue
+            thread_id = message.get("thread_id", message.get("message_id"))
+            summary = grouped.setdefault(thread_id, {
+                "thread_id": thread_id,
+                "message_count": 0,
+                "unread_count": 0,
+                "latest_timestamp": "",
+                "latest_message_id": "",
+                "latest_subject": "",
+                "latest_sender_id": "",
+                "latest_type": "",
+                "participants": set(),
+            })
+            summary["message_count"] += 1
+            summary["participants"].update(
+                [message.get("sender_id", ""), *message.get("recipient_ids", [])]
+            )
+            recipient_events = statuses.get(message["message_id"], {}).get("recipients", {}).get(agent_id, {})
+            recipient_status = (
+                "READ" if recipient_events.get("read_at")
+                else "DELIVERED" if recipient_events.get("delivered_at")
+                else "SENT"
+            )
+            if agent_id in message.get("recipient_ids", []) and recipient_status != "READ":
+                summary["unread_count"] += 1
+            if message.get("timestamp", "") >= summary["latest_timestamp"]:
+                summary["latest_timestamp"] = message.get("timestamp", "")
+                summary["latest_message_id"] = message["message_id"]
+                summary["latest_subject"] = message.get("subject", "")
+                summary["latest_sender_id"] = message.get("sender_id", "")
+                summary["latest_type"] = message.get("message_type", "")
+        result = []
+        for summary in grouped.values():
+            summary["participants"] = sorted(item for item in summary["participants"] if item)
+            result.append(summary)
+        return sorted(
+            result,
+            key=lambda item: (item["latest_timestamp"], item["thread_id"]),
+            reverse=True,
+        )
+
+    def list_threads(self, agent_id: str) -> list[dict[str, Any]]:
+        if agent_id not in self.agents:
+            raise CommunicationError(f"Unknown mailbox agent ID: {agent_id}")
+        self._record_access_audit(
+            agent_id,
+            {"message_id": f"threads/{agent_id}", "classification": "PRIVATE"},
+            "ALLOWED",
+            action="list_mailbox_threads",
+        )
+        return self._thread_summaries_for_agent(agent_id)
+
+    def read_thread(self, thread_id: str, agent_id: str) -> list[dict[str, Any]]:
+        if agent_id not in self.agents:
+            raise CommunicationError(f"Unknown mailbox agent ID: {agent_id}")
+        messages = self._thread_messages(thread_id)
+        visible = [
+            message for message in messages
+            if self._is_thread_participant(message, agent_id)
+        ]
+        if not visible:
+            self._record_access_audit(
+                agent_id,
+                {"message_id": f"thread/{thread_id}", "classification": "PRIVATE"},
+                "DENIED",
+                action="read_mailbox_thread",
+            )
+            raise CommunicationError("Thread is unavailable to this mailbox.")
+        statuses = self._status_index()
+        for message in visible:
+            self._record_access_audit(
+                agent_id, message, "ALLOWED", action="read_mailbox_thread_message"
+            )
+        return [self._with_status(message, statuses) for message in visible]
+
+    def admin_threads(self, agent_id: str, actor) -> list[dict[str, Any]]:
+        try:
+            self._authorize_admin_read(agent_id, actor)
+        except CommunicationError:
+            self._record_access_audit(
+                str(getattr(actor, "actor_id", "UNKNOWN")),
+                {"message_id": f"threads/{agent_id}", "classification": "PRIVATE"},
+                "DENIED",
+                action="admin_list_mailbox_threads",
+                organization_id=str(getattr(actor, "organization_id", "")),
+            )
+            raise
+        self._record_access_audit(
+            actor.actor_id,
+            {"message_id": f"threads/{agent_id}", "classification": "PRIVATE"},
+            "ALLOWED",
+            action="admin_list_mailbox_threads",
+            organization_id=actor.organization_id,
+        )
+        return self._thread_summaries_for_agent(agent_id)
+
+    def admin_thread(self, agent_id: str, thread_id: str, actor) -> list[dict[str, Any]]:
+        try:
+            self._authorize_admin_read(agent_id, actor)
+        except CommunicationError:
+            self._record_access_audit(
+                str(getattr(actor, "actor_id", "UNKNOWN")),
+                {"message_id": f"thread/{thread_id}", "classification": "PRIVATE"},
+                "DENIED",
+                action="admin_read_mailbox_thread",
+                organization_id=str(getattr(actor, "organization_id", "")),
+            )
+            raise
+        messages = self._thread_messages(thread_id)
+        visible = [
+            message for message in messages
+            if self._is_thread_participant(message, agent_id)
+        ]
+        if not visible:
+            self._record_access_audit(
+                actor.actor_id,
+                {"message_id": f"thread/{thread_id}", "classification": "PRIVATE"},
+                "DENIED",
+                action="admin_read_mailbox_thread",
+                organization_id=actor.organization_id,
+            )
+            raise CommunicationError("Thread is unavailable to this mailbox.")
+        statuses = self._status_index()
+        for message in visible:
+            self._record_access_audit(
+                actor.actor_id,
+                message,
+                "ALLOWED",
+                action="admin_read_mailbox_thread_message",
+                organization_id=actor.organization_id,
+            )
+        return [self._with_status(message, statuses) for message in visible]
+
     def admin_send(
         self,
         sender_id: str,
@@ -578,6 +728,13 @@ class CommunicationService:
             "reply_to": reply_to,
             "attachments": [],
         }
+        self._record_access_audit(
+            sender_id,
+            message,
+            "ALLOWED",
+            action="send_mailbox_message",
+            organization_id=self._organization(sender) or None,
+        )
         self._append_jsonl(self.mailbox_file, message)
 
         # Delivery is recorded when the recipient actually retrieves the inbox,
@@ -666,6 +823,30 @@ class AgentMailbox:
         message_type: str = "DIRECT",
         reply_to: str | None = None,
     ) -> dict[str, Any]:
+        if message_type not in {"DIRECT", "INTERNAL"}:
+            raise CommunicationError("Agents may send only DIRECT or INTERNAL messages.")
+        if not isinstance(recipient_ids, list) or not recipient_ids:
+            raise CommunicationError("Agent messages require an explicit recipient list.")
+        if any(not isinstance(item, str) or not item for item in recipient_ids):
+            raise CommunicationError("Recipient IDs must be non-empty text.")
+        if len(recipient_ids) > 10 or len(set(recipient_ids)) != len(recipient_ids):
+            raise CommunicationError("Agent messages allow 1–10 unique recipients.")
+        sender = self.service.agents[self.agent_id]
+        sender_org = self.service._organization(sender)
+        if not sender_org:
+            raise CommunicationError("An agent without a current organization cannot send new agent messages.")
+        for recipient_id in recipient_ids:
+            recipient = self.service.agents.get(recipient_id)
+            if (
+                not recipient
+                or not isinstance(recipient.get("runtime_status"), str)
+                or recipient["runtime_status"].strip().casefold() != "verified"
+            ):
+                raise CommunicationError(f"Recipient is not a verified agent: {recipient_id}")
+            if not reply_to and self.service._organization(recipient) != sender_org:
+                raise CommunicationError("Recipients must belong to the same organization as the sender.")
+            if recipient_id == self.agent_id:
+                raise CommunicationError("An agent cannot send a message to itself.")
         return self.service.send(
             sender_id=self.agent_id,
             recipient_ids=recipient_ids,
@@ -680,6 +861,23 @@ class AgentMailbox:
 
     def sent(self) -> list[dict[str, Any]]:
         return self.service.sent(self.agent_id)
+
+    def threads(self) -> list[dict[str, Any]]:
+        return self.service.list_threads(self.agent_id)
+
+    def thread(self, thread_id: str) -> list[dict[str, Any]]:
+        messages = self.service.read_thread(thread_id, self.agent_id)
+        result = []
+        for message in messages:
+            recipient_status = message.get("recipient_status", {}).get(self.agent_id, {}).get("status")
+            if (
+                self.agent_id in message.get("recipient_ids", [])
+                and recipient_status not in {"READ", "REPLIED"}
+            ):
+                result.append(self.service.mark_read(message["message_id"], self.agent_id))
+            else:
+                result.append(message)
+        return result
 
     def read(self, message_id: str) -> dict[str, Any]:
         return self.service.mark_read(message_id, self.agent_id)
@@ -706,10 +904,11 @@ class AgentMailbox:
         )
         if not recipients or self.agent_id in recipients:
             raise CommunicationError("The original message has no eligible reply recipient.")
-        return self.send(
-            recipients,
-            subject,
-            body,
+        return self.service.send(
+            sender_id=self.agent_id,
+            recipient_ids=recipients,
+            subject=subject,
+            body=body,
             message_type="DIRECT",
             reply_to=original_message_id,
         )

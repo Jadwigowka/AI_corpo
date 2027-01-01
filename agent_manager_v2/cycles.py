@@ -11,6 +11,7 @@ from .providers import ChatCompletionClient, ProviderError
 from .github_adapter import CHANGE_MARKER, GitHubAdapter, GitHubAdapterError
 from .registry import AuditReport
 from .runtime import AgentRuntimeGateway, RuntimeGateError
+from .communication import CommunicationError
 from .development import DevelopmentProposalError, DevelopmentProposalStore
 from .usage import is_peak_utc
 from .context_optimizer import (
@@ -25,6 +26,71 @@ MAX_CYCLE_HISTORY = 24
 
 class CycleError(RuntimeError):
     pass
+
+
+MAIL_ACTION_START = "<AI_CORPO_MAIL>"
+MAIL_ACTION_END = "</AI_CORPO_MAIL>"
+
+
+def extract_agent_mail_action(answer: str) -> tuple[str, dict | None]:
+    start = answer.find(MAIL_ACTION_START)
+    end = answer.find(MAIL_ACTION_END)
+    if start == -1 and end == -1:
+        return answer, None
+    if start == -1 or end == -1 or end < start:
+        raise CycleError("Malformed AI_CORPO_MAIL action block.")
+    if answer.find(MAIL_ACTION_START, start + len(MAIL_ACTION_START)) != -1:
+        raise CycleError("Only one AI_CORPO_MAIL action is allowed per cycle.")
+    if answer.find(MAIL_ACTION_END, end + len(MAIL_ACTION_END)) != -1:
+        raise CycleError("Only one AI_CORPO_MAIL action is allowed per cycle.")
+    raw = answer[start + len(MAIL_ACTION_START):end].strip()
+    try:
+        payload = json.loads(raw)
+    except json.JSONDecodeError as exc:
+        raise CycleError(f"Invalid AI_CORPO_MAIL JSON: {exc.msg}") from exc
+    if not isinstance(payload, dict):
+        raise CycleError("AI_CORPO_MAIL must contain one JSON object.")
+    allowed = {"to", "subject", "body", "type", "reply_to"}
+    if set(payload) - allowed:
+        raise CycleError("AI_CORPO_MAIL contains unsupported fields.")
+    subject = payload.get("subject")
+    body = payload.get("body")
+    if not isinstance(subject, str) or not subject.strip() or len(subject) > 200:
+        raise CycleError("Mail subject must contain 1–200 characters.")
+    if not isinstance(body, str) or not body.strip() or len(body) > 5000:
+        raise CycleError("Mail body must contain 1–5000 characters.")
+    message_type = payload.get("type", "DIRECT")
+    if not isinstance(message_type, str):
+        raise CycleError("Mail type must be text.")
+    message_type = message_type.strip().upper()
+    if message_type not in {"DIRECT", "INTERNAL"}:
+        raise CycleError("Agents may request only DIRECT or INTERNAL messages.")
+    reply_to = payload.get("reply_to")
+    if reply_to is not None:
+        if not isinstance(reply_to, str) or not reply_to.strip():
+            raise CycleError("reply_to must be a non-empty message ID.")
+        if payload.get("to") not in (None, []):
+            raise CycleError("Replies must use reply_to without an explicit recipient list.")
+        if message_type != "DIRECT":
+            raise CycleError("Replies must use the DIRECT message type.")
+        action = {"reply_to": reply_to.strip(), "subject": subject.strip(), "body": body.strip()}
+    else:
+        recipients = payload.get("to")
+        if not isinstance(recipients, list) or not 1 <= len(recipients) <= 10:
+            raise CycleError("Agent messages require 1–10 explicit recipients.")
+        if any(not isinstance(item, str) or not item.strip() for item in recipients):
+            raise CycleError("Recipient IDs must be non-empty text.")
+        recipients = [item.strip() for item in recipients]
+        if len(set(recipients)) != len(recipients):
+            raise CycleError("Recipient IDs must be unique.")
+        action = {
+            "to": recipients,
+            "subject": subject.strip(),
+            "body": body.strip(),
+            "type": message_type,
+        }
+    cleaned = (answer[:start] + answer[end + len(MAIL_ACTION_END):]).strip()
+    return cleaned, action
 
 
 def partition_selected_agents(
@@ -102,6 +168,19 @@ class CycleRunner:
     @property
     def running(self) -> bool:
         return self.worker is not None and self.worker.is_alive()
+
+    def _execute_mail_action(self, agent_id: str, action: dict):
+        mailbox = self.gateway.mailbox_for(agent_id)
+        if action.get("reply_to"):
+            return mailbox.reply(
+                action["reply_to"], action["subject"], action["body"]
+            )
+        return mailbox.send(
+            action["to"],
+            action["subject"],
+            action["body"],
+            message_type=action["type"],
+        )
 
     def _world_config(self) -> dict:
         path = self.root / "core/WORLD_CONFIG.json"
@@ -542,7 +621,12 @@ class CycleRunner:
                         f"PROFILE:\n{bounded_text(json.dumps(context.profile, ensure_ascii=False), 3000, 'profile')}\n"
                         f"PERSONALITY:\n{bounded_text(context.memory['osobowosc.md'], 2500, 'personality')}\n"
                         f"PERSONAL MEMORY:\n{bounded_text(context.memory['pamiec.md'], 3000, 'personal memory')}\n"
-                        f"INBOX:\n{bounded_text(json.dumps(list(context.inbox[-8:]), ensure_ascii=False), 2500, 'inbox')}"
+                        f"INBOX:\n{bounded_text(json.dumps(list(context.inbox[-8:]), ensure_ascii=False), 2500, 'inbox')}\n"
+                         "MAIL ACTION PROTOCOL: To send one message, append exactly one <AI_CORPO_MAIL> JSON block. "
+                         "For a new message use {\"to\":[\"AGENT-ID\"],\"subject\":\"...\",\"body\":\"...\",\"type\":\"DIRECT\"}. "
+                         "Use only DIRECT or INTERNAL, and only verified colleagues in your own organization. "
+                         "To reply, use {\"reply_to\":\"MESSAGE-ID\",\"subject\":\"...\",\"body\":\"...\"}. "
+                         "Do not claim a message was sent; the manager confirms delivery after validation."
                     )
                     messages = [
                         {"role": "system", "content": CORE_SYSTEM_PROMPT},
@@ -561,10 +645,27 @@ class CycleRunner:
                     )
                     if not isinstance(answer, str) or not answer.strip():
                         raise CycleError("Agent returned an empty work result.")
+                    answer, mail_action = extract_agent_mail_action(answer)
+                    mail_confirmation = ""
+                    if mail_action is not None:
+                        try:
+                            sent_message = self._execute_mail_action(agent_id, mail_action)
+                            mail_confirmation = (
+                                f"\n\n[Message sent: {sent_message['message_id']} "
+                                f"to {', '.join(sent_message['recipient_ids'])}.]"
+                            )
+                            self.on_event(
+                                "mail", agent_id,
+                                f"Sent message {sent_message['message_id']} to {', '.join(sent_message['recipient_ids'])}.",
+                            )
+                        except (CommunicationError, RuntimeGateError, ValueError) as exc:
+                            mail_confirmation = f"\n\n[Message not sent: {exc}]"
+                            self.on_event("warning", agent_id, f"Agent mail action rejected: {exc}")
                     consumed_message_ids = [
                         item["message_id"]
                         for item in context.inbox[-8:]
                         if isinstance(item.get("message_id"), str)
+                        and (mail_action is None or item["message_id"] != mail_action.get("reply_to"))
                     ]
                     if consumed_message_ids:
                         self.gateway.mark_inbox_read(agent_id, consumed_message_ids)
@@ -586,6 +687,7 @@ class CycleRunner:
                         except DevelopmentProposalError as exc:
                             status_text = answer.split(CHANGE_MARKER, 1)[0].rstrip()
                             status_text += f"\\n\\n[Simulator proposal rejected: {exc}]"
+                    status_text += mail_confirmation
                     if work_item is not None and company_service is not None:
                         submitted = company_service.submit_work_item(
                             work_item["work_item_id"],

@@ -103,6 +103,30 @@ class CommunicationServiceTests(unittest.TestCase):
         self.assertEqual(agent_view[0]["status"], "DELIVERED")
         self.assertEqual(self.mailbox_a.sent()[0]["status"], "DELIVERED")
 
+
+    def test_agent_message_sends_are_audited_without_content(self):
+        message = self._send()
+        audit_path = self.root / "agent_manager_data" / "data_access_audit.jsonl"
+        rows = [json.loads(line) for line in audit_path.read_text(encoding="utf-8").splitlines()]
+        send_event = next(row for row in rows if row["action"] == "send_mailbox_message")
+        self.assertEqual(send_event["actor_id"], "AGENT-A")
+        self.assertEqual(send_event["resource_id"], f"mailbox/{message['message_id']}")
+        self.assertEqual(send_event["decision"], "ALLOWED")
+        self.assertNotIn("subject", send_event)
+        self.assertNotIn("body", send_event)
+
+    def test_agent_message_send_fails_closed_when_access_audit_is_a_symlink(self):
+        data_dir = self.root / "agent_manager_data"
+        data_dir.mkdir(exist_ok=True)
+        outside = self.root / "outside-send-audit.jsonl"
+        outside.write_text("", encoding="utf-8")
+        audit_path = data_dir / "data_access_audit.jsonl"
+        audit_path.symlink_to(outside)
+        with self.assertRaisesRegex(CommunicationError, "audit logging failed"):
+            self._send()
+        self.assertFalse(self.service.mailbox_file.exists())
+        self.assertEqual(outside.read_text(encoding="utf-8"), "")
+
     def test_participant_mailbox_reads_are_audited_without_message_content(self):
         message = self._send()
         audit_path = self.root / "agent_manager_data" / "data_access_audit.jsonl"
@@ -187,6 +211,112 @@ class CommunicationServiceTests(unittest.TestCase):
         self.assertEqual(global_send["sender_id"], "AGENT-C")
 
 
+
+
+    def test_new_agent_messages_are_limited_to_verified_same_organization_peers(self):
+        with self.assertRaisesRegex(CommunicationError, "same organization"):
+            self.mailbox_a.send(
+                ["AGENT-C"], "Cross-org", "This should be blocked."
+            )
+        with self.assertRaisesRegex(CommunicationError, "verified agent"):
+            self.mailbox_a.send(
+                ["CANDIDATE-D"], "Candidate", "Unverified recipients are blocked."
+            )
+        with self.assertRaisesRegex(CommunicationError, "only DIRECT or INTERNAL"):
+            self.mailbox_a.send(
+                ["AGENT-B"], "Public", "Agent broadcast is not allowed.",
+                message_type="PUBLIC",
+            )
+
+    def test_agent_can_reply_to_an_existing_cross_organization_candidate_message(self):
+        application = self.service.send(
+            sender_id="CANDIDATE-D",
+            recipient_ids=["AGENT-A"],
+            subject="Application",
+            body="I would like to apply.",
+        )
+        reply = self.mailbox_a.reply(
+            application["message_id"],
+            "Re: Application",
+            "Please provide more details.",
+        )
+        self.assertEqual(reply["sender_id"], "AGENT-A")
+        self.assertEqual(reply["recipient_ids"], ["CANDIDATE-D"])
+        self.assertEqual(reply["thread_id"], application["thread_id"])
+
+    def test_agent_threads_are_scoped_to_messages_the_agent_participates_in(self):
+        original = self.service.send(
+            sender_id="AGENT-A",
+            recipient_ids=["AGENT-B", "AGENT-C"],
+            subject="Group discussion",
+            body="Initial message.",
+        )
+        reply = self.service.send(
+            sender_id="AGENT-B",
+            recipient_ids=["AGENT-A"],
+            subject="Re: Group discussion",
+            body="Private reply to sender.",
+            reply_to=original["message_id"],
+        )
+        self.assertEqual(original["thread_id"], reply["thread_id"])
+
+        agent_b_threads = self.service.list_threads("AGENT-B")
+        self.assertEqual(len(agent_b_threads), 1)
+        self.assertEqual(agent_b_threads[0]["message_count"], 2)
+        self.assertEqual(agent_b_threads[0]["thread_id"], original["thread_id"])
+
+        b_messages = self.service.read_thread(original["thread_id"], "AGENT-B")
+        c_messages = self.service.read_thread(original["thread_id"], "AGENT-C")
+        self.assertEqual([item["message_id"] for item in b_messages], [
+            original["message_id"], reply["message_id"],
+        ])
+        self.assertEqual([item["message_id"] for item in c_messages], [
+            original["message_id"],
+        ])
+        with self.assertRaisesRegex(CommunicationError, "unavailable"):
+            self.service.read_thread(original["thread_id"], "CANDIDATE-D")
+
+    def test_agent_mailbox_exposes_thread_list_and_thread_read(self):
+        original = self._send()
+        mailbox = AgentMailbox(self.service, "AGENT-B")
+        threads = mailbox.threads()
+        self.assertEqual(threads[0]["thread_id"], original["thread_id"])
+        self.assertEqual(threads[0]["unread_count"], 1)
+        messages = mailbox.thread(original["thread_id"])
+        self.assertEqual(messages[0]["message_id"], original["message_id"])
+        self.assertEqual(messages[0]["recipient_status"]["AGENT-B"]["status"], "READ")
+        self.assertEqual(mailbox.threads()[0]["unread_count"], 0)
+
+    def test_admin_thread_reads_are_scoped_to_selected_mailbox_and_global_grant(self):
+        original = self.service.send(
+            sender_id="AGENT-A",
+            recipient_ids=["AGENT-B", "AGENT-C"],
+            subject="Cross-org thread",
+            body="Initial cross-org message.",
+        )
+        org_threads = self.service.admin_threads("AGENT-B", self.admin_actor)
+        self.assertEqual(org_threads[0]["thread_id"], original["thread_id"])
+        org_messages = self.service.admin_thread(
+            "AGENT-B", original["thread_id"], self.admin_actor
+        )
+        self.assertEqual(len(org_messages), 1)
+        with self.assertRaisesRegex(CommunicationError, "outside their organization"):
+            self.service.admin_threads("AGENT-C", self.admin_actor)
+
+        global_actor = self.authenticator.authenticate("GLOBAL-ADMIN", "GLOBAL")
+        global_policy = AuthorizationPolicy(
+            {("GLOBAL", "communications_admin"): frozenset({"GLOBAL-ADMIN"})},
+            self.authenticator,
+        )
+        self.service.set_admin_authorization(global_policy)
+        global_threads = self.service.admin_threads("AGENT-C", global_actor)
+        self.assertEqual(global_threads[0]["thread_id"], original["thread_id"])
+        global_messages = self.service.admin_thread(
+            "AGENT-C", original["thread_id"], global_actor
+        )
+        self.assertEqual(len(global_messages), 1)
+        self.assertEqual(global_messages[0]["message_id"], original["message_id"])
+
     def test_admin_send_requires_org_scoped_grant_and_audits_without_content(self):
         message = self.service.admin_send(
             sender_id="AGENT-A",
@@ -256,6 +386,7 @@ class CommunicationServiceTests(unittest.TestCase):
         self.assertEqual(self.mailbox_b.get(message["message_id"])["status"], "SENT")
 
     def test_multi_recipient_status_tracks_each_recipient_independently(self):
+        self.service.agents["AGENT-C"]["current_organization_id"] = "ORG-1"
         message = self._send(["AGENT-B", "AGENT-C"])
         self.assertEqual(message["status"], "SENT")
         self.mailbox_c.inbox()
