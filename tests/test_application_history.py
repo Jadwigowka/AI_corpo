@@ -6,7 +6,9 @@ from agent_manager_v2.application_history import (
     ApplicationHistoryError,
     STATUS_HISTORY_FIELDS,
     append_application_status_event,
+    build_application_status_update,
 )
+from agent_manager_v2.domain_validation import APPLICATION_FIELDS
 
 
 EMPTY_HISTORY = ",".join(STATUS_HISTORY_FIELDS) + "\n"
@@ -117,6 +119,46 @@ class ApplicationHistoryTests(unittest.TestCase):
                 changed_at="2027-01-01",
                 changed_by="HR-001",
             )
+
+    def test_builds_application_and_history_updates_together(self):
+        row = {field: "" for field in APPLICATION_FIELDS}
+        row.update({
+            "application_id": "APP-001",
+            "agent_id": "AGENT-001",
+            "organization_id": "AI-CORPO-000",
+            "opening_id": "OPEN-001",
+            "position_id": "POS-001",
+            "position_title_snapshot": "Engineer",
+            "status": "SUBMITTED",
+            "status_updated_at": "2027-01-01",
+        })
+        stream = io.StringIO(newline="")
+        writer = csv.DictWriter(stream, fieldnames=APPLICATION_FIELDS, lineterminator="\\n")
+        writer.writeheader()
+        writer.writerow(row)
+
+        proposed = build_application_status_update(
+            stream.getvalue(),
+            EMPTY_HISTORY,
+            event_id="EVT-001",
+            application_id="APP-001",
+            next_status="UNDER_REVIEW",
+            updated_at="2027-01-02",
+            changed_by="HR-001",
+            decision_note="Review started",
+        )
+        self.assertEqual(
+            set(proposed),
+            {
+                "society/applications/APPLICATIONS.csv",
+                "society/applications/APPLICATION_STATUS_HISTORY.csv",
+            },
+        )
+        updated = next(csv.DictReader(io.StringIO(proposed["society/applications/APPLICATIONS.csv"])))
+        event = next(csv.DictReader(io.StringIO(proposed["society/applications/APPLICATION_STATUS_HISTORY.csv"])))
+        self.assertEqual(updated["status"], "UNDER_REVIEW")
+        self.assertEqual(event["previous_status"], "SUBMITTED")
+        self.assertEqual(event["next_status"], "UNDER_REVIEW")
 
 
 if __name__ == "__main__":
