@@ -189,6 +189,8 @@ class DomainWritePlanner:
             DomainCommandType.CONFIRM_EMPLOYMENT_START,
         } and set(proposed_files) != allowed:
             raise PlanValidationError("Employment commands must update every required Society/HR register in one operation.")
+        if command.command_type == DomainCommandType.UPDATE_APPLICATION_STATUS and set(proposed_files) != allowed:
+            raise PlanValidationError("Application status updates must change APPLICATIONS.csv and APPLICATION_STATUS_HISTORY.csv atomically.")
         if not proposed_files:
             raise PlanValidationError("A write plan must contain at least one file change.")
         if set(proposed_files) - allowed:
