@@ -56,7 +56,7 @@ def build_recruitment_audit(files: Mapping[str, str]) -> RecruitmentAudit:
     }
     if openings and not required_opening.issubset(openings[0]):
         raise ValueError("Recruitment openings CSV is missing required columns.")
-    if applications and not {"opening_id", "status"}.issubset(applications[0]):
+    if applications and not {"application_id", "organization_id", "opening_id", "status"}.issubset(applications[0]):
         raise ValueError("Applications CSV is missing required columns.")
 
     position_index: dict[tuple[str, str], str] = {}
@@ -93,12 +93,14 @@ def build_recruitment_audit(files: Mapping[str, str]) -> RecruitmentAudit:
     warnings: list[str] = []
     result: list[RecruitmentAuditRow] = []
     seen: set[str] = set()
+    opening_organizations: dict[str, str] = {}
     for opening in openings:
         opening_id = opening["opening_id"].strip()
         if not opening_id or opening_id in seen:
             raise ValueError(f"Empty or duplicate opening_id: {opening_id!r}.")
         seen.add(opening_id)
         organization_id = opening["organization_id"].strip()
+        opening_organizations[opening_id] = organization_id
         position_id = opening["position_id"].strip()
         position_title = opening["position_title_snapshot"].strip()
         actual_title = position_index.get((organization_id, position_id))
@@ -128,6 +130,17 @@ def build_recruitment_audit(files: Mapping[str, str]) -> RecruitmentAudit:
     unknown_openings = sorted(set(counts) - seen)
     for opening_id in unknown_openings:
         warnings.append(f"Applications reference missing opening {opening_id}.")
+    for application in applications:
+        opening_id = application.get("opening_id", "").strip()
+        if opening_id in opening_organizations:
+            application_organization = application.get("organization_id", "").strip()
+            opening_organization = opening_organizations[opening_id]
+            if application_organization != opening_organization:
+                application_id = application.get("application_id", "").strip() or "<unknown>"
+                warnings.append(
+                    f"{application_id}: application organization {application_organization!r} "
+                    f"does not match opening {opening_id} organization {opening_organization!r}."
+                )
     return RecruitmentAudit(
         rows=tuple(sorted(result, key=lambda row: (row.organization_id, row.opening_id))),
         warnings=tuple(warnings),
