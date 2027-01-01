@@ -4,6 +4,7 @@ import csv
 import io
 import os
 import hmac
+import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import quote
@@ -19,14 +20,14 @@ from .registry import AuditReport, RegistryLoader
 from .runtime import AgentRuntimeGateway
 from .sessions import ManualChatService, ManualChatStore, SessionError
 from .domain_validation import validate_application_registries
-from .application_history import STATUS_HISTORY_PATH, validate_application_status_history
+from .application_history import STATUS_HISTORY_PATH, build_application_status_update, validate_application_status_history
 from .employment_validation import validate_hired_employment_consistency
 from .economy_ledger import validate_economy_ledger
 from .github_data_adapter import GitHubDataAdapter, UrllibGitHubTransport
 from .github_snapshot import GitHubSnapshotReader
 from .authorization import ActorAuthenticator, AuthorizationError, AuthorizationPolicy, authorize_audited_capability, authorize_audited_read, load_domain_permission_grants
 from .domain_write_service import DomainWriteService
-from .write_api import DomainWritePlanner
+from .write_api import DomainCommand, DomainCommandType, DomainWritePlanner
 from .platform_audit import PlatformAuditor
 from .development import DevelopmentProposalError, DevelopmentProposalStore
 from .github_adapter import GitHubAdapter, GitHubAdapterError
@@ -208,6 +209,11 @@ class AgentManagerWorkspace:
             text="Historia statusów aplikacji",
             command=self._show_application_history,
         ).pack(side="left", padx=(8, 0))
+        ttk.Button(
+            github_frame,
+            text="Przygotuj decyzję rekrutacyjną",
+            command=self._open_application_decision_preview,
+        ).pack(side="left", padx=(8, 0))
         self.domain_status = tk.StringVar(value="GitHub: nie sprawdzono")
         ttk.Label(github_frame, textvariable=self.domain_status).pack(side="left", padx=12)
         self.domain_snapshot_text = tk.Text(github_frame, height=6, wrap="word", state="disabled")
@@ -350,6 +356,7 @@ class AgentManagerWorkspace:
                 self.employment_tree.delete(item)
             self.employment_summary.set("Dane HR ukryte po wylogowaniu.")
         self._last_domain_files = None
+        self._last_domain_snapshot = None
         if hasattr(self, "domain_snapshot_text"):
             self.domain_snapshot_text.configure(state="normal")
             self.domain_snapshot_text.delete("1.0", tk.END)
@@ -1077,6 +1084,7 @@ class AgentManagerWorkspace:
             reader = self._domain_components()
             snapshot = reader.read_snapshot()
             self._last_domain_files = snapshot.files
+            self._last_domain_snapshot = snapshot
             validate_application_registries(snapshot.files, allow_hired=True)
             validate_hired_employment_consistency(snapshot.files)
             economy_ledger = validate_economy_ledger(snapshot.files)
@@ -1169,6 +1177,137 @@ class AgentManagerWorkspace:
             tree.insert("", "end", values=tuple(row.get(column, "") for column in columns))
         if not rows:
             ttk.Label(window, text="Historia nie zawiera jeszcze żadnych zdarzeń.").pack(pady=8)
+
+    def _open_application_decision_preview(self):
+        try:
+            authorize_audited_capability(
+                self.root_path, self.domain_admin_policy, self.domain_admin_actor,
+                "recruitment_decide", "prepare_application_decision_preview",
+                "society/applications/APPLICATIONS.csv",
+            )
+            if self.domain_admin_actor is None:
+                raise AuthorizationError("Wymagane jest uwierzytelnione konto administratora.")
+            if getattr(self, "_last_domain_snapshot", None) is None:
+                raise ValueError("Najpierw odczytaj i zweryfikuj snapshot GitHub.")
+            snapshot = self._last_domain_snapshot
+            rows = list(csv.DictReader(io.StringIO(
+                snapshot.files["society/applications/APPLICATIONS.csv"], newline=""
+            )))
+            eligible = [row for row in rows if row.get("status") not in {"HIRED", "DECLINED", "WITHDRAWN", "EXPIRED", "CANCELLED"}]
+            if not eligible:
+                raise ValueError("Brak aplikacji, których status można rozpatrzyć.")
+        except (AuthorizationError, ValueError, KeyError) as exc:
+            messagebox.showerror("Decyzja rekrutacyjna — brak dostępu", str(exc), parent=self.root)
+            return
+
+        window = tk.Toplevel(self.root)
+        window.title("Podgląd decyzji rekrutacyjnej — bez zapisu")
+        window.geometry("760x520")
+        window.transient(self.root)
+        self.admin_sensitive_windows.append(window)
+        frame = ttk.Frame(window, padding=12)
+        frame.pack(fill="both", expand=True)
+        ttk.Label(frame, text="Aplikacja").grid(row=0, column=0, sticky="w", pady=4)
+        labels = {
+            f"{row['application_id']} | {row.get('agent_id', '')} | {row.get('status', '')}": row
+            for row in eligible
+        }
+        selected = tk.StringVar(value=next(iter(labels)))
+        application_box = ttk.Combobox(frame, textvariable=selected, values=list(labels), state="readonly", width=68)
+        application_box.grid(row=0, column=1, sticky="ew", pady=4)
+        ttk.Label(frame, text="Nowy status").grid(row=1, column=0, sticky="w", pady=4)
+        status = tk.StringVar(value="UNDER_REVIEW")
+        ttk.Combobox(
+            frame, textvariable=status,
+            values=("UNDER_REVIEW", "OFFERED", "DECLINED", "CANCELLED"),
+            state="readonly", width=30,
+        ).grid(row=1, column=1, sticky="w", pady=4)
+        ttk.Label(frame, text="Uzasadnienie").grid(row=2, column=0, sticky="nw", pady=4)
+        note = tk.Text(frame, height=4, width=58, wrap="word")
+        note.grid(row=2, column=1, sticky="ew", pady=4)
+        ttk.Label(frame, text="Numer oferty (wymagany dla OFFERED)").grid(row=3, column=0, sticky="w", pady=4)
+        offer = tk.StringVar()
+        ttk.Entry(frame, textvariable=offer, width=42).grid(row=3, column=1, sticky="w", pady=4)
+        ttk.Label(frame, text="Data wygaśnięcia YYYY-MM-DD").grid(row=4, column=0, sticky="w", pady=4)
+        expiry = tk.StringVar()
+        ttk.Entry(frame, textvariable=expiry, width=22).grid(row=4, column=1, sticky="w", pady=4)
+        ttk.Label(
+            frame,
+            text=f"Aktor: {self.domain_admin_actor.actor_id} | Organizacja: {self.domain_admin_actor.organization_id}",
+        ).grid(row=5, column=0, columnspan=2, sticky="w", pady=6)
+        result = tk.Text(frame, height=12, wrap="word", state="disabled")
+        result.grid(row=7, column=0, columnspan=2, sticky="nsew", pady=(8, 0))
+        frame.columnconfigure(1, weight=1)
+        frame.rowconfigure(7, weight=1)
+
+        def prepare_preview():
+            try:
+                current_reader = self._domain_components()
+                fresh = current_reader.read_snapshot()
+                if fresh.commit_sha != snapshot.commit_sha:
+                    raise ValueError("Snapshot GitHub zmienił się od czasu otwarcia formularza. Odczytaj go ponownie.")
+                item = labels[selected.get()]
+                application_id = item["application_id"]
+                actor = self.domain_admin_actor
+                if actor is None or self.domain_admin_authenticator is None or not self.domain_admin_authenticator.verify(actor):
+                    raise AuthorizationError("Sesja administratora nie jest już ważna.")
+                if actor.organization_id != "GLOBAL" and actor.organization_id != item.get("organization_id", ""):
+                    raise AuthorizationError("Administrator may decide only applications belonging to their organization.")
+                changed_at = datetime.now(timezone.utc).date().isoformat()
+                proposed = build_application_status_update(
+                    fresh.files["society/applications/APPLICATIONS.csv"],
+                    fresh.files[STATUS_HISTORY_PATH],
+                    event_id="evt-" + uuid.uuid4().hex,
+                    application_id=application_id,
+                    next_status=status.get(),
+                    updated_at=changed_at,
+                    changed_by=actor.actor_id,
+                    decision_note=note.get("1.0", "end-1c").strip(),
+                    offer_reference=offer.get().strip(),
+                    expires_at=expiry.get().strip(),
+                )
+                command = DomainCommand(
+                    operation_id="preview-" + uuid.uuid4().hex,
+                    command_type=DomainCommandType.UPDATE_APPLICATION_STATUS,
+                    actor_id=actor.actor_id,
+                    actor_organization=actor.organization_id,
+                    reason="Recruitment decision preview; no write requested.",
+                    expected_head_sha=fresh.commit_sha,
+                    expected_record_versions={
+                        "application:" + application_id: fresh.record_versions["application:" + application_id]
+                    },
+                )
+                plan = self.domain_write_service.prepare(actor, command, fresh, proposed)
+                lines = [
+                    "PLAN GOTOWY — WYŁĄCZNIE PODGLĄD",
+                    f"Aplikacja: {application_id}",
+                    f"Zmiana: {item.get('status', '')} -> {status.get()}",
+                    f"Aktor zweryfikowany: {actor.actor_id}",
+                    f"Commit bazowy: {plan.base_commit_sha}",
+                    f"Hash planu: {plan.plan_sha256}",
+                    "Pliki objęte jedną operacją:",
+                ]
+                lines.extend(
+                    f"- {change.path} | SHA256: {change.content_sha256}"
+                    for change in plan.changes
+                )
+                lines.extend([
+                    "",
+                    "DomainWriteService.prepare() zakończył walidację.",
+                    "Nie wywołano execute(). Nie zapisano żadnego pliku ani commita.",
+                    "writes_enabled pozostaje False.",
+                ])
+                rendered = "\n".join(lines)
+            except Exception as exc:
+                rendered = f"Nie udało się przygotować planu:\n{type(exc).__name__}: {exc}\n\nNie wykonano zapisu."
+            result.configure(state="normal")
+            result.delete("1.0", tk.END)
+            result.insert("1.0", rendered)
+            result.configure(state="disabled")
+
+        ttk.Button(frame, text="Zweryfikuj i pokaż plan (bez zapisu)", command=prepare_preview).grid(
+            row=6, column=1, sticky="e", pady=6
+        )
 
     def _config(self):
         provider, model = self.provider.get(), self.model.get().strip()
