@@ -13,7 +13,7 @@ from agent_manager_v2.recruitment_history import (
 )
 
 
-EMPTY_HISTORY = ",".join(HISTORY_FIELDS) + "\\n"
+EMPTY_HISTORY = ",".join(HISTORY_FIELDS) + "\n"
 OPENINGS_FIELDS = (
     "opening_id", "organization_id", "position_id", "position_title_snapshot",
     "status", "opened_at", "closes_at", "approved_by", "approval_reference",
@@ -31,7 +31,7 @@ def opening_csv(status="DRAFT"):
         "status": status,
     })
     output = io.StringIO(newline="")
-    writer = csv.DictWriter(output, fieldnames=OPENINGS_FIELDS, lineterminator="\\n")
+    writer = csv.DictWriter(output, fieldnames=OPENINGS_FIELDS, lineterminator="\n")
     writer.writeheader()
     writer.writerow(row)
     return output.getvalue()
@@ -82,15 +82,15 @@ class RecruitmentHistoryTests(unittest.TestCase):
     def test_rejects_timestamp_regression(self):
         first = append_recruitment_status_event(
             EMPTY_HISTORY, event_id="EVT-001", opening_id="OPEN-001",
-            previous_status="DRAFT", next_status="CANCELLED",
+            previous_status="DRAFT", next_status="OPEN",
             changed_at="2027-01-02", changed_by="HR-001",
+            approval_reference="APPROVAL-1",
         )
-        with self.assertRaisesRegex(RecruitmentHistoryError, "not allowed"):
+        with self.assertRaisesRegex(RecruitmentHistoryError, "timestamps"):
             append_recruitment_status_event(
                 first, event_id="EVT-002", opening_id="OPEN-001",
-                previous_status="CANCELLED", next_status="OPEN",
+                previous_status="OPEN", next_status="PAUSED",
                 changed_at="2027-01-01", changed_by="HR-001",
-                approval_reference="APPROVAL-1",
             )
 
     def test_open_transition_requires_approval_reference(self):
@@ -116,7 +116,7 @@ class RecruitmentHistoryTests(unittest.TestCase):
             previous_status="DRAFT", next_status="CANCELLED",
             changed_at="2027-01-01", changed_by="HR-001",
         )
-        empty = ",".join(OPENINGS_FIELDS) + "\\n"
+        empty = ",".join(OPENINGS_FIELDS) + "\n"
         with self.assertRaisesRegex(RecruitmentHistoryError, "missing from"):
             validate_recruitment_status_history(history, openings_csv=empty)
 
