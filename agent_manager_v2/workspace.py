@@ -19,6 +19,7 @@ from .registry import AuditReport, RegistryLoader
 from .runtime import AgentRuntimeGateway
 from .sessions import ManualChatService, ManualChatStore, SessionError
 from .domain_validation import validate_application_registries
+from .application_history import STATUS_HISTORY_PATH, validate_application_status_history
 from .employment_validation import validate_hired_employment_consistency
 from .economy_ledger import validate_economy_ledger
 from .github_data_adapter import GitHubDataAdapter, UrllibGitHubTransport
@@ -202,6 +203,11 @@ class AgentManagerWorkspace:
             text="Odczytaj i zweryfikuj rejestry GitHub",
             command=self._load_domain_snapshot,
         ).pack(side="left")
+        ttk.Button(
+            github_frame,
+            text="Historia statusów aplikacji",
+            command=self._show_application_history,
+        ).pack(side="left", padx=(8, 0))
         self.domain_status = tk.StringVar(value="GitHub: nie sprawdzono")
         ttk.Label(github_frame, textvariable=self.domain_status).pack(side="left", padx=12)
         self.domain_snapshot_text = tk.Text(github_frame, height=6, wrap="word", state="disabled")
@@ -343,6 +349,7 @@ class AgentManagerWorkspace:
             for item in self.employment_tree.get_children():
                 self.employment_tree.delete(item)
             self.employment_summary.set("Dane HR ukryte po wylogowaniu.")
+        self._last_domain_files = None
         if hasattr(self, "domain_snapshot_text"):
             self.domain_snapshot_text.configure(state="normal")
             self.domain_snapshot_text.delete("1.0", tk.END)
@@ -1069,6 +1076,7 @@ class AgentManagerWorkspace:
             )
             reader = self._domain_components()
             snapshot = reader.read_snapshot()
+            self._last_domain_files = snapshot.files
             validate_application_registries(snapshot.files, allow_hired=True)
             validate_hired_employment_consistency(snapshot.files)
             economy_ledger = validate_economy_ledger(snapshot.files)
@@ -1109,6 +1117,58 @@ class AgentManagerWorkspace:
         self.domain_snapshot_text.delete("1.0", tk.END)
         self.domain_snapshot_text.insert("1.0", summary)
         self.domain_snapshot_text.configure(state="disabled")
+
+    def _show_application_history(self):
+        try:
+            authorize_audited_read(
+                self.root_path, self.domain_admin_policy, self.domain_admin_actor,
+                "domain_report_reader", "read_application_status_history",
+                "society/applications/APPLICATION_STATUS_HISTORY.csv",
+            )
+            if getattr(self, "_last_domain_files", None) is None:
+                raise ValueError("Najpierw odczytaj i zweryfikuj snapshot rejestrów GitHub.")
+            history_csv = self._last_domain_files.get(STATUS_HISTORY_PATH)
+            if history_csv is None:
+                raise ValueError("Snapshot nie zawiera jeszcze rejestru historii statusów.")
+            validate_application_status_history(history_csv)
+            rows = list(csv.DictReader(io.StringIO(history_csv, newline="")))
+        except (AuthorizationError, ValueError, OSError) as exc:
+            messagebox.showerror("Historia aplikacji — brak dostępu", str(exc), parent=self.root)
+            return
+
+        window = tk.Toplevel(self.root)
+        window.title("Historia statusów aplikacji — tylko odczyt")
+        window.geometry("1100x480")
+        window.transient(self.root)
+        self.admin_sensitive_windows.append(window)
+        columns = (
+            "event_id", "application_id", "previous_status", "next_status",
+            "changed_at", "changed_by", "decision_note", "offer_reference", "expires_at",
+        )
+        tree = ttk.Treeview(window, columns=columns, show="headings")
+        labels = {
+            "event_id": "Event ID", "application_id": "Application ID",
+            "previous_status": "Poprzedni status", "next_status": "Nowy status",
+            "changed_at": "Data", "changed_by": "Zmienił",
+            "decision_note": "Uzasadnienie", "offer_reference": "Oferta",
+            "expires_at": "Wygasa",
+        }
+        widths = {
+            "event_id": 130, "application_id": 130, "previous_status": 125,
+            "next_status": 125, "changed_at": 105, "changed_by": 110,
+            "decision_note": 220, "offer_reference": 130, "expires_at": 100,
+        }
+        for column in columns:
+            tree.heading(column, text=labels[column])
+            tree.column(column, width=widths[column], minwidth=80, anchor="w")
+        scrollbar = ttk.Scrollbar(window, orient="vertical", command=tree.yview)
+        tree.configure(yscrollcommand=scrollbar.set)
+        tree.pack(side="left", fill="both", expand=True)
+        scrollbar.pack(side="right", fill="y")
+        for row in rows:
+            tree.insert("", "end", values=tuple(row.get(column, "") for column in columns))
+        if not rows:
+            ttk.Label(window, text="Historia nie zawiera jeszcze żadnych zdarzeń.").pack(pady=8)
 
     def _config(self):
         provider, model = self.provider.get(), self.model.get().strip()
