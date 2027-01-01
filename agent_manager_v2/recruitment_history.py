@@ -152,8 +152,10 @@ def validate_new_opening_history(
     *,
     openings_csv: str,
     previous_openings_csv: str,
+    previous_history_csv: str | None = None,
 ) -> None:
     history_rows = _read_history(history_csv)
+    previous_history_rows = _read_history(previous_history_csv) if previous_history_csv is not None else None
     previous_reader = csv.DictReader(io.StringIO(previous_openings_csv, newline=""))
     current_reader = csv.DictReader(io.StringIO(openings_csv, newline=""))
     if tuple(previous_reader.fieldnames or ()) != OPENING_FIELDS:
@@ -172,6 +174,15 @@ def validate_new_opening_history(
     if len(new_rows) != 1:
         raise RecruitmentHistoryError("Recruitment opening creation must add exactly one new opening.")
     opening = new_rows[0]
+    if previous_history_rows is not None:
+        if history_rows[:len(previous_history_rows)] != previous_history_rows:
+            raise RecruitmentHistoryError("Recruitment opening creation cannot alter existing history events.")
+        new_events = history_rows[len(previous_history_rows):]
+        if opening["status"] == "OPEN":
+            if len(new_events) != 1 or new_events[0]["opening_id"] != opening["opening_id"]:
+                raise RecruitmentHistoryError("Creating an OPEN recruitment opening must append exactly one initial history event.")
+        elif new_events:
+            raise RecruitmentHistoryError("Creating a DRAFT recruitment opening cannot append status history events.")
     if opening["status"] != "OPEN":
         return
     events = [row for row in history_rows if row["opening_id"] == opening["opening_id"]]
