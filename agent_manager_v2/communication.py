@@ -207,10 +207,13 @@ class CommunicationService:
             summary["participants"].update(
                 [message.get("sender_id", ""), *message.get("recipient_ids", [])]
             )
-            recipient_status = statuses.get(message["message_id"], {}).get("recipients", {}).get(agent_id, "SENT")
-            if isinstance(recipient_status, dict):
-                recipient_status = recipient_status.get("status", "SENT")
-            if agent_id in message.get("recipient_ids", []) and recipient_status not in {"READ", "REPLIED"}:
+            recipient_events = statuses.get(message["message_id"], {}).get("recipients", {}).get(agent_id, {})
+            recipient_status = (
+                "READ" if recipient_events.get("read_at")
+                else "DELIVERED" if recipient_events.get("delivered_at")
+                else "SENT"
+            )
+            if agent_id in message.get("recipient_ids", []) and recipient_status != "READ":
                 summary["unread_count"] += 1
             if message.get("timestamp", "") >= summary["latest_timestamp"]:
                 summary["latest_timestamp"] = message.get("timestamp", "")
@@ -840,7 +843,7 @@ class AgentMailbox:
                 or recipient["runtime_status"].strip().casefold() != "verified"
             ):
                 raise CommunicationError(f"Recipient is not a verified agent: {recipient_id}")
-            if self.service._organization(recipient) != sender_org:
+            if not reply_to and self.service._organization(recipient) != sender_org:
                 raise CommunicationError("Recipients must belong to the same organization as the sender.")
             if recipient_id == self.agent_id:
                 raise CommunicationError("An agent cannot send a message to itself.")
