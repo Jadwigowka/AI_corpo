@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from typing import Mapping
 
 from .authorization import AuthenticatedActor, AuthorizationPolicy
+from .application_history import STATUS_HISTORY_PATH, validate_application_status_history
 from .domain_validation import validate_application_registries
 from .employment_validation import (
     validate_employment_start_transition,
@@ -112,6 +113,8 @@ class DomainWriteService:
         else:
             validate_no_unapproved_hire_transition(snapshot.files, complete_files)
         validate_application_registries(complete_files, allow_hired=True)
+        if STATUS_HISTORY_PATH in proposed_files:
+            validate_application_status_history(proposed_files[STATUS_HISTORY_PATH])
         validate_hired_employment_consistency(complete_files)
         return plan
 
