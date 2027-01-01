@@ -200,5 +200,52 @@ class DomainWritePlannerTests(unittest.TestCase):
         self.assertEqual({change.path for change in plan.changes}, {applications_path, history_path})
 
 
+    def test_recruitment_status_update_requires_both_registers_atomically(self):
+        update_command = command(
+            command_type=DomainCommandType.UPDATE_RECRUITMENT_STATUS,
+            expected_record_versions={},
+        )
+        openings_path = "society/applications/RECRUITMENT_OPENINGS.csv"
+        history_path = "society/applications/RECRUITMENT_STATUS_HISTORY.csv"
+        snapshot = DomainSnapshot(
+            commit_sha=HEAD,
+            files={
+                openings_path: "opening_id,status\\nOPEN-001,DRAFT\\n",
+                history_path: "event_id,opening_id,previous_status,next_status,changed_at,changed_by,approval_reference\\n",
+            },
+            record_versions={},
+        )
+        cases = (
+            {openings_path: "opening_id,status\\nOPEN-001,CANCELLED\\n"},
+            {history_path: "event_id,opening_id,previous_status,next_status,changed_at,changed_by,approval_reference\\nEVT-001,OPEN-001,DRAFT,CANCELLED,2027-01-01,ADMIN-001,\\n"},
+        )
+        for proposed in cases:
+            with self.subTest(paths=tuple(proposed)):
+                with self.assertRaises(PlanValidationError):
+                    self.planner.build_plan(update_command, snapshot, proposed)
+
+    def test_recruitment_status_update_accepts_both_registers_together(self):
+        update_command = command(
+            command_type=DomainCommandType.UPDATE_RECRUITMENT_STATUS,
+            expected_record_versions={},
+        )
+        openings_path = "society/applications/RECRUITMENT_OPENINGS.csv"
+        history_path = "society/applications/RECRUITMENT_STATUS_HISTORY.csv"
+        snapshot = DomainSnapshot(
+            commit_sha=HEAD,
+            files={
+                openings_path: "opening_id,status\\nOPEN-001,DRAFT\\n",
+                history_path: "event_id,opening_id,previous_status,next_status,changed_at,changed_by,approval_reference\\n",
+            },
+            record_versions={},
+        )
+        proposed = {
+            openings_path: "opening_id,status\\nOPEN-001,CANCELLED\\n",
+            history_path: "event_id,opening_id,previous_status,next_status,changed_at,changed_by,approval_reference\\nEVT-001,OPEN-001,DRAFT,CANCELLED,2027-01-01,ADMIN-001,\\n",
+        }
+        plan = self.planner.build_plan(update_command, snapshot, proposed)
+        self.assertEqual({change.path for change in plan.changes}, {openings_path, history_path})
+
+
 if __name__ == "__main__":
     unittest.main()

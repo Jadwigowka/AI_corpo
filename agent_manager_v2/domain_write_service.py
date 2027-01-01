@@ -7,6 +7,7 @@ from typing import Mapping
 
 from .authorization import AuthenticatedActor, AuthorizationPolicy
 from .application_history import APPLICATIONS_PATH, STATUS_HISTORY_PATH, validate_application_status_history
+from .recruitment_history import OPENINGS_PATH, RECRUITMENT_HISTORY_PATH, validate_recruitment_status_history
 from .domain_validation import validate_application_registries
 from .employment_validation import (
     validate_employment_start_transition,
@@ -117,6 +118,11 @@ class DomainWriteService:
             validate_application_status_history(
                 proposed_files[STATUS_HISTORY_PATH],
                 applications_csv=complete_files.get(APPLICATIONS_PATH),
+            )
+        if RECRUITMENT_HISTORY_PATH in proposed_files:
+            validate_recruitment_status_history(
+                proposed_files[RECRUITMENT_HISTORY_PATH],
+                openings_csv=complete_files.get(OPENINGS_PATH),
             )
         validate_hired_employment_consistency(complete_files)
         return plan

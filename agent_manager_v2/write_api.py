@@ -100,6 +100,7 @@ _ALLOWED_PATHS = {
     },
     DomainCommandType.UPDATE_RECRUITMENT_STATUS: {
         "society/applications/RECRUITMENT_OPENINGS.csv",
+        "society/applications/RECRUITMENT_STATUS_HISTORY.csv",
     },
 }
 _OPERATION_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{7,127}$")
@@ -191,6 +192,8 @@ class DomainWritePlanner:
             raise PlanValidationError("Employment commands must update every required Society/HR register in one operation.")
         if command.command_type == DomainCommandType.UPDATE_APPLICATION_STATUS and set(proposed_files) != allowed:
             raise PlanValidationError("Application status updates must change APPLICATIONS.csv and APPLICATION_STATUS_HISTORY.csv atomically.")
+        if command.command_type == DomainCommandType.UPDATE_RECRUITMENT_STATUS and set(proposed_files) != allowed:
+            raise PlanValidationError("Recruitment status updates must change RECRUITMENT_OPENINGS.csv and RECRUITMENT_STATUS_HISTORY.csv atomically.")
         if not proposed_files:
             raise PlanValidationError("A write plan must contain at least one file change.")
         if set(proposed_files) - allowed:
