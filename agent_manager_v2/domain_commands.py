@@ -271,6 +271,7 @@ def update_recruitment_status(
     allowed = _OPENING_TRANSITIONS.get(item["status"])
     if allowed is None or next_status not in allowed:
         raise DomainCommandError(f"Recruitment transition {item['status']} -> {next_status} is not allowed.")
+    _parse_date(updated_at, "updated_at")
     if next_status == "OPEN":
         if not (updated_at and approved_by.strip() and approval_reference.strip()):
             raise DomainCommandError("Opening to OPEN requires date, approver and approval reference.")
