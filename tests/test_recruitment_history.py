@@ -2,7 +2,11 @@ import csv
 import io
 import unittest
 
-from agent_manager_v2.domain_commands import OpeningInput, create_recruitment_opening
+from agent_manager_v2.domain_commands import (
+    OPENING_STATUS_TRANSITIONS,
+    OpeningInput,
+    create_recruitment_opening,
+)
 from agent_manager_v2.recruitment_history import (
     RECRUITMENT_HISTORY_FIELDS,
     RecruitmentHistoryError,
@@ -17,6 +21,11 @@ EMPTY_HISTORY = ",".join(RECRUITMENT_HISTORY_FIELDS) + "\n"
 
 
 class RecruitmentHistoryTests(unittest.TestCase):
+    def test_history_uses_domain_command_transition_policy(self):
+        from agent_manager_v2 import recruitment_history
+
+        self.assertIs(recruitment_history._ALLOWED_TRANSITIONS, OPENING_STATUS_TRANSITIONS)
+
     def draft_opening(self):
         return create_recruitment_opening(
             EMPTY_OPENINGS,
