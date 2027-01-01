@@ -93,6 +93,7 @@ _ALLOWED_PATHS = {
     },
     DomainCommandType.UPDATE_APPLICATION_STATUS: {
         "society/applications/APPLICATIONS.csv",
+        "society/applications/APPLICATION_STATUS_HISTORY.csv",
     },
     DomainCommandType.CREATE_RECRUITMENT_OPENING: {
         "society/applications/RECRUITMENT_OPENINGS.csv",
