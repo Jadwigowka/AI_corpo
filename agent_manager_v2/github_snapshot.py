@@ -8,12 +8,14 @@ import re
 import urllib.parse
 from typing import Mapping
 
+from .application_history import STATUS_HISTORY_FIELDS, STATUS_HISTORY_PATH
 from .github_data_adapter import GitHubTransport
 from .write_api import DomainSnapshot
 
 
 SNAPSHOT_PATHS = (
     "society/applications/APPLICATIONS.csv",
+    STATUS_HISTORY_PATH,
     "society/applications/RECRUITMENT_OPENINGS.csv",
     "society/registry/agents.csv",
     "organizations/REGISTRY.csv",
@@ -98,6 +100,9 @@ class GitHubSnapshotReader:
             if item is None:
                 if path.startswith("audit/"):
                     files[path] = ""
+                    continue
+                if path == STATUS_HISTORY_PATH:
+                    files[path] = ",".join(STATUS_HISTORY_FIELDS) + "\\n"
                     continue
                 raise SnapshotReadError(f"Required domain file is missing: {path}")
             blob = self._transport.request("GET", f"{prefix}/git/blobs/{item['sha']}")
