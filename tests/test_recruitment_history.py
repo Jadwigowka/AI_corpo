@@ -247,5 +247,32 @@ class RecruitmentHistoryTests(unittest.TestCase):
             validate_recruitment_status_history(history, openings_csv=EMPTY_OPENINGS)
 
 
+
+class RecruitmentStatusChoicesTests(unittest.TestCase):
+    def test_draft_prefers_open_before_cancelled(self):
+        from agent_manager_v2.domain_commands import allowed_recruitment_statuses
+        self.assertEqual(allowed_recruitment_statuses("DRAFT"), ("OPEN", "CANCELLED"))
+
+    def test_open_prefers_pause_then_close_then_cancel(self):
+        from agent_manager_v2.domain_commands import allowed_recruitment_statuses
+        self.assertEqual(
+            allowed_recruitment_statuses("OPEN"),
+            ("PAUSED", "CLOSED", "CANCELLED"),
+        )
+
+    def test_paused_prefers_reopen(self):
+        from agent_manager_v2.domain_commands import allowed_recruitment_statuses
+        self.assertEqual(
+            allowed_recruitment_statuses("PAUSED"),
+            ("OPEN", "CLOSED", "CANCELLED"),
+        )
+
+    def test_terminal_status_has_no_next_choices(self):
+        from agent_manager_v2.domain_commands import allowed_recruitment_statuses
+        self.assertEqual(allowed_recruitment_statuses("CLOSED"), ())
+        self.assertEqual(allowed_recruitment_statuses("CANCELLED"), ())
+        self.assertEqual(allowed_recruitment_statuses("UNKNOWN"), ())
+
+
 if __name__ == "__main__":
     unittest.main()
