@@ -133,7 +133,7 @@ class ApplicationHistoryTests(unittest.TestCase):
             "status_updated_at": "2027-01-01",
         })
         stream = io.StringIO(newline="")
-        writer = csv.DictWriter(stream, fieldnames=APPLICATION_FIELDS, lineterminator="\\n")
+        writer = csv.DictWriter(stream, fieldnames=APPLICATION_FIELDS, lineterminator="\n")
         writer.writeheader()
         writer.writerow(row)
 
