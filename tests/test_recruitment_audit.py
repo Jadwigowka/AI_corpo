@@ -48,6 +48,7 @@ class RecruitmentAuditTests(unittest.TestCase):
             "app-3" in warning and "does not match opening" in warning
             for warning in report.warnings
         ))
+
     def test_rejects_duplicate_opening_ids(self):
         self.files["society/applications/RECRUITMENT_OPENINGS.csv"] += (
             "open-1,ACME,dev,Developer,OPEN,2027-01-01,,,approval-2,3,\n"
