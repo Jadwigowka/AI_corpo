@@ -54,6 +54,8 @@ def main() -> int:
     modes.add_argument("--usage-report", action="store_true", help="Show local API token/cache/cost telemetry")
     modes.add_argument("--inbox", metavar="AGENT_ID", help="Read an agent's inbox (administrator operation)")
     modes.add_argument("--sent", metavar="AGENT_ID", help="Read an agent's sent messages (administrator operation)")
+    modes.add_argument("--threads", metavar="AGENT_ID", help="List an agent's mailbox threads (administrator operation)")
+    modes.add_argument("--thread", metavar="THREAD_ID", help="Read one mailbox thread (administrator operation)")
     modes.add_argument("--send", action="store_true", help="Send a message as an agent (administrator operation)")
     modes.add_argument("--gui", action="store_true", help="Open the local administrator communication GUI")
     modes.add_argument("--shared-memory-list", action="store_true", help="List local shared-memory proposals")
