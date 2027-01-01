@@ -102,7 +102,7 @@ class GitHubSnapshotReader:
                     files[path] = ""
                     continue
                 if path == STATUS_HISTORY_PATH:
-                    files[path] = ",".join(STATUS_HISTORY_FIELDS) + "\\n"
+                    files[path] = ",".join(STATUS_HISTORY_FIELDS) + "\n"
                     continue
                 raise SnapshotReadError(f"Required domain file is missing: {path}")
             blob = self._transport.request("GET", f"{prefix}/git/blobs/{item['sha']}")
