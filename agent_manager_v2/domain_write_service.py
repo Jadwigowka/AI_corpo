@@ -130,6 +130,7 @@ class DomainWriteService:
                     proposed_files.get(RECRUITMENT_HISTORY_PATH, snapshot.files.get(RECRUITMENT_HISTORY_PATH, "")),
                     openings_csv=proposed_files[OPENINGS_PATH],
                     previous_openings_csv=snapshot.files.get(OPENINGS_PATH, ""),
+                    previous_history_csv=snapshot.files.get(RECRUITMENT_HISTORY_PATH, ""),
                 )
         validate_hired_employment_consistency(complete_files)
         return plan
