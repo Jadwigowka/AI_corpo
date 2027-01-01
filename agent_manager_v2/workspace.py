@@ -1144,7 +1144,13 @@ class AgentManagerWorkspace:
             history_csv = self._last_domain_files.get(STATUS_HISTORY_PATH)
             if history_csv is None:
                 raise ValueError("Snapshot nie zawiera jeszcze rejestru historii statusów.")
-            validate_application_status_history(history_csv)
+            applications_csv = self._last_domain_files.get("society/applications/APPLICATIONS.csv")
+            if applications_csv is None:
+                raise ValueError("Snapshot nie zawiera rejestru APPLICATIONS.csv.")
+            validate_application_status_history(
+                history_csv,
+                applications_csv=applications_csv,
+            )
             rows = list(csv.DictReader(io.StringIO(history_csv, newline="")))
         except (AuthorizationError, ValueError, OSError) as exc:
             messagebox.showerror("Historia aplikacji — brak dostępu", str(exc), parent=self.root)
