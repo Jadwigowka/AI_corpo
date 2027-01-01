@@ -9,7 +9,7 @@ The legacy root-level `agent_manager.py` remains disabled. Use the v2 package an
 - Read-only registry loader and audit for Society, organization and HR records, personal-memory folders, world configuration and the declared module registry. A validated read-only domain directory exposes typed AgentIdentity, Organization, EmploymentRecord and Position records, plus lookups for agents, HR, organizations, positions and manager chains. It checks organization profiles, HR-to-Society identity links, status and organization consistency, manager references/cycles, and position occupancy. Provisional position occupants are warnings rather than confirmed employment. The audit fails closed on malformed world settings, missing module directories, unsafe module paths, duplicate module IDs, disabled owner-approval requirements or enabled currency issuance without an implemented approval workflow.
 - Local sandbox messaging: DIRECT, INTERNAL, OFFICIAL, PUBLIC and DEV; inbox/sent, search, type filtering, multi-recipient messages, participant-scoped thread lists and conversation reads, contextual replies, per-recipient DELIVERED/READ receipts, REPLIED status events, restricted local file permissions and runtime-bound agent mailbox access. Agent work cycles can request one structured message or reply; the manager validates it and sends through the agent's identity-bound mailbox. New agent-to-agent messages are limited to verified colleagues in the same organization and DIRECT/INTERNAL types. The administrator GUI and CLI thread views require a verified local administrator identity, a `communications_admin` grant and an organization match; administrative mailbox reads are audited. This is not end-to-end encrypted. The trusted local OS owner and manager process remain outside this application-level boundary.
 - Identity-bound AgentMailbox and read-only AgentRuntimeGateway.
-- Provider router for OpenRouter, Alibaba Qwen, Groq, Google Gemini and DeepSeek using OpenAI-compatible chat-completions endpoints.
+- Provider router for OpenRouter, Alibaba Qwen, Groq, Google Gemini, DeepSeek and a local Ajax endpoint using the OpenAI-compatible chat-completions format. Ajax can be configured with `AJAX_BASE_URL` (default `http://127.0.0.1:8000/v1/chat/completions`) and an optional `AJAX_API_KEY`; the model ID is configurable per default, department or agent assignment. The local model server must be started separately.
 - Prompt/context cost optimization: stable system-prefix ordering for DeepSeek automatic caching, SHA-256-indexed shared-document passages, local BM25 retrieval for each task/chat, exact duplicate-passage suppression, compressed old history, bounded inbox/board/repository context, and GitHub context reuse during a process. Only selected shared-document text reaches the model; personal memories never enter the shared index.
 - Local API usage telemetry and optional DeepSeek daily/monthly USD preflight budget guards.
 - Local model assignment hierarchy: individual agent overrides department; department overrides default.
@@ -316,3 +316,16 @@ Create the ignored local file `agent_manager_data/domain_permissions.json`. Miss
 ```
 
 Replace `ORG-A` and `ADMIN-A` with the administrator's real organization and actor IDs. Global grants are explicit; they are not inherited from organization-level grants. Set `DOMAIN_AUTH_SECRET` to a secret of at least 32 UTF-8 bytes.
+
+
+### Local Ajax model
+
+Select provider `ajax` in the Control Center and enter the model identifier exposed by the local server. The default endpoint is `http://127.0.0.1:8000/v1/chat/completions`. Override it in the local, ignored `.env` file:
+
+```dotenv
+AJAX_BASE_URL=http://127.0.0.1:8000/v1/chat/completions
+# Optional; leave unset when the local server does not require authentication.
+AJAX_API_KEY=
+```
+
+Ajax is called through the same OpenAI-compatible chat-completions interface as the hosted providers. AI Corpo does not install or start Ajax, download model weights, or assume a particular quantization. Configure the endpoint and model ID to match the server started by the Ajax/ Odysseus runtime. The default address is a local placeholder and must be checked against the actual server configuration.
