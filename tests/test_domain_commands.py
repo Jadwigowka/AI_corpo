@@ -88,6 +88,55 @@ class DomainCommandTests(unittest.TestCase):
         row = next(csv.DictReader(io.StringIO(result)))
         self.assertEqual(row["status"], "SUBMITTED")
 
+    def test_application_limit_is_enforced(self):
+        opened = create_recruitment_opening(
+            OPEN_EMPTY,
+            OpeningInput(
+                "OPEN-001", "AI-CORPO-000", "POS-001", "Engineer",
+                status="OPEN", opened_at="2026-12-28",
+                approved_by="HR-001", approval_reference="DEC-001",
+                max_applications="1",
+            ),
+        )
+        first = ApplicationInput(
+            "APP-001", "AGENT-001", "AI-CORPO-000", "OPEN-001",
+            "POS-001", "Engineer", "SUBMITTED", submitted_at="2026-12-28",
+        )
+        result = create_application(APP_EMPTY, opened, first, applicant_employment_status="unemployed")
+        second = ApplicationInput(
+            "APP-002", "AGENT-002", "AI-CORPO-000", "OPEN-001",
+            "POS-001", "Engineer", "SUBMITTED", submitted_at="2026-12-28",
+        )
+        with self.assertRaisesRegex(DomainCommandError, "application limit"):
+            create_application(result, opened, second, applicant_employment_status="unemployed")
+
+    def test_application_must_be_within_opening_dates(self):
+        opened = create_recruitment_opening(
+            OPEN_EMPTY,
+            OpeningInput(
+                "OPEN-001", "AI-CORPO-000", "POS-001", "Engineer",
+                status="OPEN", opened_at="2026-12-28", closes_at="2026-12-30",
+                approved_by="HR-001", approval_reference="DEC-001",
+            ),
+        )
+        item = ApplicationInput(
+            "APP-001", "AGENT-001", "AI-CORPO-000", "OPEN-001",
+            "POS-001", "Engineer", "SUBMITTED", submitted_at="2026-12-31",
+        )
+        with self.assertRaisesRegex(DomainCommandError, "within the recruitment opening dates"):
+            create_application(APP_EMPTY, opened, item, applicant_employment_status="unemployed")
+
+    def test_closing_date_cannot_precede_opening_date(self):
+        with self.assertRaisesRegex(DomainCommandError, "cannot precede"):
+            create_recruitment_opening(
+                OPEN_EMPTY,
+                OpeningInput(
+                    "OPEN-001", "AI-CORPO-000", "POS-001", "Engineer",
+                    status="OPEN", opened_at="2026-12-30", closes_at="2026-12-29",
+                    approved_by="HR-001", approval_reference="DEC-001",
+                ),
+            )
+
     def test_blocks_hired_until_atomic_hr_workflow(self):
         row = {
             field: "" for field in APPLICATION_FIELDS
