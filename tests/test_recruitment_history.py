@@ -104,5 +104,23 @@ class RecruitmentHistoryTests(unittest.TestCase):
         )
 
 
+    def test_rejects_invalid_status_transition(self):
+        with self.assertRaisesRegex(RecruitmentHistoryError, "not allowed"):
+            append_recruitment_status_event(
+                EMPTY_HISTORY, event_id="EVT-001", opening_id="OPEN-001",
+                previous_status="DRAFT", next_status="CLOSED",
+                changed_at="2027-01-01", changed_by="HR-001",
+            )
+
+    def test_rejects_history_for_missing_opening(self):
+        history = append_recruitment_status_event(
+            EMPTY_HISTORY, event_id="EVT-001", opening_id="OPEN-001",
+            previous_status="DRAFT", next_status="CANCELLED",
+            changed_at="2027-01-01", changed_by="HR-001",
+        )
+        with self.assertRaisesRegex(RecruitmentHistoryError, "missing from RECRUITMENT_OPENINGS.csv"):
+            validate_recruitment_status_history(history, openings_csv=EMPTY_OPENINGS)
+
+
 if __name__ == "__main__":
     unittest.main()
