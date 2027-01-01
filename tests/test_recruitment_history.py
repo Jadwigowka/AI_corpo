@@ -12,8 +12,8 @@ from agent_manager_v2.recruitment_history import (
 )
 
 
-EMPTY_OPENINGS = "opening_id,organization_id,position_id,position_title_snapshot,status,opened_at,closes_at,approved_by,approval_reference,max_applications,source_reference\\n"
-EMPTY_HISTORY = ",".join(RECRUITMENT_HISTORY_FIELDS) + "\\n"
+EMPTY_OPENINGS = "opening_id,organization_id,position_id,position_title_snapshot,status,opened_at,closes_at,approved_by,approval_reference,max_applications,source_reference\n"
+EMPTY_HISTORY = ",".join(RECRUITMENT_HISTORY_FIELDS) + "\n"
 
 
 class RecruitmentHistoryTests(unittest.TestCase):
