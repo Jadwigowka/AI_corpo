@@ -153,5 +153,52 @@ class DomainWritePlannerTests(unittest.TestCase):
         self.assertNotEqual(first.plan_sha256, second.plan_sha256)
 
 
+    def test_application_status_update_requires_both_registers_atomically(self):
+        update_command = command(
+            command_type=DomainCommandType.UPDATE_APPLICATION_STATUS,
+            expected_record_versions={},
+        )
+        applications_path = "society/applications/APPLICATIONS.csv"
+        history_path = "society/applications/APPLICATION_STATUS_HISTORY.csv"
+        snapshot = DomainSnapshot(
+            commit_sha=HEAD,
+            files={
+                applications_path: "application_id,status\\nAPP-001,SUBMITTED\\n",
+                history_path: "event_id,application_id,previous_status,next_status,changed_at,changed_by,decision_note,offer_reference,expires_at\\n",
+            },
+            record_versions={},
+        )
+        cases = (
+            {applications_path: "application_id,status\\nAPP-001,UNDER_REVIEW\\n"},
+            {history_path: "event_id,application_id,previous_status,next_status,changed_at,changed_by,decision_note,offer_reference,expires_at\\nEVT-001,APP-001,SUBMITTED,UNDER_REVIEW,2027-01-01,ADMIN-001,,,,\\n"},
+        )
+        for proposed in cases:
+            with self.subTest(paths=tuple(proposed)):
+                with self.assertRaises(PlanValidationError):
+                    self.planner.build_plan(update_command, snapshot, proposed)
+
+    def test_application_status_update_accepts_both_registers_together(self):
+        update_command = command(
+            command_type=DomainCommandType.UPDATE_APPLICATION_STATUS,
+            expected_record_versions={},
+        )
+        applications_path = "society/applications/APPLICATIONS.csv"
+        history_path = "society/applications/APPLICATION_STATUS_HISTORY.csv"
+        snapshot = DomainSnapshot(
+            commit_sha=HEAD,
+            files={
+                applications_path: "application_id,status\\nAPP-001,SUBMITTED\\n",
+                history_path: "event_id,application_id,previous_status,next_status,changed_at,changed_by,decision_note,offer_reference,expires_at\\n",
+            },
+            record_versions={},
+        )
+        proposed = {
+            applications_path: "application_id,status\\nAPP-001,UNDER_REVIEW\\n",
+            history_path: "event_id,application_id,previous_status,next_status,changed_at,changed_by,decision_note,offer_reference,expires_at\\nEVT-001,APP-001,SUBMITTED,UNDER_REVIEW,2027-01-01,ADMIN-001,,,,\\n",
+        }
+        plan = self.planner.build_plan(update_command, snapshot, proposed)
+        self.assertEqual({change.path for change in plan.changes}, {applications_path, history_path})
+
+
 if __name__ == "__main__":
     unittest.main()
