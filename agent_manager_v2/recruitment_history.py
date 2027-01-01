@@ -5,7 +5,7 @@ import io
 import re
 from datetime import date, datetime, time, timezone
 
-from .domain_commands import OPENING_STATUS_TRANSITIONS, update_recruitment_status
+from .domain_commands import OPENING_STATUS_TRANSITIONS, OpeningInput, create_recruitment_opening, update_recruitment_status
 from .domain_validation import OPENING_FIELDS
 
 
@@ -121,6 +121,68 @@ def append_recruitment_status_event(
         "approval_reference": approval_reference,
     })
     return _write_history(rows)
+
+
+def build_recruitment_opening_creation(
+    openings_csv: str,
+    history_csv: str,
+    item: OpeningInput,
+    *,
+    event_id: str,
+) -> dict[str, str]:
+    updated_openings = create_recruitment_opening(openings_csv, item)
+    if item.status != "OPEN":
+        return {OPENINGS_PATH: updated_openings}
+    updated_history = append_recruitment_status_event(
+        history_csv,
+        event_id=event_id,
+        opening_id=item.opening_id,
+        previous_status="DRAFT",
+        next_status="OPEN",
+        changed_at=item.opened_at,
+        changed_by=item.approved_by,
+        approval_reference=item.approval_reference,
+    )
+    validate_recruitment_status_history(updated_history, openings_csv=updated_openings)
+    return {OPENINGS_PATH: updated_openings, RECRUITMENT_HISTORY_PATH: updated_history}
+
+
+def validate_new_opening_history(
+    history_csv: str,
+    *,
+    openings_csv: str,
+    previous_openings_csv: str,
+) -> None:
+    history_rows = _read_history(history_csv)
+    previous_reader = csv.DictReader(io.StringIO(previous_openings_csv, newline=""))
+    current_reader = csv.DictReader(io.StringIO(openings_csv, newline=""))
+    if tuple(previous_reader.fieldnames or ()) != OPENING_FIELDS:
+        raise RecruitmentHistoryError("Previous RECRUITMENT_OPENINGS.csv header does not match the canonical schema.")
+    if tuple(current_reader.fieldnames or ()) != OPENING_FIELDS:
+        raise RecruitmentHistoryError("RECRUITMENT_OPENINGS.csv header does not match the canonical schema.")
+    previous_ids = {row["opening_id"] for row in previous_reader}
+    for opening in current_reader:
+        if opening["opening_id"] in previous_ids or opening["status"] != "OPEN":
+            continue
+        events = [row for row in history_rows if row["opening_id"] == opening["opening_id"]]
+        if not events:
+            raise RecruitmentHistoryError(
+                f"New OPEN recruitment opening {opening['opening_id']} requires an initial status history event."
+            )
+        first = events[0]
+        if first["previous_status"] != "DRAFT" or first["next_status"] != "OPEN":
+            raise RecruitmentHistoryError(
+                f"New OPEN recruitment opening {opening['opening_id']} must begin with a DRAFT -> OPEN history event."
+            )
+        if (
+            _parse_timestamp(first["changed_at"], "Initial opening history changed_at")
+            != _parse_timestamp(opening["opened_at"], "Opening opened_at")
+            or first["changed_by"] != opening["approved_by"]
+            or first["approval_reference"] != opening["approval_reference"]
+        ):
+            raise RecruitmentHistoryError(
+                f"Initial OPEN history metadata for {opening['opening_id']} must match the opening approval."
+            )
 
 
 def build_recruitment_status_update(
