@@ -31,13 +31,13 @@ Ograniczenie interpretacyjne: raport nie wylicza zbiorczego wyniku produktywnoś
 ## Etap 2 — projekt techniczny Agent Managera
 - [x] Odczytowy audyt powiązań Society ↔ HR ↔ Organizations oraz stanowisk i przełożonych.
 - [x] Typowane modele AgentIdentity, Organization, EmploymentRecord i Position oraz odczytowe API SocietyDirectory.
-- [ ] Wspólne API zapisu domenowego z transakcyjnym dziennikiem i kontrolą konfliktów.
+- [x] Wspólne API zapisu domenowego z transakcyjnym dziennikiem i kontrolą konfliktów — zaimplementowana baza, pozostaje weryfikacja kompletności integracji domen.
 - [x] ACL i separacja danych — poziomy PUBLIC/ORGANIZATION/CONFIDENTIAL/PRIVATE/SECRET, PRIVATE owner-only i SECRET niedostępny przez store; audytowany runtime, skrzynki, Shared Memory, rejestr agentów/HR, raporty i propozycje rozwoju; role organizacyjne i jawne role GLOBAL; fail-closed, ochrona symlinków oraz testy izolacji, GUI i CLI. Granica: lokalny właściciel OS i zaufany proces Agent Manager pozostają poza modelem zagrożeń (PR #56–#58, #62–#63).
-- [ ] Skrzynki, wątki i komunikacja agent-agent.
+- [x] Skrzynki, wątki i komunikacja agent-agent — odczyty uczestników i administratorów, wątki, odpowiedzi i ograniczenia organizacyjne (PR #58, #64).
 - [x] Walidacja konfiguracji świata i rejestru modułów w audycie Agent Managera.
 - [ ] Wspólne API modułów i walidacja schematów danych domenowych.
-- [ ] Bezpieczny zapis GitHub z kontrolą konfliktów.
-- [ ] Testy jednostkowe i integracyjne.
+- [x] Bezpieczny zapis GitHub z kontrolą konfliktów — warstwa domenowa używa nie-force aktualizacji i odrzuca konflikty; agentowe propozycje mają osobne ograniczenia.
+- [x] Testy jednostkowe i integracyjne — istnieją testy modułów, integracji i odtwarzania; nie oznacza to pełnego pokrycia wszystkich domen.
 
 ## Etap 3 — pilotaż bez gospodarki
 - [ ] Wyłącznie po osobnej zgodzie właściciela.
@@ -63,18 +63,20 @@ Nie rozpoczynać równolegle wielu etapów. Najpierw zakończyć i zweryfikować
 - [x] Zdefiniować statusy i dozwolone przejścia aplikacji.
 - [x] Przygotować pusty rejestr oraz odczytowy ApplicationDirectory.
 - [ ] Dodać kontrolę otwartych rekrutacji i stanowisk.
-- [ ] Zbudować transakcyjny zapis aplikacji i dziennik decyzji.
-- [ ] Połączyć zaakceptowaną ofertę z atomową aktualizacją HR i Society.
-
+- [x] Zbudować transakcyjny zapis aplikacji i dziennik decyzji — fundament zapisu istnieje; nie wszystkie procesy rekrutacyjne są jeszcze zintegrowane.
+- [x] Połączyć zaakceptowaną ofertę z atomową aktualizacją HR i Society.
 - [x] Rejestr otwarć rekrutacji z jawną decyzją i walidacją stanowiska.
 - [x] Związać aplikację z konkretnym otwartym naborem.
-- [ ] Dodać bezpieczny zapis i historię zmian statusu aplikacji.
+- [ ] Dodać bezpieczny zapis i historię zmian statusu aplikacji — wymaga dalszej weryfikacji pełnego przepływu.
 
 ## Etap 2B — silnik symulacji i operacje firmowe
 - [x] Deterministyczny zegar UTC, kolejka zdarzeń i odtwarzanie stanu.
 - [x] Niezmienny dziennik zdarzeń SQLite z łańcuchem SHA-256 i snapshotami.
 - [x] Izolowany sandbox importujący kopię rejestrów Society, HR i stanowisk.
-- [x] Raporty zatrudnienia, struktur działów i wakatów dla firm.\n- [x] Raporty operacyjne pracowników i działów: przydziały, akceptacje, błędy, poprawki, terminowość i średni czas realizacji zadań.\n- [x] Rekomendacje przydziału zadań na podstawie zgodności działu, obciążenia i zaległości; wyłącznie zweryfikowani pracownicy, bez automatycznego przydziału.\n- [x] Profile kompetencji pracowników i wymagane kompetencje zadań; ranking uwzględnia wyłącznie zweryfikowane umiejętności, ich poziom i dopasowanie.
+- [x] Raporty zatrudnienia, struktur działów i wakatów dla firm.
+- [x] Raporty operacyjne pracowników i działów: przydziały, akceptacje, błędy, poprawki, terminowość i średni czas realizacji zadań.
+- [x] Rekomendacje przydziału zadań na podstawie zgodności działu, obciążenia i zaległości; wyłącznie zweryfikowani pracownicy, bez automatycznego przydziału.
+- [x] Profile kompetencji pracowników i wymagane kompetencje zadań; ranking uwzględnia wyłącznie zweryfikowane umiejętności, ich poziom i dopasowanie.
 - [x] Szkolenia pracowników w sandboxie: odtwarzalny cykl planowania, rozpoczęcia, zgłoszenia i niezależnej akceptacji; aktualizacja zweryfikowanego poziomu kompetencji dopiero po akceptacji, z GUI, CLI i testami replay.
 - [x] Kryteria ścieżek kariery, ranking kandydatów do wolnych stanowisk i zatwierdzane propozycje awansów; akceptacja przekazuje wniosek do HR bez automatycznej zmiany zatrudnienia lub danych źródłowych. GUI, CLI, dziennik zdarzeń i testy replay.
 - [x] Oceny okresowe pracowników w sandboxie: migawki wyników zadań, terminowości, szkoleń i zweryfikowanego rozwoju kompetencji; zatwierdzanie przez OWNER bez automatycznych zmian HR. GUI, CLI, dziennik zdarzeń i testy replay.
@@ -88,7 +90,10 @@ Nie rozpoczynać równolegle wielu etapów. Najpierw zakończyć i zweryfikować
 - [x] Katalog produktów i usług z warunkiem wydania.
 - [x] Ewidencja ilościowa zasobów, rezerwacje, zużycie i zwolnienia.
 - [x] Receptury produktów fizycznych, atomowe rezerwacje materiałów i zlecenia produkcyjne z przyjęciem gotowego produktu.
-- [x] Zamówienia klientów dla dostępnych produktów fizycznych, rezerwacja gotowego stanu, dostawa i anulowanie bez płatności.\n- [x] Backend zamówień międzyfirmowych: akceptacja/odrzucenie dostawcy, rezerwacja stanu, wysyłka, odbiór i ewidencja przyjętego towaru bez płatności.\n- [x] Integracja zamówień międzyfirmowych z GUI i CLI.\n- [x] Atomowy odbiór przesyłki międzyfirmowej: zużycie stanu dostawcy, przyjęcie u odbiorcy i zamknięcie dokumentów w jednym zdarzeniu.
+- [x] Zamówienia klientów dla dostępnych produktów fizycznych, rezerwacja gotowego stanu, dostawa i anulowanie bez płatności.
+- [x] Backend zamówień międzyfirmowych: akceptacja/odrzucenie dostawcy, rezerwacja stanu, wysyłka, odbiór i ewidencja przyjętego towaru bez płatności.
+- [x] Integracja zamówień międzyfirmowych z GUI i CLI.
+- [x] Atomowy odbiór przesyłki międzyfirmowej: zużycie stanu dostawcy, przyjęcie u odbiorcy i zamknięcie dokumentów w jednym zdarzeniu.
 - [x] Test przerwania zapisu odbioru bez częściowej zmiany stanu.
 - [x] Backend zwrotów międzyfirmowych: zgłoszenie, decyzja dostawcy, przesyłka zwrotna i atomowe przyjęcie zwrotu.
 - [x] Testy limitów ilości zwrotów, odrzuceń i odtwarzania stanu magazynu.
@@ -103,8 +108,16 @@ Nie rozpoczynać równolegle wielu etapów. Najpierw zakończyć i zweryfikować
 - [x] Atomowe przyjęcie ukończonej produkcji do wskazanego lub domyślnego magazynu.
 - [x] Integracja lokalnych stanów z wysyłką i odbiorem zamówień międzyfirmowych (rezerwacja FIFO u dostawcy, wydanie przy wysyłce, przyjęcie do magazynu kupującego).
 - [x] Integracja zwrotów międzyfirmowych z lokalnymi stanami magazynowymi: rezerwacja FIFO u kupującego, rozchód przy wysyłce i przyjęcie u dostawcy z kontrolą pojemności.
-- [x] Backend sandboxowy przewoźników, pojazdów, tras, ETA, opóźnień, incydentów i reklamacji bez rozliczeń finansowych.\n- [x] Podstawowe komendy CLI do rejestracji floty, tras, obsługi przewozów i reklamacji.\n- [x] Integracja przewozów z wewnętrznymi przesunięciami magazynowymi: jedno zdarzenie wysyłki, jedno zdarzenie odbioru, kwarantanna uszkodzonych sztuk i korekta utraconego stanu.\n- [x] Panel GUI transportu: przewoźnicy, flota, trasy, przypisywanie przesunięć, ETA, incydenty i reklamacje.\n- [x] Integracja przewoźników i ETA z dostawami oraz zwrotami międzyfirmowymi: wspólne zdarzenia wysyłki/odbioru, aktualizacja magazynów i kwarantanna uszkodzeń.\n- [x] Walidacja, czy trasa przewozu łączy lokalizację magazynu źródłowego z docelowym.\n- [x] GUI i CLI do przypisywania przewoźnika, pojazdu i trasy do dostawy lub zwrotu międzyfirmowego.\n- [x] Scenariusze błędów transportu międzyfirmowego: ograniczona pojemność, anulowanie i ponowne przypisanie przewoźnika, częściowa strata zwrotu, kwarantanna oraz odporność na przerwanie zapisu.\n- [x] Rekomendacje uzupełniania zapasów produktów gotowych na podstawie progu i poziomu docelowego, z uwzględnieniem aktywnej produkcji, rezerwacji i dostępności materiałów.\n- [x] Alerty niskiego stanu produktu gotowego oraz GUI/CLI do ustawiania polityki i tworzenia sugerowanych zleceń bez automatycznego uruchamiania.
+- [x] Backend sandboxowy przewoźników, pojazdów, tras, ETA, opóźnień, incydentów i reklamacji bez rozliczeń finansowych.
+- [x] Podstawowe komendy CLI do rejestracji floty, tras, obsługi przewozów i reklamacji.
+- [x] Integracja przewozów z wewnętrznymi przesunięciami magazynowymi: jedno zdarzenie wysyłki, jedno zdarzenie odbioru, kwarantanna uszkodzonych sztuk i korekta utraconego stanu.
+- [x] Panel GUI transportu: przewoźnicy, flota, trasy, przypisywanie przesunięć, ETA, incydenty i reklamacje.
+- [x] Integracja przewoźników i ETA z dostawami oraz zwrotami międzyfirmowymi: wspólne zdarzenia wysyłki/odbioru, aktualizacja magazynów i kwarantanna uszkodzeń.
+- [x] Walidacja, czy trasa przewozu łączy lokalizację magazynu źródłowego z docelową.
+- [x] GUI i CLI do przypisywania przewoźnika, pojazdu i trasy do dostawy lub zwrotu międzyfirmowego.
+- [x] Scenariusze błędów transportu międzyfirmowego: ograniczona pojemność, anulowanie i ponowne przypisanie przewoźnika, częściowa strata zwrotu, kwarantanna oraz odporność na przerwanie zapisu.
+- [x] Rekomendacje uzupełniania zapasów produktów gotowych na podstawie progu i poziomu docelowego, z uwzględnieniem aktywnej produkcji, rezerwacji i dostępności materiałów.
+- [x] Alerty niskiego stanu produktu gotowego oraz GUI/CLI do ustawiania polityki i tworzenia sugerowanych zleceń bez automatycznego uruchamiania.
 - [ ] Osobna, bezpieczna implementacja gospodarki; bez uruchamiania SRT na tym etapie.
 
 Sandbox nie aktywuje istniejących korporacji, nie uruchamia agentów i nie wykonuje transakcji.
-
