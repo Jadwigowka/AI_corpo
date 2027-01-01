@@ -22,7 +22,7 @@ from .sessions import ManualChatService, ManualChatStore, SessionError
 from .domain_validation import validate_application_registries
 from .application_history import STATUS_HISTORY_PATH, build_application_status_update, validate_application_status_history
 from .recruitment_history import OPENINGS_PATH, RECRUITMENT_HISTORY_PATH, build_recruitment_opening_creation, build_recruitment_status_update, validate_recruitment_status_history
-from .domain_commands import OPENING_STATUS_TRANSITIONS, OpeningInput
+from .domain_commands import allowed_recruitment_statuses, OpeningInput
 from .recruitment_audit import build_recruitment_audit
 from .employment_validation import validate_hired_employment_consistency
 from .economy_ledger import validate_economy_ledger
@@ -1631,7 +1631,7 @@ class AgentManagerWorkspace:
 
         def update_allowed_statuses(_event=None):
             current = labels[selected.get()].get("status", "")
-            allowed = sorted(OPENING_STATUS_TRANSITIONS.get(current, set()))
+            allowed = allowed_recruitment_statuses(current)
             status_box.configure(values=allowed)
             next_status.set(allowed[0] if allowed else "")
 
