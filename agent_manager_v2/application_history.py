@@ -44,7 +44,7 @@ def _read_history(content: str) -> list[dict[str, str]]:
 
 def _write_history(rows: list[dict[str, str]]) -> str:
     output = io.StringIO(newline="")
-    writer = csv.DictWriter(output, fieldnames=STATUS_HISTORY_FIELDS, lineterminator="\\n", extrasaction="raise")
+    writer = csv.DictWriter(output, fieldnames=STATUS_HISTORY_FIELDS, lineterminator="\n", extrasaction="raise")
     writer.writeheader()
     writer.writerows(rows)
     return output.getvalue()
