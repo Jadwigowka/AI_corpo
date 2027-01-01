@@ -3,6 +3,7 @@ from __future__ import annotations
 import csv
 import io
 import re
+from datetime import date
 from dataclasses import dataclass
 
 from .applications import ALLOWED_TRANSITIONS, validate_transition
@@ -81,6 +82,15 @@ def _validate_id(value: str, label: str) -> None:
         raise DomainCommandError(f"{label} must be a 3–96 character safe identifier.")
 
 
+def _parse_date(value: str, label: str, *, required: bool = True) -> date | None:
+    if not value and not required:
+        return None
+    try:
+        return date.fromisoformat(value[:10])
+    except (TypeError, ValueError) as exc:
+        raise DomainCommandError(f"{label} must use YYYY-MM-DD or an ISO datetime.") from exc
+
+
 def create_application(
     applications_csv: str,
     openings_csv: str,
@@ -116,6 +126,24 @@ def create_application(
             raise DomainCommandError("SUBMITTED requires an existing OPEN recruitment opening.")
         if (opening["organization_id"], opening["position_id"]) != (item.organization_id, item.position_id):
             raise DomainCommandError("Application organization and position must match the opening.")
+        submitted_on = _parse_date(item.submitted_at, "submitted_at")
+        opened_on = _parse_date(opening["opened_at"], "opening opened_at")
+        closes_on = _parse_date(opening["closes_at"], "opening closes_at", required=False)
+        if submitted_on < opened_on or (closes_on is not None and submitted_on > closes_on):
+            raise DomainCommandError("Application submission must fall within the recruitment opening dates.")
+        if opening["max_applications"]:
+            try:
+                maximum = int(opening["max_applications"])
+            except ValueError as exc:
+                raise DomainCommandError("max_applications must be a positive integer.") from exc
+            if maximum < 1:
+                raise DomainCommandError("max_applications must be a positive integer.")
+            received = sum(
+                row["opening_id"] == item.opening_id and row["status"] != "DRAFT"
+                for row in applications
+            )
+            if received >= maximum:
+                raise DomainCommandError("This recruitment opening has reached its application limit.")
         duplicate = any(
             row["agent_id"] == item.agent_id
             and row["organization_id"] == item.organization_id
@@ -160,6 +188,16 @@ def create_recruitment_opening(openings_csv: str, item: OpeningInput) -> str:
         raise DomainCommandError("A new recruitment opening must start as DRAFT or OPEN.")
     if item.status == "OPEN" and not (item.opened_at and item.approved_by and item.approval_reference):
         raise DomainCommandError("OPEN requires opened_at, approved_by and approval_reference.")
+    opened_on = _parse_date(item.opened_at, "opened_at", required=item.status == "OPEN")
+    closes_on = _parse_date(item.closes_at, "closes_at", required=False)
+    if opened_on is not None and closes_on is not None and closes_on < opened_on:
+        raise DomainCommandError("closes_at cannot precede opened_at.")
+    if item.max_applications:
+        try:
+            if int(item.max_applications) < 1:
+                raise ValueError
+        except ValueError as exc:
+            raise DomainCommandError("max_applications must be a positive integer.") from exc
     openings = _read_rows(openings_csv, OPENING_FIELDS, "RECRUITMENT_OPENINGS.csv")
     if any(row["opening_id"] == item.opening_id for row in openings):
         raise DomainCommandError("opening_id already exists.")
@@ -200,8 +238,13 @@ def update_application_status(
         raise DomainCommandError("HIRED requires the separate atomic HR + Society employment workflow.")
     if next_status in {"UNDER_REVIEW", "OFFERED", "DECLINED", "CANCELLED"} and not decision_by.strip():
         raise DomainCommandError(f"{next_status} requires decision_by.")
-    if next_status == "OFFERED" and (not offer_reference.strip() or not expires_at.strip()):
-        raise DomainCommandError("OFFERED requires offer_reference and expires_at.")
+    _parse_date(updated_at, "updated_at")
+    if next_status == "OFFERED":
+        expiry = _parse_date(expires_at, "expires_at")
+        if not offer_reference.strip():
+            raise DomainCommandError("OFFERED requires offer_reference and expires_at.")
+        if expiry < _parse_date(updated_at, "updated_at"):
+            raise DomainCommandError("Offer expiry cannot precede the offer date.")
     item["status"] = next_status
     item["status_updated_at"] = updated_at
     item["decision_by"] = decision_by
@@ -240,6 +283,10 @@ def update_recruitment_status(
         )
         if duplicate:
             raise DomainCommandError("This position already has another OPEN recruitment.")
+        opened_on = _parse_date(updated_at, "updated_at")
+        closes_on = _parse_date(item["closes_at"], "closes_at", required=False)
+        if closes_on is not None and closes_on < opened_on:
+            raise DomainCommandError("closes_at cannot precede opened_at.")
         item["opened_at"] = updated_at
         item["approved_by"] = approved_by
         item["approval_reference"] = approval_reference
