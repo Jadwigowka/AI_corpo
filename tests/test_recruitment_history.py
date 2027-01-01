@@ -49,7 +49,7 @@ class RecruitmentHistoryTests(unittest.TestCase):
     def test_rejects_broken_status_chain(self):
         first = append_recruitment_status_event(
             EMPTY_HISTORY, event_id="EVT-001", opening_id="OPEN-001",
-            previous_status="DRAFT", next_status="OPEN",
+            previous_status="DRAFT", next_status="OPEN", approval_reference="APPROVAL-001",
             changed_at="2027-01-01", changed_by="HR-001",
         )
         with self.assertRaisesRegex(RecruitmentHistoryError, "does not match"):
@@ -62,7 +62,7 @@ class RecruitmentHistoryTests(unittest.TestCase):
     def test_rejects_timestamp_regression(self):
         first = append_recruitment_status_event(
             EMPTY_HISTORY, event_id="EVT-001", opening_id="OPEN-001",
-            previous_status="DRAFT", next_status="OPEN",
+            previous_status="DRAFT", next_status="OPEN", approval_reference="APPROVAL-001",
             changed_at="2027-01-02", changed_by="HR-001",
         )
         with self.assertRaisesRegex(RecruitmentHistoryError, "must not move backwards"):
@@ -111,6 +111,55 @@ class RecruitmentHistoryTests(unittest.TestCase):
                 previous_status="DRAFT", next_status="CLOSED",
                 changed_at="2027-01-01", changed_by="HR-001",
             )
+
+
+    def test_rejects_non_iso_timestamp_suffix(self):
+        with self.assertRaisesRegex(RecruitmentHistoryError, "valid ISO date or datetime"):
+            append_recruitment_status_event(
+                EMPTY_HISTORY, event_id="EVT-001", opening_id="OPEN-001",
+                previous_status="DRAFT", next_status="CANCELLED",
+                changed_at="2027-01-01-not-a-date", changed_by="HR-001",
+            )
+
+    def test_compares_timezone_aware_timestamps_in_utc(self):
+        first = append_recruitment_status_event(
+            EMPTY_HISTORY, event_id="EVT-001", opening_id="OPEN-001",
+            previous_status="DRAFT", next_status="OPEN",
+            changed_at="2027-01-01T10:00:00+02:00", changed_by="HR-001",
+            approval_reference="APPROVAL-001",
+        )
+        with self.assertRaisesRegex(RecruitmentHistoryError, "must not move backwards"):
+            append_recruitment_status_event(
+                first, event_id="EVT-002", opening_id="OPEN-001",
+                previous_status="OPEN", next_status="PAUSED",
+                changed_at="2027-01-01T07:59:59Z", changed_by="HR-001",
+            )
+
+    def test_requires_approval_reference_when_opening(self):
+        with self.assertRaisesRegex(RecruitmentHistoryError, "approval_reference is required"):
+            append_recruitment_status_event(
+                EMPTY_HISTORY, event_id="EVT-001", opening_id="OPEN-001",
+                previous_status="DRAFT", next_status="OPEN",
+                changed_at="2027-01-01", changed_by="HR-001",
+            )
+
+    def test_rejects_approval_metadata_mismatch(self):
+        openings = create_recruitment_opening(
+            EMPTY_OPENINGS,
+            OpeningInput(
+                "OPEN-001", "AI-CORPO-000", "POS-001", "Engineer",
+                status="OPEN", opened_at="2027-01-01",
+                approved_by="HR-OTHER", approval_reference="APPROVAL-OTHER",
+            ),
+        )
+        history = append_recruitment_status_event(
+            EMPTY_HISTORY, event_id="EVT-001", opening_id="OPEN-001",
+            previous_status="DRAFT", next_status="OPEN",
+            changed_at="2027-01-01", changed_by="HR-001",
+            approval_reference="APPROVAL-001",
+        )
+        with self.assertRaisesRegex(RecruitmentHistoryError, "approval history"):
+            validate_recruitment_status_history(history, openings_csv=openings)
 
     def test_rejects_history_for_missing_opening(self):
         history = append_recruitment_status_event(
