@@ -255,6 +255,23 @@ class GitHubDataAdapterTests(unittest.TestCase):
 
 
 class DomainWriteServiceTests(unittest.TestCase):
+    def test_open_recruitment_creation_requires_history_register(self):
+        from agent_manager_v2.recruitment_history import RECRUITMENT_HISTORY_PATH
+        from agent_manager_v2.write_api import PlanValidationError
+
+        command = make_command(command_type=DomainCommandType.CREATE_RECRUITMENT_OPENING)
+        snapshot = DomainSnapshot(
+            HEAD,
+            {APPLICATIONS_PATH: APP_HEADER, OPENINGS_PATH: OPEN_HEADER,
+             RECRUITMENT_HISTORY_PATH: "event_id,opening_id,previous_status,next_status,changed_at,changed_by,approval_reference\\n"},
+            {},
+        )
+        open_row = "OPEN-001,AI-CORPO-000,POS-001,Engineer,OPEN,2027-01-01,,HR-001,APPROVAL-001,,\\n"
+        with self.assertRaisesRegex(PlanValidationError, "initial status history"):
+            DomainWritePlanner().build_plan(
+                command, snapshot, {OPENINGS_PATH: OPEN_HEADER + open_row},
+            )
+
     def test_prepare_is_allowed_but_execution_is_disabled_by_default(self):
         authenticator = ActorAuthenticator("test-secret-that-is-at-least-32-bytes-long")
         actor = authenticator.authenticate("HR-001", "AI-CORPO-000")

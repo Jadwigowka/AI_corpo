@@ -11,7 +11,9 @@ from agent_manager_v2.recruitment_history import (
     RECRUITMENT_HISTORY_FIELDS,
     RecruitmentHistoryError,
     append_recruitment_status_event,
+    build_recruitment_opening_creation,
     build_recruitment_status_update,
+    validate_new_opening_history,
     validate_recruitment_status_history,
 )
 
@@ -21,6 +23,71 @@ EMPTY_HISTORY = ",".join(RECRUITMENT_HISTORY_FIELDS) + "\n"
 
 
 class RecruitmentHistoryTests(unittest.TestCase):
+    def test_builds_initial_opening_history_atomically(self):
+        item = OpeningInput(
+            "OPEN-001", "AI-CORPO-000", "POS-001", "Engineer",
+            status="OPEN", opened_at="2027-01-01",
+            approved_by="HR-001", approval_reference="APPROVAL-001",
+        )
+        proposed = build_recruitment_opening_creation(
+            EMPTY_OPENINGS, EMPTY_HISTORY, item, event_id="EVT-001",
+        )
+        self.assertEqual(set(proposed), {
+            "society/applications/RECRUITMENT_OPENINGS.csv",
+            "society/applications/RECRUITMENT_STATUS_HISTORY.csv",
+        })
+        event = next(csv.DictReader(io.StringIO(proposed["society/applications/RECRUITMENT_STATUS_HISTORY.csv"])))
+        self.assertEqual((event["previous_status"], event["next_status"]), ("DRAFT", "OPEN"))
+        validate_recruitment_status_history(
+            proposed["society/applications/RECRUITMENT_STATUS_HISTORY.csv"],
+            openings_csv=proposed["society/applications/RECRUITMENT_OPENINGS.csv"],
+        )
+        validate_new_opening_history(
+            proposed["society/applications/RECRUITMENT_STATUS_HISTORY.csv"],
+            openings_csv=proposed["society/applications/RECRUITMENT_OPENINGS.csv"],
+            previous_openings_csv=EMPTY_OPENINGS,
+        )
+
+    def test_rejects_creation_that_modifies_an_existing_opening(self):
+        existing = self.draft_opening()
+        changed = existing.replace("Engineer", "Changed title")
+        added = changed + "OPEN-002,AI-CORPO-000,POS-002,Designer,DRAFT,,,,,5,\\n"
+        with self.assertRaisesRegex(RecruitmentHistoryError, "cannot modify or remove existing"):
+            validate_new_opening_history(
+                EMPTY_HISTORY, openings_csv=added, previous_openings_csv=existing,
+            )
+
+    def test_rejects_creation_of_multiple_openings_in_one_command(self):
+        added = (
+            self.draft_opening()
+            + "OPEN-002,AI-CORPO-000,POS-002,Designer,DRAFT,,,,,5,\\n"
+        )
+        with self.assertRaisesRegex(RecruitmentHistoryError, "exactly one new opening"):
+            validate_new_opening_history(
+                EMPTY_HISTORY, openings_csv=added, previous_openings_csv=EMPTY_OPENINGS,
+            )
+
+    def test_rejects_new_opening_without_initial_history(self):
+        openings = create_recruitment_opening(
+            EMPTY_OPENINGS,
+            OpeningInput(
+                "OPEN-001", "AI-CORPO-000", "POS-001", "Engineer",
+                status="OPEN", opened_at="2027-01-01",
+                approved_by="HR-001", approval_reference="APPROVAL-001",
+            ),
+        )
+        with self.assertRaisesRegex(RecruitmentHistoryError, "requires an initial status history"):
+            validate_new_opening_history(
+                EMPTY_HISTORY, openings_csv=openings, previous_openings_csv=EMPTY_OPENINGS,
+            )
+
+    def test_draft_opening_creation_does_not_require_history(self):
+        item = OpeningInput("OPEN-001", "AI-CORPO-000", "POS-001", "Engineer")
+        proposed = build_recruitment_opening_creation(
+            EMPTY_OPENINGS, EMPTY_HISTORY, item, event_id="EVT-001",
+        )
+        self.assertEqual(set(proposed), {"society/applications/RECRUITMENT_OPENINGS.csv"})
+
     def test_history_uses_domain_command_transition_policy(self):
         from agent_manager_v2 import recruitment_history
 

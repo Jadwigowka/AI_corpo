@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import csv
 import hashlib
+import io
 import json
 import re
 from dataclasses import dataclass
@@ -97,6 +99,7 @@ _ALLOWED_PATHS = {
     },
     DomainCommandType.CREATE_RECRUITMENT_OPENING: {
         "society/applications/RECRUITMENT_OPENINGS.csv",
+        "society/applications/RECRUITMENT_STATUS_HISTORY.csv",
     },
     DomainCommandType.UPDATE_RECRUITMENT_STATUS: {
         "society/applications/RECRUITMENT_OPENINGS.csv",
@@ -185,6 +188,33 @@ class DomainWritePlanner:
             raise PlanConflictError("Repository head differs from the command's expected SHA.")
 
         allowed = allowed_paths_for_command(command)
+        if command.command_type == DomainCommandType.CREATE_RECRUITMENT_OPENING:
+            openings_path = "society/applications/RECRUITMENT_OPENINGS.csv"
+            history_path = "society/applications/RECRUITMENT_STATUS_HISTORY.csv"
+            if openings_path not in proposed_files:
+                raise PlanValidationError("Recruitment opening creation must update RECRUITMENT_OPENINGS.csv.")
+            try:
+                current_reader = csv.DictReader(io.StringIO(snapshot.files.get(openings_path, "")))
+                proposed_reader = csv.DictReader(io.StringIO(proposed_files[openings_path]))
+                canonical_fields = (
+                    "opening_id", "organization_id", "position_id", "position_title_snapshot", "status",
+                    "opened_at", "closes_at", "approved_by", "approval_reference", "max_applications", "source_reference",
+                )
+                if tuple(proposed_reader.fieldnames or ()) != canonical_fields:
+                    raise PlanValidationError("RECRUITMENT_OPENINGS.csv header does not match the canonical schema.")
+                previous_ids = {row.get("opening_id", "") for row in current_reader}
+                creates_open = any(
+                    row.get("opening_id", "") not in previous_ids and row.get("status") == "OPEN"
+                    for row in proposed_reader
+                )
+            except csv.Error as exc:
+                raise PlanValidationError("RECRUITMENT_OPENINGS.csv is not valid CSV.") from exc
+            if creates_open and history_path not in proposed_files:
+                raise PlanValidationError("Creating an OPEN recruitment opening requires its initial status history event atomically.")
+            if history_path in proposed_files and set(proposed_files) != {openings_path, history_path}:
+                raise PlanValidationError("Recruitment opening creation must update the opening and history registers together.")
+            if history_path in proposed_files and proposed_files[history_path] == snapshot.files.get(history_path):
+                raise PlanValidationError("Recruitment opening creation must append a new history event.")
         if command.command_type in {
             DomainCommandType.HIRE_AGENT,
             DomainCommandType.CONFIRM_EMPLOYMENT_START,
