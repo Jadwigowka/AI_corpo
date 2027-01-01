@@ -5,7 +5,7 @@ import io
 import re
 from datetime import date, datetime, time, timezone
 
-from .domain_commands import update_recruitment_status
+from .domain_commands import OPENING_STATUS_TRANSITIONS, update_recruitment_status
 from .domain_validation import OPENING_FIELDS
 
 
@@ -22,13 +22,7 @@ RECRUITMENT_HISTORY_FIELDS = (
 )
 
 _ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{2,95}$")
-_ALLOWED_TRANSITIONS = {
-    "DRAFT": {"OPEN", "CANCELLED"},
-    "OPEN": {"PAUSED", "CLOSED", "CANCELLED"},
-    "PAUSED": {"OPEN", "CLOSED", "CANCELLED"},
-    "CLOSED": set(),
-    "CANCELLED": set(),
-}
+_ALLOWED_TRANSITIONS = OPENING_STATUS_TRANSITIONS
 
 
 class RecruitmentHistoryError(ValueError):
