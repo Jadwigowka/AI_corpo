@@ -21,6 +21,7 @@ from .runtime import AgentRuntimeGateway
 from .sessions import ManualChatService, ManualChatStore, SessionError
 from .domain_validation import validate_application_registries
 from .application_history import STATUS_HISTORY_PATH, build_application_status_update, validate_application_status_history
+from .recruitment_audit import build_recruitment_audit
 from .employment_validation import validate_hired_employment_consistency
 from .economy_ledger import validate_economy_ledger
 from .github_data_adapter import GitHubDataAdapter, UrllibGitHubTransport
@@ -213,6 +214,11 @@ class AgentManagerWorkspace:
             github_frame,
             text="Przygotuj decyzję rekrutacyjną",
             command=self._open_application_decision_preview,
+        ).pack(side="left", padx=(8, 0))
+        ttk.Button(
+            github_frame,
+            text="Audyt naborów",
+            command=self._show_recruitment_audit,
         ).pack(side="left", padx=(8, 0))
         self.domain_status = tk.StringVar(value="GitHub: nie sprawdzono")
         ttk.Label(github_frame, textvariable=self.domain_status).pack(side="left", padx=12)
@@ -1177,6 +1183,54 @@ class AgentManagerWorkspace:
             tree.insert("", "end", values=tuple(row.get(column, "") for column in columns))
         if not rows:
             ttk.Label(window, text="Historia nie zawiera jeszcze żadnych zdarzeń.").pack(pady=8)
+
+    def _show_recruitment_audit(self):
+        try:
+            authorize_audited_read(
+                self.root_path, self.domain_admin_policy, self.domain_admin_actor,
+                "domain_report_reader", "read_recruitment_audit",
+                "society/applications/RECRUITMENT_OPENINGS.csv",
+            )
+            snapshot = getattr(self, "_last_domain_snapshot", None)
+            if snapshot is None:
+                raise ValueError("Najpierw odczytaj i zweryfikuj snapshot GitHub.")
+            report = build_recruitment_audit(snapshot.files)
+        except (AuthorizationError, ValueError, KeyError) as exc:
+            messagebox.showerror("Audyt naborów — błąd", str(exc), parent=self.root)
+            return
+
+        window = tk.Toplevel(self.root)
+        window.title("Audyt naborów — tylko odczyt")
+        window.geometry("1050x520")
+        window.transient(self.root)
+        self.admin_sensitive_windows.append(window)
+        frame = ttk.Frame(window, padding=10)
+        frame.pack(fill="both", expand=True)
+        columns = ("opening", "organization", "position", "title", "status", "applications", "limit", "hr")
+        tree = ttk.Treeview(frame, columns=columns, show="headings", height=12)
+        headings = {
+            "opening": "Nabór", "organization": "Organizacja", "position": "Stanowisko",
+            "title": "Tytuł", "status": "Status", "applications": "Aplikacje",
+            "limit": "Limit", "hr": "Stanowisko HR",
+        }
+        widths = {"opening": 110, "organization": 110, "position": 110, "title": 190,
+                  "status": 90, "applications": 90, "limit": 75, "hr": 100}
+        for column in columns:
+            tree.heading(column, text=headings[column])
+            tree.column(column, width=widths[column], anchor="w")
+        tree.pack(fill="both", expand=True)
+        for item in report.rows:
+            limit = str(item.application_limit) if item.application_limit is not None else "bez limitu"
+            tree.insert("", "end", values=(
+                item.opening_id, item.organization_id, item.position_id, item.position_title,
+                item.status, item.application_count, limit,
+                "znalezione" if item.position_found else "BRAK",
+            ))
+        ttk.Label(frame, text=f"Łącznie aplikacji w snapshotcie: {report.total_applications}").pack(anchor="w", pady=(8, 0))
+        warnings = tk.Text(frame, height=6, wrap="word", state="normal")
+        warnings.pack(fill="x", pady=(6, 0))
+        warnings.insert("1.0", "\n".join(report.warnings) if report.warnings else "Nie wykryto rozbieżności.")
+        warnings.configure(state="disabled")
 
     def _open_application_decision_preview(self):
         try:
