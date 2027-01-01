@@ -22,6 +22,13 @@ RECRUITMENT_HISTORY_FIELDS = (
 )
 
 _ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{2,95}$")
+_ALLOWED_TRANSITIONS = {
+    "DRAFT": {"OPEN", "CANCELLED"},
+    "OPEN": {"PAUSED", "CLOSED", "CANCELLED"},
+    "PAUSED": {"OPEN", "CLOSED", "CANCELLED"},
+    "CLOSED": set(),
+    "CANCELLED": set(),
+}
 
 
 class RecruitmentHistoryError(ValueError):
@@ -68,6 +75,9 @@ def append_recruitment_status_event(
         changed_date = date.fromisoformat(changed_at[:10])
     except (TypeError, ValueError) as exc:
         raise RecruitmentHistoryError("changed_at must use YYYY-MM-DD or an ISO datetime.") from exc
+
+    if next_status not in _ALLOWED_TRANSITIONS.get(previous_status, set()):
+        raise RecruitmentHistoryError(f"Recruitment transition {previous_status} -> {next_status} is not allowed.")
 
     rows = _read_history(history_csv)
     if any(row["event_id"] == event_id for row in rows):
@@ -162,6 +172,8 @@ def validate_recruitment_status_history(
             changed_date = date.fromisoformat(row["changed_at"][:10])
         except (TypeError, ValueError) as exc:
             raise RecruitmentHistoryError("Recruitment status history contains an invalid date.") from exc
+        if row["next_status"] not in _ALLOWED_TRANSITIONS.get(row["previous_status"], set()):
+            raise RecruitmentHistoryError("Recruitment status history contains an invalid transition.")
         previous = latest_by_opening.get(opening_id)
         if previous is not None:
             previous_status, previous_date = previous
