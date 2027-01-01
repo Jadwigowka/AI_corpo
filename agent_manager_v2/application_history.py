@@ -172,3 +172,42 @@ def build_application_status_update(
         APPLICATIONS_PATH: updated_applications,
         STATUS_HISTORY_PATH: updated_history,
     }
+
+
+def validate_application_status_history(history_csv: str) -> None:
+    """Validate uniqueness, legal transitions and per-application chronology."""
+    rows = _read_history(history_csv)
+    event_ids: set[str] = set()
+    latest_by_application: dict[str, tuple[str, date]] = {}
+    for row in rows:
+        event_id = row["event_id"]
+        application_id = row["application_id"]
+        if not _ID.fullmatch(event_id) or not _ID.fullmatch(application_id):
+            raise ApplicationHistoryError("History event and application IDs must be safe identifiers.")
+        if event_id in event_ids:
+            raise ApplicationHistoryError("Application status history contains a duplicate event_id.")
+        event_ids.add(event_id)
+        if not row["changed_by"].strip():
+            raise ApplicationHistoryError("Application status history changed_by cannot be empty.")
+        try:
+            changed_date = date.fromisoformat(row["changed_at"][:10])
+            validate_transition(row["previous_status"], row["next_status"])
+        except (TypeError, ValueError) as exc:
+            raise ApplicationHistoryError("Application status history contains an invalid date or transition.") from exc
+        previous = latest_by_application.get(application_id)
+        if previous is not None:
+            previous_status, previous_date = previous
+            if row["previous_status"] != previous_status:
+                raise ApplicationHistoryError("Application status history contains a broken status chain.")
+            if changed_date < previous_date:
+                raise ApplicationHistoryError("Application status history timestamps must not move backwards.")
+        if row["next_status"] == "OFFERED":
+            if not row["offer_reference"].strip() or not row["expires_at"].strip():
+                raise ApplicationHistoryError("OFFERED history requires offer_reference and expires_at.")
+            try:
+                expiry_date = date.fromisoformat(row["expires_at"][:10])
+            except (TypeError, ValueError) as exc:
+                raise ApplicationHistoryError("Application status history contains an invalid offer expiry.") from exc
+            if expiry_date < changed_date:
+                raise ApplicationHistoryError("Offer expiry cannot precede the offer date.")
+        latest_by_application[application_id] = (row["next_status"], changed_date)
