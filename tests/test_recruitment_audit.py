@@ -38,6 +38,16 @@ class RecruitmentAuditTests(unittest.TestCase):
         self.assertEqual(self.files, {key: value for key, value in before.items()
                                      if key != "organizations/corporations/ACME/HR/stanowiska.csv"})
 
+    def test_reports_application_from_another_organization(self):
+        self.files["society/applications/APPLICATIONS.csv"] += (
+            "app-3,agent-3,OTHER,open-1,dev,Developer,2027-01-01,SUBMITTED,,,,,,,\\n"
+        )
+        report = build_recruitment_audit(self.files)
+        self.assertEqual(report.rows[0].application_count, 3)
+        self.assertTrue(any(
+            "app-3" in warning and "does not match opening" in warning
+            for warning in report.warnings
+        ))
     def test_rejects_duplicate_opening_ids(self):
         self.files["society/applications/RECRUITMENT_OPENINGS.csv"] += (
             "open-1,ACME,dev,Developer,OPEN,2027-01-01,,,approval-2,3,\n"
