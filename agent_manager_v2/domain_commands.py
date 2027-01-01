@@ -19,7 +19,7 @@ class DomainCommandError(ValueError):
 
 
 _ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{2,95}$")
-_OPENING_TRANSITIONS = {
+OPENING_STATUS_TRANSITIONS = {
     "DRAFT": {"OPEN", "CANCELLED"},
     "OPEN": {"PAUSED", "CLOSED", "CANCELLED"},
     "PAUSED": {"OPEN", "CLOSED", "CANCELLED"},
@@ -268,7 +268,7 @@ def update_recruitment_status(
     item = next((row for row in rows if row["opening_id"] == opening_id), None)
     if item is None:
         raise DomainCommandError("Recruitment opening does not exist.")
-    allowed = _OPENING_TRANSITIONS.get(item["status"])
+    allowed = OPENING_STATUS_TRANSITIONS.get(item["status"])
     if allowed is None or next_status not in allowed:
         raise DomainCommandError(f"Recruitment transition {item['status']} -> {next_status} is not allowed.")
     _parse_date(updated_at, "updated_at")
