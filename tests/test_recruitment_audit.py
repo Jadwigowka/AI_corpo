@@ -18,7 +18,7 @@ class RecruitmentAuditTests(unittest.TestCase):
             "society/applications/RECRUITMENT_OPENINGS.csv": OPENINGS,
             "society/applications/APPLICATIONS.csv": APPLICATIONS,
             "organizations/corporations/ACME/HR/stanowiska.csv":
-                "position_id,title\ndev,Developer\n",
+                """position_id,title\ndev,Developer\n""",
         }
 
     def test_reports_application_count_and_position_match(self):
