@@ -22,7 +22,7 @@ from .sessions import ManualChatService, ManualChatStore, SessionError
 from .domain_validation import validate_application_registries
 from .application_history import STATUS_HISTORY_PATH, build_application_status_update, validate_application_status_history
 from .recruitment_history import OPENINGS_PATH, RECRUITMENT_HISTORY_PATH, build_recruitment_opening_creation, build_recruitment_status_update, validate_recruitment_status_history
-from .domain_commands import OpeningInput
+from .domain_commands import OPENING_STATUS_TRANSITIONS, OpeningInput
 from .recruitment_audit import build_recruitment_audit
 from .employment_validation import validate_hired_employment_consistency
 from .economy_ledger import validate_economy_ledger
@@ -1618,16 +1618,25 @@ class AgentManagerWorkspace:
         }
         ttk.Label(frame, text="Nabór").grid(row=0, column=0, sticky="w", pady=4)
         selected = tk.StringVar(value=next(iter(labels)))
-        ttk.Combobox(frame, textvariable=selected, values=list(labels), state="readonly", width=68).grid(
-            row=0, column=1, sticky="ew", pady=4
+        opening_box = ttk.Combobox(
+            frame, textvariable=selected, values=list(labels), state="readonly", width=68
         )
+        opening_box.grid(row=0, column=1, sticky="ew", pady=4)
         ttk.Label(frame, text="Nowy status").grid(row=1, column=0, sticky="w", pady=4)
-        next_status = tk.StringVar(value="CLOSED")
-        ttk.Combobox(
-            frame, textvariable=next_status,
-            values=("OPEN", "PAUSED", "CLOSED", "CANCELLED"),
-            state="readonly", width=24,
-        ).grid(row=1, column=1, sticky="w", pady=4)
+        next_status = tk.StringVar()
+        status_box = ttk.Combobox(
+            frame, textvariable=next_status, state="readonly", width=24
+        )
+        status_box.grid(row=1, column=1, sticky="w", pady=4)
+
+        def update_allowed_statuses(_event=None):
+            current = labels[selected.get()].get("status", "")
+            allowed = sorted(OPENING_STATUS_TRANSITIONS.get(current, set()))
+            status_box.configure(values=allowed)
+            next_status.set(allowed[0] if allowed else "")
+
+        opening_box.bind("<<ComboboxSelected>>", update_allowed_statuses)
+        update_allowed_statuses()
         ttk.Label(frame, text="Podstawa zatwierdzenia (wymagana przy OPEN)").grid(
             row=2, column=0, sticky="w", pady=4
         )
