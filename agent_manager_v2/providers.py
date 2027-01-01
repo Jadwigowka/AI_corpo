@@ -40,6 +40,12 @@ PROVIDERS: dict[str, dict[str, str]] = {
         "key_env": "DEEPSEEK_API_KEY",
         "default_model": "deepseek-flash",
     },
+    "ajax": {
+        "label": "Ajax (local)",
+        "url": "http://127.0.0.1:8000/v1/chat/completions",
+        "key_env": "AJAX_API_KEY",
+        "default_model": "ajax",
+    },
 }
 
 
@@ -170,7 +176,12 @@ class ChatCompletionClient:
         config = self.assignments.resolve(employee_id, department)
         provider = PROVIDERS[config["provider"]]
         api_key = os.getenv(provider["key_env"], "").strip()
-        if not api_key:
+        if config["provider"] == "ajax":
+            endpoint = os.getenv("AJAX_BASE_URL", provider["url"]).strip()
+            if not endpoint.startswith(("http://", "https://")):
+                raise ProviderError("AJAX_BASE_URL must be an HTTP(S) URL.")
+            provider = {**provider, "url": endpoint}
+        elif not api_key:
             raise ProviderError(f"Missing {provider['key_env']}. Add the key to the local .env file.")
         if max_tokens is None:
             try:
