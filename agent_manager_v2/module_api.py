@@ -43,7 +43,7 @@ class ModuleDescriptor:
         if not isinstance(path, str) or not path.strip():
             raise ContractValidationError(f"{module_id}: path must be a non-empty relative path.")
         pure_path = PurePosixPath(path)
-        if "\\\\" in path or pure_path.is_absolute() or ".." in pure_path.parts:
+        if "\\" in path or pure_path.is_absolute() or ".." in pure_path.parts:
             raise ContractValidationError(f"{module_id}: module path must stay inside the repository.")
         if not isinstance(status, str) or status not in MODULE_STATUSES:
             raise ContractValidationError(f"{module_id}: unsupported module status.")
